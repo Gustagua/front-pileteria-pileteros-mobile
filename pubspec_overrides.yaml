@@ -1,0 +1,6 @@
+# melos_managed_dependency_overrides: gustagua_core,gustagua_ui
+dependency_overrides:
+  gustagua_core:
+    path: ..\\..\\..\\packages\\core
+  gustagua_ui:
+    path: ..\\..\\..\\packages\\ui
