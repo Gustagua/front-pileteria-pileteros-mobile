@@ -25,7 +25,7 @@ lib/
 │   └── extensions/
 │
 ├── domain/                  # Business logic (PURO DART)
-│   ├── entities/            # Report, Pool, Hotel, Product...
+│   ├── entities/            # Report, Pool, Account, Task...
 │   ├── value_objects/       # PHValue, ChlorineValue, ReportFilters
 │   ├── ports/               # Interfaces (repositories, services)
 │   ├── services/            # Domain services (CatalogDeltaService)
@@ -45,7 +45,6 @@ lib/
 │   └── mappers/             # Entity ↔ DTO conversión
 │
 ├── infra/                   # Infraestructura técnica
-│   ├── crypto/              # Cifrado, firma Ed25519
 │   ├── storage/             # Hive boxes management
 │   ├── realtime/            # Supabase Realtime adapters
 │   ├── scheduling/          # WorkManager adapters
@@ -76,7 +75,7 @@ lib/
 ## Capas y Responsabilidades
 
 ### Domain
-- **Entities**: Objetos de negocio con identidad (`Report`, `Pool`, `Hotel`)
+- **Entities**: Objetos de negocio con identidad (`Report`, `Pool`, `Account`, `Task`)
 - **Value Objects**: Objetos inmutables con validación (`PHValue`, `ChlorineValue`)
 - **Ports**: Interfaces que definen contratos (no implementaciones)
 - **Services**: Lógica de dominio que no pertenece a una entidad
@@ -115,15 +114,16 @@ lib/
 | `ReportDraftRepository` | CRUD drafts cifrados | - |
 | `ReportUploadQueuePort` | Encolar/procesar reportes | `ReportEnqueued` |
 | `ReportRemotePort` | Fetch summaries/detail, mark reviewed | - |
-| `ReportSubmitPort` | Enviar envelope a Edge Function | `ReportSubmitted` |
-| `ImageUploadPort` | Subir imágenes con reintentos | `ImagesUploaded` |
+| `ReportSubmitPort` | Enviar reporte a Supabase | `ReportSubmitted` |
+| `ImageUploadPort` | Subir imágenes a R2 con reintentos | `ImagesUploaded` |
 | `CatalogRepository` | Cache local + delta sync | `CatalogChanged` |
+| `TaskRepository` | Tareas de mantenimiento + frecuencias | `TaskConfigChanged` |
 | `RetryPolicyPort` | Decidir backoff y clasificar errores | - |
-| `SessionRefreshPort` | Estado de sesión | `SessionStateChanged` |
-| `DeviceIdentityPort` | Obtener deviceId | - |
-| `SignaturePort` | Firma Ed25519 de payloads | - |
+| `SessionPort` | Estado de sesión Supabase Auth | `SessionStateChanged` |
 | `LightLevelPort` | Sensor de luz ambiental | - |
 | `ThemeSelectionPort` | Selección de tema adaptativo | - |
+
+> **Nota**: Se eliminaron `DeviceIdentityPort` y `SignaturePort`. La autenticación se maneja completamente con Supabase Auth, sin necesidad de registro de dispositivos ni firmas Ed25519.
 
 ---
 

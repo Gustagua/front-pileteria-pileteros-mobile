@@ -332,11 +332,11 @@ group('[DELTA] CatalogDeltaService', () {
   
   test('[DELTA] applies INSERT correctly', () async {
     final event = CatalogEvent(
-      type: 'hotel',
+      type: 'piscinas',
       operation: 'I',
       id: 1,
       version: 100,
-      data: {'idhotel': 1, 'nombre': 'Hotel Test'},
+      data: {'id': 1, 'nombre': 'Piscina Principal'},
     );
     
     await service.applyEvent(event);
@@ -347,7 +347,7 @@ group('[DELTA] CatalogDeltaService', () {
   
   test('[DELTA] applies DELETE correctly', () async {
     final event = CatalogEvent(
-      type: 'hotel',
+      type: 'piscinas',
       operation: 'D',
       id: 1,
       version: 101,
@@ -361,19 +361,19 @@ group('[DELTA] CatalogDeltaService', () {
   
   test('[DELTA] respects stale-guard (updated_at >=)', () async {
     // Existing entity with newer timestamp should NOT be overwritten
-    mockRepo.setExisting(Hotel(
+    mockRepo.setExisting(Piscina(
       id: 1,
       nombre: 'Existing',
       updatedAt: DateTime(2026, 1, 19, 12, 0),
     ));
     
     final event = CatalogEvent(
-      type: 'hotel',
+      type: 'piscinas',
       operation: 'U',
       id: 1,
       version: 102,
       data: {
-        'idhotel': 1,
+        'id': 1,
         'nombre': 'Older Update',
         'updated_at': '2026-01-19T11:00:00Z', // Older
       },
@@ -406,23 +406,22 @@ group('[QUEUE] Report upload queue', () {
   });
   
   test('[QUEUE] enqueue persists item', () async {
-    final envelope = ReportUploadEnvelope(
+    final payload = ReportUploadPayload(
       clientLocalId: 'test-123',
-      payload: '{}',
-      signature: 'sig',
-      deviceId: 'device',
+      reportData: {},
+      imageUrls: [],
       timestamp: DateTime.now(),
     );
     
-    await queue.enqueue(envelope);
+    await queue.enqueue(payload);
     
     expect(box.length, equals(1));
   });
   
   test('[QUEUE] next returns oldest item', () async {
-    await queue.enqueue(_createEnvelope('a'));
+    await queue.enqueue(_createPayload('a'));
     await Future.delayed(Duration(milliseconds: 10));
-    await queue.enqueue(_createEnvelope('b'));
+    await queue.enqueue(_createPayload('b'));
     
     final next = await queue.next();
     
@@ -430,7 +429,7 @@ group('[QUEUE] Report upload queue', () {
   });
   
   test('[QUEUE] markDone removes item', () async {
-    await queue.enqueue(_createEnvelope('a'));
+    await queue.enqueue(_createPayload('a'));
     
     await queue.markDone('a');
     
@@ -438,7 +437,7 @@ group('[QUEUE] Report upload queue', () {
   });
   
   test('[QUEUE] markRetry increments counter', () async {
-    await queue.enqueue(_createEnvelope('a'));
+    await queue.enqueue(_createPayload('a'));
     
     await queue.markRetry('a', 1);
     

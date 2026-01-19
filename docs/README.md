@@ -15,10 +15,11 @@ App móvil **offline-first** para pileteros en campo.
 
 - ✅ Funciona sin conexión
 - ✅ Sincronización automática cuando hay red
-- ✅ Cola de reportes con retry y firma
+- ✅ Cola de reportes con retry automático
 - ✅ Catálogos cacheados localmente con delta sync
 - ✅ Temas adaptativos (sol intenso, noche)
 - ✅ Cifrado local (Hive AES/GCM)
+- ✅ Autenticación vía Supabase Auth (sin dispositivos/heartbeat)
 
 ---
 
@@ -42,8 +43,8 @@ App móvil **offline-first** para pileteros en campo.
 |----|-------------|--------|
 | RF1 | Crear y subir reportes con imágenes (offline → sync) | ✅ |
 | RF2 | Borradores (draft) rellenables gradualmente | ✅ |
-| RF3 | Cache de catálogos (hoteles, piletas, productos) | ✅ |
-| RF4 | Autenticación y control local (LUS lock) | ✅ |
+| RF3 | Cache de catálogos (cuentas, piscinas, productos, tareas) | ✅ |
+| RF4 | Autenticación Supabase Auth | ✅ |
 | RF5 | Listados de reportes siempre remotos (no cache) | ✅ |
 
 ## Requisitos No Funcionales (Resumen)

@@ -5,7 +5,7 @@
 ### Entorno de Uso
 - **Exteriores con luz intensa** → Tema adaptativo alto contraste
 - **Salas de máquinas oscuras** → Tema oscuro
-- **Conectividad inestable** (hoteles alejados) → Offline-first obligatorio
+- **Conectividad inestable** (clientes alejados) → Offline-first obligatorio
 - **UX simple** → Tan fácil como enviar un WhatsApp
 
 ### Restricciones Técnicas
@@ -23,23 +23,23 @@
 |----|-----------|-------------|--------|
 | RF1 | Crear reportes offline | Crear y subir reportes con imágenes, sync posterior | ✅ |
 | RF2 | Borradores | Drafts rellenables gradualmente, persisten entre sesiones | ✅ |
-| RF3 | Cache catálogos | Hoteles, piletas, productos, marcas, pileteros | ✅ |
-| RF4 | Autenticación local | LUS/RAS, desbloqueo seguro local | ✅ |
+| RF3 | Cache catálogos | Cuentas, piscinas, productos (stock.items), tareas | ✅ |
+| RF4 | Autenticación Supabase | Auth JWT + Hive cifrado para sesión local | ✅ |
 | RF5 | Listados siempre remotos | Reportes se consultan siempre desde servidor | ✅ |
 
 ### Backlog Futuro (Priorizado)
 
 | ID | Requisito | Descripción | Prioridad |
 |----|-----------|-------------|-----------|
-| F1 | Checklist por pileta | Tabla + triggers para alertas dinámicas | Alta |
-| F2 | Propiedades de pileta | Salina, cerrada, climatizada, clorada, fuente | Alta |
-| F3 | Vista Estado Hoteles | Último reporte por pileta, códigos de color | Alta |
-| F4 | Sistema de avisos | Urgencias, stock faltante, eventos por hotel | Media |
+| F1 | Tareas por piscina | Asignación de tareas + task_config para frecuencias y alertas | Alta |
+| F2 | Propiedades de piscina | Salina, cerrada, climatizada, clorada, fuente | Alta |
+| F3 | Vista Estado Cuentas | Último reporte por piscina, códigos de color | Alta |
+| F4 | Sistema de avisos | Urgencias, stock faltante, eventos por cuenta | Media |
 | F5 | Sync incremental | Invalidaciones selectivas mejoradas | Media |
 | F6 | Notificaciones RT | Estado subida, llegada reportes, atrasos | Media |
 | F8 | Limpieza de drafts | Auto-cleanup de drafts completados | Media |
 | F9 | Tema dinámico | Basado en luz ambiente | ✅ |
-| F10 | Hotel del piletero primero | En listados, mostrar su hotel asignado primero | Baja |
+| F10 | Cuenta del piletero primero | En listados, mostrar su cuenta asignada primero | Baja |
 | F11 | Precarga imágenes revisión | Worker prefetch para flujo de revisión | Media |
 | F12 | Filtros revisión | Mejoras en filtros de reportes | Baja |
 | F13 | Modo ahorro datos | Compresión, diferir cargas no críticas | Baja |
@@ -59,7 +59,7 @@
 | RNF4 | Arranque rápido | Presentar login ASAP | p95 < 3000ms |
 | RNF5 | Mantenibilidad | Modularización, interfaces claras | Cobertura ≥ 40% |
 | RNF6 | Observabilidad | Logs estructurados + métricas | Ver [observabilidad.md](observabilidad.md) |
-| RNF7 | Seguridad local | Cifrado Hive, LUS lock | AES/GCM |
+| RNF7 | Seguridad local | Cifrado Hive, Supabase Auth | AES/GCM |
 | RNF8 | Consistencia eventual | Catálogos toleran < 24h desactualización | Fallback 6h |
 | RNF9 | UX simple | Flujo lineal, pocos taps, validación amigable | < 5 taps nuevo reporte |
 | RNF10 | Multi-plataforma | Sin branch code divergente | Android + iOS |
@@ -83,11 +83,11 @@
 
 | Dependencia | Uso | Fallback |
 |-------------|-----|----------|
-| Supabase Auth | Autenticación | Token refresh, sesión local |
+| Supabase Auth | Autenticación JWT | Token refresh, sesión local |
 | Supabase Postgres | Datos remotos | Hive local |
-| Supabase Storage | Imágenes | Cola local hasta sync |
+| Cloudflare R2 | Imágenes | Cola local hasta sync |
 | Supabase Realtime | Delta sync | Fallback periódico 6h |
-| Supabase Edge Functions | Submit, heartbeat | Reintentos con backoff |
+| Supabase RPC/Tables | Submit reportes | Reintentos con backoff |
 
 ---
 

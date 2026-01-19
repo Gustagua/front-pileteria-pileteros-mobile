@@ -11,7 +11,6 @@ Métricas, logging y monitoreo para GPG Mobile.
 | Métrica | Descripción | Umbral p95 |
 |---------|-------------|------------|
 | `startup_cold_start_ms` | Tiempo desde launch hasta UI interactiva | < 3000ms |
-| `startup_unlock_ms` | Tiempo de desbloqueo local (LUS) | < 500ms |
 | `startup_catalog_load_ms` | Tiempo cargar catálogos desde Hive | < 1000ms |
 
 ### Delta Sync
@@ -40,9 +39,8 @@ Métricas, logging y monitoreo para GPG Mobile.
 
 | Métrica | Descripción | Umbral p95 |
 |---------|-------------|------------|
-| `heartbeat_refresh_ms` | Latencia refresh de heartbeat | < 2000ms |
 | `session_refresh_total{result}` | Intentos de refresh (success/failure) | - |
-| `key_derivation_ms` | Tiempo derivación de claves | < 1500ms |
+| `auth_token_refresh_ms` | Latencia refresh de token JWT | < 2000ms |
 
 ### Tema Adaptativo
 
@@ -209,11 +207,11 @@ class ProcessUploadQueueUseCase {
 **Mitigación**:
 1. Habilitar compresión de imágenes
 2. Reducir calidad si modo ahorro activo
-3. Verificar bucket de Storage
+3. Verificar bucket de Cloudflare R2
 
 ### Problemas de Autenticación
 
-**Síntomas**: `heartbeat_refresh_ms` alto, errores `AuthFailure`.
+**Síntomas**: `auth_token_refresh_ms` alto, errores `AuthFailure`.
 
 **Diagnóstico**:
 1. Verificar expiración de tokens
@@ -232,8 +230,8 @@ class FeatureFlags {
   // Desactivar preload de imágenes
   static bool enableImagePreload = true;
   
-  // Reducir frecuencia de heartbeat
-  static Duration heartbeatInterval = Duration(minutes: 5);
+  // Reducir frecuencia de sync de catálogos
+  static Duration catalogSyncInterval = Duration(hours: 6);
   
   // Aumentar backoff de retries
   static Duration maxRetryDelay = Duration(minutes: 15);
@@ -251,7 +249,7 @@ class FeatureFlags {
 ```dart
 // En respuesta a incidente
 FeatureFlags.enableImagePreload = false;
-FeatureFlags.heartbeatInterval = Duration(minutes: 15);
+FeatureFlags.catalogSyncInterval = Duration(hours: 12);
 FeatureFlags.maxRetryDelay = Duration(minutes: 30);
 ```
 

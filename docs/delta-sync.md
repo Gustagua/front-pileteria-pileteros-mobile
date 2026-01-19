@@ -22,14 +22,14 @@ Sincronización de catálogos mediante eventos, sin refresh completo destructivo
 ├─────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
 │  ┌────────────┐    ┌──────────────────┐    ┌─────────────────────────┐  │
-│  │  Trigger   │───►│ sincronizacion   │───►│ Edge Function           │  │
-│  │  AFTER DML │    │ cambio (tabla)   │    │ broadcast_catalog_change│  │
+│  │  Trigger   │───►│ pileteria        │───►│ Edge Function           │  │
+│  │  AFTER DML │    │ .sync_changes    │    │ broadcast_catalog_change│  │
 │  └────────────┘    └──────────────────┘    └───────────┬─────────────┘  │
 │                                                         │                │
 │                                                         ▼                │
 │                                            ┌─────────────────────────┐  │
 │                                            │ Realtime Channel        │  │
-│                                            │ hotel:{id}:catalog      │  │
+│                                            │ cuenta:{id}:catalog     │  │
 │                                            └───────────┬─────────────┘  │
 │                                                         │                │
 └─────────────────────────────────────────────────────────┼────────────────┘
@@ -64,18 +64,19 @@ Sincronización de catálogos mediante eventos, sin refresh completo destructivo
 ## 3. Tabla de Cambios (Backend)
 
 ```sql
-CREATE TABLE sincronizacion_cambio (
-  idcambio BIGSERIAL PRIMARY KEY,
-  tipoentidad TEXT NOT NULL,        -- 'hotel', 'pileta', 'producto', etc.
-  identidad TEXT NOT NULL,          -- PK de la entidad
-  accion CHAR(1) NOT NULL CHECK (accion IN ('I', 'U', 'D')),
-  datos JSONB,                      -- Row data (null si delete)
-  idhotel BIGINT,                   -- Para segregación por hotel
+-- En schema pileteria
+CREATE TABLE pileteria.sync_changes (
+  id BIGSERIAL PRIMARY KEY,
+  entity_type TEXT NOT NULL,        -- 'piscina', 'tarea', etc.
+  entity_id TEXT NOT NULL,          -- PK de la entidad
+  action CHAR(1) NOT NULL CHECK (action IN ('I', 'U', 'D')),
+  data JSONB,                       -- Row data (null si delete)
+  cuenta_id BIGINT,                 -- Para segregación por cuenta
   changed_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_sync_hotel_ver ON sincronizacion_cambio (idhotel, idcambio);
-CREATE INDEX idx_sync_entidad ON sincronizacion_cambio (tipoentidad, identidad);
+CREATE INDEX idx_sync_cuenta_ver ON pileteria.sync_changes (cuenta_id, id);
+CREATE INDEX idx_sync_entity ON pileteria.sync_changes (entity_type, entity_id);
 ```
 
 ---
@@ -83,25 +84,25 @@ CREATE INDEX idx_sync_entidad ON sincronizacion_cambio (tipoentidad, identidad);
 ## 4. Trigger Genérico
 
 ```sql
-CREATE OR REPLACE FUNCTION fn_log_catalog_change() RETURNS TRIGGER AS $$
+CREATE OR REPLACE FUNCTION pileteria.fn_log_catalog_change() RETURNS TRIGGER AS $$
 DECLARE
   pk TEXT;
-  hotel_id BIGINT;
+  account_id BIGINT;
 BEGIN
   pk := to_jsonb(COALESCE(NEW, OLD))->>TG_ARGV[0];
   
-  -- Obtener idhotel si existe
+  -- Obtener cuenta_id si existe
   IF TG_ARGV[1] IS NOT NULL THEN
-    hotel_id := (to_jsonb(COALESCE(NEW, OLD))->>TG_ARGV[1])::BIGINT;
+    account_id := (to_jsonb(COALESCE(NEW, OLD))->>TG_ARGV[1])::BIGINT;
   END IF;
   
-  INSERT INTO sincronizacion_cambio (tipoentidad, identidad, accion, datos, idhotel)
+  INSERT INTO pileteria.sync_changes (entity_type, entity_id, action, data, cuenta_id)
   VALUES (
     TG_TABLE_NAME,
     pk,
     SUBSTR(TG_OP, 1, 1),
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END,
-    hotel_id
+    account_id
   );
   
   -- Notificar para Edge Function
@@ -109,22 +110,22 @@ BEGIN
     't', TG_TABLE_NAME,
     'op', SUBSTR(TG_OP, 1, 1),
     'id', pk,
-    'hotel', hotel_id
+    'cuenta', account_id
   )::TEXT);
   
   RETURN COALESCE(NEW, OLD);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
--- Ejemplo: aplicar a tabla hotel
-CREATE TRIGGER trg_hotel_change
-AFTER INSERT OR UPDATE OR DELETE ON hotel
-FOR EACH ROW EXECUTE FUNCTION fn_log_catalog_change('idhotel', NULL);
+-- Ejemplo: aplicar a tabla piscinas (cuenta vía join)
+CREATE TRIGGER trg_piscina_change
+AFTER INSERT OR UPDATE OR DELETE ON pileteria.piscinas
+FOR EACH ROW EXECUTE FUNCTION pileteria.fn_log_catalog_change('id', 'cuenta_id');
 
--- Ejemplo: aplicar a tabla pileta (con idhotel)
-CREATE TRIGGER trg_pileta_change
-AFTER INSERT OR UPDATE OR DELETE ON pileta
-FOR EACH ROW EXECUTE FUNCTION fn_log_catalog_change('idpileta', 'idhotel');
+-- Ejemplo: aplicar a tabla tareas (sin cuenta directa)
+CREATE TRIGGER trg_tarea_change
+AFTER INSERT OR UPDATE OR DELETE ON pileteria.tareas
+FOR EACH ROW EXECUTE FUNCTION pileteria.fn_log_catalog_change('id', NULL);
 ```
 
 ---
@@ -133,15 +134,15 @@ FOR EACH ROW EXECUTE FUNCTION fn_log_catalog_change('idpileta', 'idhotel');
 
 ```json
 {
-  "t": "pileta",
+  "t": "piscinas",
   "op": "U",
   "id": 123,
   "ver": 10001,
   "ts": "2026-01-19T10:42:11Z",
   "data": {
-    "idpileta": 123,
+    "id": 123,
     "nombre": "Piscina Principal",
-    "idhotel": 5,
+    "cuenta_id": 5,
     "activo": true
   }
 }
@@ -284,9 +285,9 @@ class FallbackSyncWorker {
 
 | Canal | Contenido | Uso |
 |-------|-----------|-----|
-| `hotel:{id}:catalog` | Cambios en catálogos del hotel | Delta sync |
-| `hotel:{id}:scheduler` | Cambios en configuración scheduler | Tareas programadas |
-| `hotel:{id}:notificaciones` | Reportes nuevos, alertas | UI notifications |
+| `cuenta:{id}:catalog` | Cambios en catálogos de la cuenta | Delta sync |
+| `cuenta:{id}:tasks` | Cambios en configuración de tareas | Frecuencia, alertas |
+| `cuenta:{id}:notifications` | Reportes nuevos, alertas | UI notifications |
 
 ---
 
@@ -305,7 +306,7 @@ class FallbackSyncWorker {
 
 ## 12. Seguridad
 
-- **RLS**: `sincronizacion_cambio` filtrado por hotel/rol
+- **RLS**: `pileteria.sync_changes` filtrado por cuenta/rol
 - **Edge Function**: Usa `SERVICE_ROLE_KEY` para publicar
-- **HMAC opcional**: Firma de eventos para validar autenticidad
+- **Auth**: Vía Supabase Auth (JWT), sin firma adicional en eventos
 - **Rate limits**: Coalescing en Edge Function para evitar floods

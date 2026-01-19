@@ -11,7 +11,7 @@ Estrategia de almacenamiento local con Hive para funcionamiento offline.
 │                    DATA STRATEGY                         │
 ├─────────────────────────────────────────────────────────┤
 │                                                          │
-│  CATÁLOGOS (hoteles, piletas, productos, marcas)        │
+│  CATÁLOGOS (cuentas, piscinas, productos, tareas)        │
 │  → Cache en Hive + delta sync (updated_at)              │
 │  → Fallback refresh cada 6h                             │
 │  → NUNCA limpiar en refresh, solo aplicar deltas        │
@@ -38,13 +38,13 @@ Estrategia de almacenamiento local con Hive para funcionamiento offline.
 
 | Box | Contenido | Cifrado | TTL |
 |-----|-----------|---------|-----|
-| `catalogs_box` | Hoteles, piletas, productos, marcas, pileteros | No | Indefinido |
-| `catalog_relations_box` | propiedadpileta, checklistpileta | No | Indefinido |
+| `catalogs_box` | Cuentas, piscinas, productos, tareas, pileteros | No | Indefinido |
+| `catalog_relations_box` | tareas_piscina, propiedades_piscina | No | Indefinido |
 | `report_drafts_box` | Borradores de reportes | **Sí** | 30 días |
 | `report_queue_box` | Cola de reportes pendientes | **Sí** | Hasta sync |
 | `report_detail_cache_box` | LRU de detalles de reportes | No | 6h |
 | `settings_box` | Preferencias, sync timestamps | No | Indefinido |
-| `session_box` | Tokens, deviceId | **Sí** | Session |
+| `session_box` | Tokens de Supabase Auth | **Sí** | Session |
 
 ---
 
@@ -100,9 +100,9 @@ final encryptedBox = await Hive.openBox<ReportDraftModel>(
 ```dart
 // Cada modelo Hive necesita un adapter
 @HiveType(typeId: 0)
-class HotelModel extends HiveObject {
+class AccountModel extends HiveObject {
   @HiveField(0)
-  final int idhotel;
+  final int id;
   
   @HiveField(1)
   final String nombre;
@@ -118,10 +118,10 @@ class HotelModel extends HiveObject {
 
 // Registrar adapters antes de abrir boxes
 void _registerAdapters() {
-  Hive.registerAdapter(HotelModelAdapter());      // typeId: 0
-  Hive.registerAdapter(PiletaModelAdapter());     // typeId: 1
-  Hive.registerAdapter(ProductoModelAdapter());   // typeId: 2
-  Hive.registerAdapter(MarcaModelAdapter());      // typeId: 3
+  Hive.registerAdapter(AccountModelAdapter());     // typeId: 0
+  Hive.registerAdapter(PiscinaModelAdapter());    // typeId: 1
+  Hive.registerAdapter(ProductoModelAdapter());   // typeId: 2 (stock.items)
+  Hive.registerAdapter(TareaModelAdapter());      // typeId: 3
   Hive.registerAdapter(PileteroModelAdapter());   // typeId: 4
   Hive.registerAdapter(ReportDraftModelAdapter()); // typeId: 10
   Hive.registerAdapter(QueueItemModelAdapter());  // typeId: 11
@@ -137,25 +137,25 @@ void _registerAdapters() {
 
 ```dart
 // Box: catalogs_box
-// Keys: '{tipo}:{id}' - ej: 'hotel:5', 'pileta:123'
+// Keys: '{tipo}:{id}' - ej: 'account:5', 'piscina:123'
 
 class CatalogLocalDataSource {
   final Box<dynamic> _box;
   
-  Future<List<Hotel>> getHotels() async {
+  Future<List<Account>> getAccounts() async {
     return _box.values
-        .where((v) => v is HotelModel)
+        .where((v) => v is AccountModel)
         .map((m) => m.toEntity())
         .toList();
   }
   
-  Future<void> upsertHotel(Hotel hotel) async {
-    final model = HotelModel.fromEntity(hotel);
-    await _box.put('hotel:${hotel.id}', model);
+  Future<void> upsertAccount(Account account) async {
+    final model = AccountModel.fromEntity(account);
+    await _box.put('account:${account.id}', model);
   }
   
-  Future<void> deleteHotel(int id) async {
-    await _box.delete('hotel:$id');
+  Future<void> deleteAccount(int id) async {
+    await _box.delete('account:$id');
   }
 }
 ```
@@ -164,13 +164,13 @@ class CatalogLocalDataSource {
 
 ```dart
 // Box: catalog_relations_box
-// Keys: '{tipo}:{id1}:{id2}' - ej: 'propiedadpileta:3:123'
+// Keys: '{tipo}:{id1}:{id2}' - ej: 'tarea_piscina:3:123'
 
 class RelationLocalDataSource {
-  Future<Set<int>> getPropertyIdsForPool(int piletaId) async {
+  Future<Set<int>> getTareaIdsForPool(int piscinaId) async {
     return _box.keys
-        .where((k) => k.toString().startsWith('propiedadpileta:'))
-        .where((k) => k.toString().endsWith(':$piletaId'))
+        .where((k) => k.toString().startsWith('tarea_piscina:'))
+        .where((k) => k.toString().endsWith(':$piscinaId'))
         .map((k) => int.parse(k.toString().split(':')[1]))
         .toSet();
   }
@@ -193,7 +193,7 @@ class ReportDraftModel extends HiveObject {
   final int status; // DraftStatus enum index
   
   @HiveField(2)
-  final int? piletaId;
+  final int? piscinaId;
   
   @HiveField(3)
   final int? pileteroId;
@@ -202,10 +202,10 @@ class ReportDraftModel extends HiveObject {
   final List<String> localImagePaths;
   
   @HiveField(5)
-  final List<int> productoIds;
+  final List<int> productoIds;  // stock.items usados
   
   @HiveField(6)
-  final List<int> checklistTaskIds;
+  final List<int> tareaIds;     // Tareas completadas
   
   @HiveField(7)
   final String? observaciones;
@@ -233,7 +233,7 @@ class QueueItemModel extends HiveObject {
   final String localId;
   
   @HiveField(1)
-  final String envelopeJson;
+  final String payloadJson;   // Payload JSON (sin firma)
   
   @HiveField(2)
   final List<String> imagePaths;
