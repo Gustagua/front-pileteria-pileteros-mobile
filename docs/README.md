@@ -1,0 +1,78 @@
+# GPG Mobile - Gestor Piletería
+
+App móvil **offline-first** para pileteros en campo.
+
+## Overview
+
+| Aspecto | Detalle |
+|---------|---------|
+| Plataforma | Android (Flutter Mobile) |
+| Usuarios | Pileteros en campo |
+| Modo | Offline-first con sync |
+| Ubicación | `apps/pileteria/gpg-mobile/` |
+
+## Características Clave
+
+- ✅ Funciona sin conexión
+- ✅ Sincronización automática cuando hay red
+- ✅ Cola de reportes con retry y firma
+- ✅ Catálogos cacheados localmente con delta sync
+- ✅ Temas adaptativos (sol intenso, noche)
+- ✅ Cifrado local (Hive AES/GCM)
+
+---
+
+## Documentación
+
+| Documento | Descripción |
+|-----------|-------------|
+| [Arquitectura](arquitectura.md) | Capas, estructura de carpetas, principios |
+| [Requisitos](requisitos.md) | RF, RNF, backlog futuro |
+| [Pipeline de Reportes](pipeline-reportes.md) | Draft → cola → upload → submit |
+| [Delta Sync](delta-sync.md) | Event-driven sync de catálogos |
+| [Offline Storage](offline-storage.md) | Hive boxes, cifrado, TTL |
+| [Observabilidad](observabilidad.md) | Métricas, umbrales, logging |
+| [Testing](testing.md) | Tags, mocking, estrategias |
+
+---
+
+## Requisitos Funcionales (Resumen)
+
+| ID | Descripción | Estado |
+|----|-------------|--------|
+| RF1 | Crear y subir reportes con imágenes (offline → sync) | ✅ |
+| RF2 | Borradores (draft) rellenables gradualmente | ✅ |
+| RF3 | Cache de catálogos (hoteles, piletas, productos) | ✅ |
+| RF4 | Autenticación y control local (LUS lock) | ✅ |
+| RF5 | Listados de reportes siempre remotos (no cache) | ✅ |
+
+## Requisitos No Funcionales (Resumen)
+
+| ID | Descripción | Umbral |
+|----|-------------|--------|
+| RNF1 | Offline-first para creación y catálogos | 100% funcional |
+| RNF2 | Sync resiliente e idempotente | Reintentos ilimitados |
+| RNF3 | Minimizar consultas Supabase (plan gratuito) | Delta sync |
+| RNF4 | Arranque rápido | p95 < 3000ms |
+| RNF5 | UX extremadamente simple | < 5 taps para crear reporte |
+
+---
+
+## Quick Start (Desarrollo)
+
+```bash
+# Desde raíz del monorepo
+cd apps/pileteria/gpg-mobile
+flutter run
+
+# O con melos
+melos run build:gpg
+```
+
+## Dependencias Clave
+
+- `gustagua_core` - Cliente Supabase, modelos base
+- `gustagua_ui` - Design System
+- `hive_flutter` - Persistencia local cifrada
+- `workmanager` - Background tasks
+- `connectivity_plus` - Detección de red

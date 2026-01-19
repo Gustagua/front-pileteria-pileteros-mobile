@@ -1,0 +1,276 @@
+# GPG Mobile - Observabilidad
+
+Métricas, logging y monitoreo para GPG Mobile.
+
+---
+
+## 1. Métricas Clave
+
+### Startup
+
+| Métrica | Descripción | Umbral p95 |
+|---------|-------------|------------|
+| `startup_cold_start_ms` | Tiempo desde launch hasta UI interactiva | < 3000ms |
+| `startup_unlock_ms` | Tiempo de desbloqueo local (LUS) | < 500ms |
+| `startup_catalog_load_ms` | Tiempo cargar catálogos desde Hive | < 1000ms |
+
+### Delta Sync
+
+| Métrica | Descripción | Umbral p95 |
+|---------|-------------|------------|
+| `delta_events_received_total` | Eventos recibidos por Realtime | - |
+| `catalog_delta_apply_ms` | Latencia aplicar un delta | < 2000ms |
+| `delta_queue_lag_ms` | Lag de la cola de eventos | < 5000ms |
+| `fallback_runs_total` | Ejecuciones de fallback sync | - |
+| `catalog_gap_detected_total` | Gaps de versión detectados | Alerta > 5/día |
+
+### Pipeline de Reportes
+
+| Métrica | Descripción | Umbral p95 |
+|---------|-------------|------------|
+| `report_enqueue_total` | Reportes encolados | - |
+| `report_queue_length` | Tamaño actual de cola | Alerta > 10 |
+| `report_upload_latency_ms` | Latencia total (imágenes + submit) | < 120000ms |
+| `report_submit_duration_ms` | Latencia solo submit | < 5000ms |
+| `report_upload_retry_total{reason}` | Reintentos por motivo | - |
+| `draft_to_submit_latency_ms` | Tiempo finalizar → submit OK | - |
+| `draft_validation_failure_total` | Drafts que fallan validación | - |
+
+### Sesión y Auth
+
+| Métrica | Descripción | Umbral p95 |
+|---------|-------------|------------|
+| `heartbeat_refresh_ms` | Latencia refresh de heartbeat | < 2000ms |
+| `session_refresh_total{result}` | Intentos de refresh (success/failure) | - |
+| `key_derivation_ms` | Tiempo derivación de claves | < 1500ms |
+
+### Tema Adaptativo
+
+| Métrica | Descripción | Umbral |
+|---------|-------------|--------|
+| `theme_first_stable_ms` | Tiempo hasta tema estable | p95 < 1500ms |
+| `theme_stabilization_emissions` | Emisiones hasta estable | ≤ 2 |
+| `theme_auto_changes_total` | Cambios automáticos de tema | - |
+
+### Edge Functions
+
+| Métrica | Descripción | Umbral p95 |
+|---------|-------------|------------|
+| `edge_invocation_total{function}` | Invocaciones por función | - |
+| `edge_invocation_latency_ms{function}` | Latencia por función | < 5000ms |
+| `edge_invocation_error_total{function,error}` | Errores por función | - |
+
+---
+
+## 2. Logging
+
+### LoggerPort Abstraction
+
+```dart
+abstract class LoggerPort {
+  void debug(String message, {Map<String, dynamic>? ctx});
+  void info(String message, {Map<String, dynamic>? ctx});
+  void warn(String message, {Map<String, dynamic>? ctx, Object? error});
+  void error(String message, {Map<String, dynamic>? ctx, Object? error, StackTrace? stack});
+}
+
+// Implementación
+class AppLogger implements LoggerPort {
+  @override
+  void info(String message, {Map<String, dynamic>? ctx}) {
+    final logEntry = LogEntry(
+      level: LogLevel.info,
+      message: message,
+      context: ctx,
+      timestamp: DateTime.now(),
+    );
+    _sink.write(logEntry);
+  }
+}
+```
+
+### Niveles
+
+| Nivel | Uso | Ejemplo |
+|-------|-----|---------|
+| `debug` | Desarrollo, detalles técnicos | `logger.debug('Delta applied', ctx: {'ver': 123})` |
+| `info` | Operaciones normales | `logger.info('Report submitted', ctx: {'id': 'abc'})` |
+| `warn` | Situaciones inesperadas recuperables | `logger.warn('Retry scheduled', ctx: {'attempt': 3})` |
+| `error` | Errores que requieren atención | `logger.error('Submit failed', error: e, stack: st)` |
+
+### Contexto Estructurado
+
+```dart
+// ✅ Correcto: contexto estructurado
+logger.info('Report submitted', ctx: {
+  'event': 'submit_success',
+  'local_id': report.localId,
+  'server_id': result.serverId,
+  'duration_ms': stopwatch.elapsedMilliseconds,
+  'retry_count': retryCount,
+});
+
+// ❌ Incorrecto: string interpolation
+logger.info('Report ${report.localId} submitted in ${duration}ms');
+
+// ❌ Prohibido en producción
+print('debug: $report');
+```
+
+---
+
+## 3. Instrumentación
+
+### MetricsPort
+
+```dart
+abstract class MetricsPort {
+  void increment(String name, {Map<String, String>? tags});
+  void gauge(String name, double value, {Map<String, String>? tags});
+  void histogram(String name, double value, {Map<String, String>? tags});
+  void timing(String name, Duration duration, {Map<String, String>? tags});
+}
+
+// Uso en Use Cases
+class ProcessUploadQueueUseCase {
+  Future<void> execute() async {
+    final stopwatch = Stopwatch()..start();
+    
+    try {
+      await _processQueue();
+      metrics.increment('report_submit_total', tags: {'result': 'success'});
+    } catch (e) {
+      metrics.increment('report_submit_total', tags: {'result': 'failure'});
+      rethrow;
+    } finally {
+      metrics.timing('report_submit_duration_ms', stopwatch.elapsed);
+    }
+  }
+}
+```
+
+---
+
+## 4. Alertas
+
+### Reglas de Alerta
+
+| Condición | Severidad | Acción |
+|-----------|-----------|--------|
+| `report_queue_length > 10` | Warning | Verificar conectividad |
+| `catalog_gap_detected_total > 5/día` | Warning | Revisar Realtime |
+| `startup_cold_start_ms p95 > 3500ms` | Warning | Optimizar startup |
+| `report_upload_latency_ms p95 > 150000ms` | Critical | Revisar red/servidor |
+| `edge_invocation_error_total > 10/hora` | Critical | Revisar Edge Functions |
+
+---
+
+## 5. Runbook
+
+### Cola de Reportes Atascada
+
+**Síntomas**: `report_queue_length` alto, reportes no se envían.
+
+**Diagnóstico**:
+1. Verificar `report_queue_length` y `delta_queue_lag_ms`
+2. Revisar conectividad del dispositivo
+3. Verificar estado de sesión (`session_refresh_total`)
+4. Revisar logs de Edge Function
+
+**Mitigación**:
+1. Verificar que `ENABLE_HIVE_QUEUE=true`
+2. Confirmar que worker está habilitado (`ENABLE_REPORT_UPLOAD_WORKER=true`)
+3. Forzar retry manual si existe herramienta
+4. Revisar `REPORT_UPLOAD_WORKER_INTERVAL_MIN` (default: 30 min)
+
+### Deltas Lentos
+
+**Síntomas**: `catalog_delta_apply_ms` alto, UI desactualizada.
+
+**Diagnóstico**:
+1. Verificar `catalog_delta_apply_ms` y `delta_events_received_total`
+2. Revisar índices en tablas afectadas
+3. Verificar tamaño de batch
+
+**Mitigación**:
+1. Reiniciar suscriptor Realtime si hay desincronización
+2. Verificar stale-guard: `applyDelta` acepta `updated_at >= existente`
+3. Forzar fallback sync manual
+
+### Latencia Alta en Imágenes
+
+**Síntomas**: `report_upload_latency_ms` alto.
+
+**Diagnóstico**:
+1. Verificar tamaño de imágenes (compresión activa?)
+2. Revisar ancho de banda
+3. Verificar SignedUpload funcional
+
+**Mitigación**:
+1. Habilitar compresión de imágenes
+2. Reducir calidad si modo ahorro activo
+3. Verificar bucket de Storage
+
+### Problemas de Autenticación
+
+**Síntomas**: `heartbeat_refresh_ms` alto, errores `AuthFailure`.
+
+**Diagnóstico**:
+1. Verificar expiración de tokens
+2. Revisar `session_refresh_total{result}`
+
+**Mitigación**:
+1. Forzar refresh de sesión
+2. Verificar configuración de Auth en Supabase
+
+---
+
+## 6. Feature Flags de Degradación
+
+```dart
+class FeatureFlags {
+  // Desactivar preload de imágenes
+  static bool enableImagePreload = true;
+  
+  // Reducir frecuencia de heartbeat
+  static Duration heartbeatInterval = Duration(minutes: 5);
+  
+  // Aumentar backoff de retries
+  static Duration maxRetryDelay = Duration(minutes: 15);
+  
+  // Modo ahorro de datos
+  static bool dataSaverMode = false;
+  
+  // Deshabilitar Realtime (solo fallback)
+  static bool enableRealtime = true;
+}
+```
+
+### Activación en Emergencia
+
+```dart
+// En respuesta a incidente
+FeatureFlags.enableImagePreload = false;
+FeatureFlags.heartbeatInterval = Duration(minutes: 15);
+FeatureFlags.maxRetryDelay = Duration(minutes: 30);
+```
+
+---
+
+## 7. Scripts de Validación CI
+
+### static_arch_scan.dart
+Detecta violaciones de capas (UI accediendo a repos directamente).
+
+### count_prints.dart
+Detecta `print()` en código de producción.
+
+### coverage_gate.dart
+Verifica cobertura mínima Domain+Data ≥ 40%.
+
+```bash
+# Ejecutar validaciones
+dart run tools/static_arch_scan.dart
+dart run tools/count_prints.dart
+dart run tools/coverage_gate.dart --threshold=40
+```
