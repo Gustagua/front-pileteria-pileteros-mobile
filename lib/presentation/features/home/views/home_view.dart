@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../hotels/hotels.dart';
 import '../../reports/reports.dart';
 import '../../settings/settings.dart';
@@ -31,6 +32,8 @@ class _HomeViewState extends State<HomeView> {
   void initState() {
     super.initState();
     _loadGreetingName();
+    // Cargar catálogos necesarios para Home en background
+    appInit.ensureCatalogsForHome();
   }
 
   Future<void> _loadGreetingName() async {
@@ -204,19 +207,11 @@ class _WelcomeCard extends StatelessWidget {
         padding: const EdgeInsets.all(GustaguaSpacing.md),
         child: Row(
           children: [
-            // Logo/Mark
-            Container(
+            // Logo/Mark de Gustagua
+            const SizedBox(
               width: 64,
               height: 64,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(GustaguaRadius.md),
-              ),
-              child: Icon(
-                Icons.pool,
-                size: 32,
-                color: theme.colorScheme.primary,
-              ),
+              child: GustaguaLogo.mark(),
             ),
             const SizedBox(width: GustaguaSpacing.md),
             Expanded(
@@ -229,7 +224,7 @@ class _WelcomeCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Bienvenido al Gestor de Mantenimiento Gustagua',
+                    'Gestor de Mantenimiento Gustagua',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
