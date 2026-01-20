@@ -1,5 +1,6 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
+import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -108,16 +109,21 @@ class _LoginViewState extends State<LoginView> {
 
   /// Primer login: requiere conexión para verificar con Supabase.
   Future<void> _handleFirstLogin(String email, String password) async {
-    // Verificar conectividad
-    final connectivity = await Connectivity().checkConnectivity();
-    final isOffline = connectivity.contains(ConnectivityResult.none);
+    // En debug/local, saltamos check de conectividad porque puede dar falsos negativos
+    // En producción el check es útil para UX
+    final skipConnectivityCheck = EnvironmentConfig.isDebug;
+    
+    if (!skipConnectivityCheck) {
+      final connectivity = await Connectivity().checkConnectivity();
+      final isOffline = connectivity.contains(ConnectivityResult.none);
 
-    if (isOffline) {
-      _showError(
-        'Primera vez requiere conexión a internet. '
-        'Conéctate y vuelve a intentar.',
-      );
-      return;
+      if (isOffline) {
+        _showError(
+          'Primera vez requiere conexión a internet. '
+          'Conéctate y vuelve a intentar.',
+        );
+        return;
+      }
     }
 
     // Usar AuthRepository para login completo (guarda sesión + perfil)
