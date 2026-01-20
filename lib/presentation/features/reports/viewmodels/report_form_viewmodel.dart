@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
+import 'package:image_picker/image_picker.dart';
 
-import '../../../../domain/repositories/report_repository.dart';
+import '../../../../domain/entities/photo_item.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
+import '../../../../domain/repositories/report_repository.dart';
 
 /// Estado del formulario de reporte.
 enum ReportFormState {
@@ -16,6 +21,13 @@ enum ReportFormState {
 }
 
 /// ViewModel para el formulario de reporte.
+///
+/// Maneja el ciclo de vida completo del formulario:
+/// - Carga de datos de piscina/propiedades/tareas
+/// - Estado de mediciones y tareas
+/// - Fotos con cámara/galería
+/// - Auto-guardado con debounce
+/// - Envío a cola de upload
 class ReportFormViewModel extends ChangeNotifier {
   ReportFormViewModel({
     required ReportRepository reportRepository,
@@ -29,6 +41,7 @@ class ReportFormViewModel extends ChangeNotifier {
 
   final ReportRepository _reportRepository;
   final CatalogRepository _catalogRepository;
+  final ImagePicker _imagePicker = ImagePicker();
   
   final String piscinaId;
   final String? reporteId;
@@ -48,6 +61,14 @@ class ReportFormViewModel extends ChangeNotifier {
   final Map<String, bool> _tareaCompletada = {};
   final Map<String, String?> _tareaObservaciones = {};
   String? _observacionGeneral;
+  
+  // Fotos
+  final List<PhotoItem> _fotos = [];
+  
+  // Auto-save
+  Timer? _autoSaveTimer;
+  bool _hasUnsavedChanges = false;
+  static const _autoSaveDelay = Duration(milliseconds: 800);
 
   /// Estado actual.
   ReportFormState get state => _state;
@@ -69,6 +90,9 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Productos disponibles.
   List<Item> get productos => _productos;
+  
+  /// Fotos adjuntas.
+  List<PhotoItem> get fotos => List.unmodifiable(_fotos);
 
   /// Si está cargando datos iniciales.
   bool get isLoading => _state == ReportFormState.loading;
@@ -108,18 +132,15 @@ class ReportFormViewModel extends ChangeNotifier {
     return _tareaObservaciones[tareaPiscinaId];
   }
 
-  /// Verifica si el formulario tiene cambios.
-  bool get hasChanges {
-    return _propiedadValues.isNotEmpty ||
-        _tareaCompletada.values.any((v) => v) ||
-        _observacionGeneral != null;
-  }
+  /// Verifica si el formulario tiene cambios sin guardar.
+  bool get hasChanges => _hasUnsavedChanges;
 
   /// Verifica si el formulario es válido para enviar.
   bool get canSubmit {
-    // Debe tener al menos una medición o tarea completada
+    // Debe tener al menos una medición, tarea completada o foto
     return _propiedadValues.values.any((v) => v != null) ||
-        _tareaCompletada.values.any((v) => v);
+        _tareaCompletada.values.any((v) => v) ||
+        _fotos.isNotEmpty;
   }
 
   Future<void> _init() async {
@@ -184,36 +205,122 @@ class ReportFormViewModel extends ChangeNotifier {
   /// Actualiza el valor de una propiedad.
   void setPropiedadValue(String propiedadPiscinaId, double? value) {
     _propiedadValues[propiedadPiscinaId] = value;
-    notifyListeners();
+    _markChanged();
   }
 
   /// Actualiza la observación de una propiedad.
   void setPropiedadObservacion(String propiedadPiscinaId, String? observacion) {
     _propiedadObservaciones[propiedadPiscinaId] = observacion;
-    notifyListeners();
+    _markChanged();
   }
 
   /// Marca/desmarca una tarea como completada.
   void toggleTarea(String tareaPiscinaId) {
     _tareaCompletada[tareaPiscinaId] = !(_tareaCompletada[tareaPiscinaId] ?? false);
-    notifyListeners();
+    _markChanged();
   }
 
   /// Actualiza la observación de una tarea.
   void setTareaObservacion(String tareaPiscinaId, String? observacion) {
     _tareaObservaciones[tareaPiscinaId] = observacion;
-    notifyListeners();
+    _markChanged();
   }
 
   /// Actualiza la observación general.
   void setObservacionGeneral(String? observacion) {
     _observacionGeneral = observacion;
+    _markChanged();
+  }
+  
+  /// Marca el formulario como modificado y programa auto-save.
+  void _markChanged() {
+    _hasUnsavedChanges = true;
     notifyListeners();
+    _scheduleAutoSave();
+  }
+  
+  /// Programa el auto-guardado con debounce.
+  void _scheduleAutoSave() {
+    _autoSaveTimer?.cancel();
+    _autoSaveTimer = Timer(_autoSaveDelay, () {
+      if (_hasUnsavedChanges && _state == ReportFormState.ready) {
+        saveDraft();
+      }
+    });
+  }
+  
+  // ══════════════════════════════════════════════════════════════════════════
+  // FOTOS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Toma una foto con la cámara.
+  Future<void> takePhoto() async {
+    try {
+      final XFile? photo = await _imagePicker.pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: CameraDevice.rear,
+        imageQuality: 85,
+      );
+      
+      if (photo != null) {
+        final photoItem = PhotoItem.create(
+          file: File(photo.path),
+          reportId: reporteId ?? 'draft_$piscinaId',
+        );
+        _fotos.add(photoItem);
+        _markChanged();
+      }
+    } catch (e) {
+      _errorMessage = 'Error al tomar foto: $e';
+      notifyListeners();
+    }
+  }
+
+  /// Selecciona una foto de la galería.
+  Future<void> pickPhoto() async {
+    try {
+      final XFile? photo = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+      
+      if (photo != null) {
+        final photoItem = PhotoItem.create(
+          file: File(photo.path),
+          reportId: reporteId ?? 'draft_$piscinaId',
+        );
+        _fotos.add(photoItem);
+        _markChanged();
+      }
+    } catch (e) {
+      _errorMessage = 'Error al seleccionar foto: $e';
+      notifyListeners();
+    }
+  }
+
+  /// Elimina una foto.
+  void removePhoto(int index) {
+    if (index >= 0 && index < _fotos.length) {
+      _fotos.removeAt(index);
+      _markChanged();
+    }
+  }
+
+  /// Actualiza una foto (ej. después de editar/rotar).
+  void updatePhoto(int index, File newFile) {
+    if (index >= 0 && index < _fotos.length) {
+      final current = _fotos[index];
+      _fotos[index] = current.copyWith(
+        file: newFile,
+        version: current.version + 1,
+      );
+      notifyListeners();
+    }
   }
 
   /// Guarda el reporte como borrador.
   Future<bool> saveDraft() async {
-    if (!hasChanges) return true;
+    if (!_hasUnsavedChanges && _reporte != null) return true;
 
     _state = ReportFormState.saving;
     _errorMessage = null;
@@ -222,7 +329,7 @@ class ReportFormViewModel extends ChangeNotifier {
     try {
       String currentReporteId;
       
-      if (isNew) {
+      if (isNew && _reporte == null) {
         // Crear nuevo reporte
         final result = await _reportRepository.createReporte(
           ReporteCreate(
@@ -242,18 +349,23 @@ class ReportFormViewModel extends ChangeNotifier {
         currentReporteId = result.value.id.toString();
       } else {
         // Actualizar reporte existente
+        final targetId = reporteId ?? _reporte!.id.toString();
         await _reportRepository.updateReporte(
           ReporteUpdate(
-            id: reporteId!,
+            id: targetId,
             notas: _observacionGeneral,
           ),
         );
-        currentReporteId = reporteId!;
+        currentReporteId = targetId;
       }
       
       // Guardar items
       await _saveItems(currentReporteId);
+      
+      // Guardar fotos
+      await _savePhotos(currentReporteId);
 
+      _hasUnsavedChanges = false;
       _state = ReportFormState.ready;
       notifyListeners();
       return true;
@@ -291,11 +403,19 @@ class ReportFormViewModel extends ChangeNotifier {
       );
     }
   }
+  
+  Future<void> _savePhotos(String reporteId) async {
+    // Guardar paths de fotos al draft local
+    // Las fotos reales se subirán al hacer submit
+    for (final foto in _fotos) {
+      await _reportRepository.addImage(reporteId, foto.path);
+    }
+  }
 
   /// Envía el reporte para upload.
   Future<bool> submit() async {
     if (!canSubmit) {
-      _errorMessage = 'El reporte debe tener al menos una medición o tarea';
+      _errorMessage = 'El reporte debe tener al menos una medición, tarea o foto';
       _state = ReportFormState.error;
       notifyListeners();
       return false;
@@ -345,5 +465,11 @@ class ReportFormViewModel extends ChangeNotifier {
       _state = ReportFormState.ready;
     }
     notifyListeners();
+  }
+  
+  @override
+  void dispose() {
+    _autoSaveTimer?.cancel();
+    super.dispose();
   }
 }

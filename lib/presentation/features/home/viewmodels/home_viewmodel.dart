@@ -70,10 +70,10 @@ class HomeViewModel extends ChangeNotifier {
     final result = await _catalogRepository.getPiscinas();
 
     if (result.isSuccess) {
-      _piscinas = result.value!;
+      _piscinas = result.value;
       _errorMessage = null;
     } else {
-      _errorMessage = result.error?.message ?? 'Error desconocido';
+      _errorMessage = result.error.message;
     }
 
     _isLoading = false;

@@ -155,6 +155,12 @@ class ReportFormView extends StatelessWidget {
             ),
             onChanged: viewModel.setObservacionGeneral,
           ),
+          const SizedBox(height: GustaguaSpacing.lg),
+          
+          // Sección de fotos
+          _buildSectionTitle(theme, 'Fotos', Icons.camera_alt),
+          const SizedBox(height: GustaguaSpacing.sm),
+          _buildPhotosSection(context, theme, viewModel),
           
           // Espacio para el bottom bar
           const SizedBox(height: 100),
@@ -264,7 +270,7 @@ class ReportFormView extends StatelessWidget {
     ReportFormViewModel viewModel,
     dynamic propiedad,
   ) {
-    final value = viewModel.getPropiedadValue(propiedad.id);
+    final currentValue = viewModel.getPropiedadValue(propiedad.id);
 
     return Card(
       margin: const EdgeInsets.only(bottom: GustaguaSpacing.sm),
@@ -299,7 +305,8 @@ class ReportFormView extends StatelessWidget {
               ],
             ),
             const SizedBox(height: GustaguaSpacing.sm),
-            TextField(
+            TextFormField(
+              initialValue: currentValue?.toString(),
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: [
                 FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
@@ -342,6 +349,104 @@ class ReportFormView extends StatelessWidget {
               )
             : null,
         controlAffinity: ListTileControlAffinity.leading,
+      ),
+    );
+  }
+
+  Widget _buildPhotosSection(
+    BuildContext context,
+    ThemeData theme,
+    ReportFormViewModel viewModel,
+  ) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(GustaguaSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Botones de cámara y galería
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: viewModel.takePhoto,
+                    icon: const Icon(Icons.camera_alt),
+                    label: const Text('Cámara'),
+                  ),
+                ),
+                const SizedBox(width: GustaguaSpacing.sm),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: viewModel.pickPhoto,
+                    icon: const Icon(Icons.photo_library),
+                    label: const Text('Galería'),
+                  ),
+                ),
+              ],
+            ),
+            
+            // Vista previa de fotos
+            if (viewModel.fotos.isNotEmpty) ...[
+              const SizedBox(height: GustaguaSpacing.md),
+              Text(
+                'Fotos seleccionadas: ${viewModel.fotos.length}',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: GustaguaSpacing.sm),
+              SizedBox(
+                height: 100,
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: viewModel.fotos.length,
+                  itemBuilder: (context, index) {
+                    final foto = viewModel.fotos[index];
+                    return Padding(
+                      padding: const EdgeInsets.only(right: GustaguaSpacing.sm),
+                      child: Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(GustaguaRadius.sm),
+                            child: Image.file(
+                              foto.file,
+                              width: 100,
+                              height: 100,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: 100,
+                                height: 100,
+                                color: theme.colorScheme.surfaceContainerHighest,
+                                child: const Icon(Icons.broken_image),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 4,
+                            right: 4,
+                            child: GestureDetector(
+                              onTap: () => viewModel.removePhoto(index),
+                              child: Container(
+                                decoration: const BoxDecoration(
+                                  color: Colors.red,
+                                  shape: BoxShape.circle,
+                                ),
+                                padding: const EdgeInsets.all(4),
+                                child: const Icon(
+                                  Icons.close,
+                                  color: Colors.white,
+                                  size: 16,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
