@@ -1,7 +1,9 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../data/datasources/impl/impl.dart';
+import '../data/datasources/report_datasource.dart';
 import '../data/repositories/repositories.dart';
 import '../domain/repositories/auth_repository.dart';
 import '../domain/repositories/catalog_repository.dart';
@@ -338,7 +340,7 @@ class ServiceLocator {
   }
 
   /// Placeholder para remote datasource (se implementará con Supabase)
-  dynamic _createDummyRemoteDataSource() {
+  ReportRemoteDataSource _createDummyRemoteDataSource() {
     return _DummyReportRemoteDataSource();
   }
 
@@ -374,8 +376,34 @@ class ServiceLocator {
 }
 
 /// Dummy implementation para compilar
-class _DummyReportRemoteDataSource {
-  Future<dynamic> uploadReporte(dynamic reporte, String localId) async {
+class _DummyReportRemoteDataSource implements ReportRemoteDataSource {
+  @override
+  Future<List<Reporte>> fetchReportes({
+    required String userId,
+    DateTime? desde,
+    DateTime? hasta,
+    EstadoReporte? estado,
+  }) async {
+    throw UnimplementedError('RemoteDataSource not implemented');
+  }
+
+  @override
+  Future<Reporte?> fetchReporteById(String id) async {
+    throw UnimplementedError('RemoteDataSource not implemented');
+  }
+
+  @override
+  Future<List<Reporte>> fetchReportesByPiscina(String piscinaId) async {
+    throw UnimplementedError('RemoteDataSource not implemented');
+  }
+
+  @override
+  Future<Reporte> uploadReporte(Reporte reporte, String localId) async {
+    throw UnimplementedError('RemoteDataSource not implemented');
+  }
+
+  @override
+  Future<String> uploadImage(String reporteId, String localPath) async {
     throw UnimplementedError('RemoteDataSource not implemented');
   }
 }

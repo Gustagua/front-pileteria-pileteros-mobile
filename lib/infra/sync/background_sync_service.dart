@@ -72,12 +72,12 @@ class BackgroundSyncService {
       constraints: Constraints(
         networkType: config.requiresNetwork
             ? NetworkType.connected
-            : NetworkType.not_required,
+            : NetworkType.notRequired,
         requiresCharging: config.requiresCharging,
         requiresDeviceIdle: config.requiresDeviceIdle,
       ),
       tag: taskTag,
-      existingWorkPolicy: ExistingWorkPolicy.replace,
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.replace,
     );
 
     _logger.info('Periodic sync scheduled');

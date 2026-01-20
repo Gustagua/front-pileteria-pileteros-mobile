@@ -9,7 +9,7 @@ part 'propiedad_piscina_model.g.dart';
 ///
 /// Refleja exactamente la entidad PropiedadPiscina del core:
 /// solo propiedadId, piscinaId, metadata.
-@HiveType(typeId: 21)
+@HiveType(typeId: 22)
 class PropiedadPiscinaModel extends HiveObject
     with HiveEntityModel<PropiedadPiscina>, SyncableModel {
   @HiveField(0)

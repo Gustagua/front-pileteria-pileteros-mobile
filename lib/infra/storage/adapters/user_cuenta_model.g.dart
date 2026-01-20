@@ -8,7 +8,7 @@ part of 'user_cuenta_model.dart';
 
 class UserCuentaModelAdapter extends TypeAdapter<UserCuentaModel> {
   @override
-  final int typeId = 22;
+  final int typeId = 30;
 
   @override
   UserCuentaModel read(BinaryReader reader) {

@@ -8,7 +8,7 @@ part of 'propiedad_piscina_model.dart';
 
 class PropiedadPiscinaModelAdapter extends TypeAdapter<PropiedadPiscinaModel> {
   @override
-  final int typeId = 21;
+  final int typeId = 22;
 
   @override
   PropiedadPiscinaModel read(BinaryReader reader) {

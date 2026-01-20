@@ -5,7 +5,7 @@ import 'hive_model_contract.dart';
 part 'user_cuenta_model.g.dart';
 
 /// Modelo Hive para relación usuario-cuenta (qué cuentas atiende el piletero).
-@HiveType(typeId: 22)
+@HiveType(typeId: 30)
 class UserCuentaModel extends HiveObject with SyncableModel {
   @HiveField(0)
   final String id;
