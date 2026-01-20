@@ -1,14 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'core/config/environment.dart';
 import 'core/service_locator.dart';
 import 'presentation/features/features.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Inicializar servicios
+  // Configurar Supabase según entorno
+  SupabaseClientConfig.configure(
+    url: EnvironmentConfig.supabaseUrl,
+    anonKey: EnvironmentConfig.supabaseAnonKey,
+  );
+  await SupabaseClientConfig.initialize();
+
+  // Inicializar servicios locales (Hive, etc)
   await sl.init();
 
   runApp(const GpgApp());
