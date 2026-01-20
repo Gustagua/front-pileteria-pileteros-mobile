@@ -60,8 +60,20 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<bool> isAuthenticated() async {
+    // Primero verificar si hay sesión local guardada
     final session = await _localDataSource.getSession();
-    return session != null && !session.isExpired;
+    if (session != null && !session.isExpired) {
+      return true;
+    }
+
+    // Si hay sesión pero expirada, aún podemos considerar autenticado
+    // si tenemos perfil local (para modo offline con LUS)
+    if (session != null) {
+      final profile = await _localDataSource.getProfile();
+      return profile != null;
+    }
+
+    return false;
   }
 
   @override

@@ -1,44 +1,91 @@
 import 'package:flutter/material.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../hotels/hotels.dart';
+import '../../reports/reports.dart';
 import '../../settings/settings.dart';
-import '../viewmodels/home_viewmodel.dart';
 
-/// Pantalla principal con lista de piscinas asignadas.
-class HomeView extends StatelessWidget {
+/// Pantalla principal - Dashboard con navegación a secciones.
+///
+/// Flujo de navegación:
+/// - "Nuevo Reporte" → HotelsListView → PoolsListView → ReportFormView
+/// - "Ver Reportes" → ReportsListView
+/// - Settings → SettingsView
+class HomeView extends StatefulWidget {
   const HomeView({super.key, this.onSignOut});
 
   final VoidCallback? onSignOut;
 
   @override
-  Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => HomeViewModel(
-        catalogRepository: sl.catalogRepository,
-        authRepository: sl.authRepository,
-        syncEngine: sl.syncEngine,
-      ),
-      child: _HomeViewContent(onSignOut: onSignOut),
-    );
-  }
+  State<HomeView> createState() => _HomeViewState();
 }
 
-class _HomeViewContent extends StatelessWidget {
-  const _HomeViewContent({this.onSignOut});
+class _HomeViewState extends State<HomeView> {
+  String _greetingName = 'Piletero';
+  bool _isSyncing = false;
 
-  final VoidCallback? onSignOut;
+  @override
+  void initState() {
+    super.initState();
+    _loadGreetingName();
+  }
+
+  Future<void> _loadGreetingName() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final name = prefs.getString('user_name');
+      if (name != null && name.isNotEmpty && mounted) {
+        setState(() => _greetingName = name);
+      }
+    } catch (_) {
+      // Mantener saludo por defecto
+    }
+  }
+
+  Future<void> _sync() async {
+    if (_isSyncing) return;
+
+    setState(() => _isSyncing = true);
+
+    try {
+      await sl.syncEngine.syncAll();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error sincronizando: $e'),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSyncing = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final viewModel = context.watch<HomeViewModel>();
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(viewModel.userName ?? 'Mis Piscinas'),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.home_outlined),
+            SizedBox(width: 8),
+            Text('Home'),
+          ],
+        ),
+        centerTitle: false,
         actions: [
-          if (viewModel.isSyncing)
+          // Indicador de sync
+          if (_isSyncing)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 16),
               child: SizedBox(
@@ -51,7 +98,7 @@ class _HomeViewContent extends StatelessWidget {
             IconButton(
               icon: const Icon(Icons.sync),
               tooltip: 'Sincronizar',
-              onPressed: viewModel.sync,
+              onPressed: _sync,
             ),
           IconButton(
             icon: const Icon(Icons.settings_outlined),
@@ -60,36 +107,51 @@ class _HomeViewContent extends StatelessWidget {
           ),
         ],
       ),
-      body: _buildBody(context, viewModel),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _onNewReport(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Nuevo Reporte'),
-      ),
-    );
-  }
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(GustaguaSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Tarjeta de bienvenida
+              _WelcomeCard(name: _greetingName),
 
-  Widget _buildBody(BuildContext context, HomeViewModel viewModel) {
-    if (viewModel.isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
+              const SizedBox(height: GustaguaSpacing.lg),
 
-    if (viewModel.errorMessage != null) {
-      return _ErrorView(
-        message: viewModel.errorMessage!,
-        onRetry: viewModel.loadPiscinas,
-      );
-    }
+              // Título de sección
+              Text(
+                'Acciones principales',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
 
-    if (viewModel.piscinas.isEmpty) {
-      return _EmptyView(onSync: viewModel.sync);
-    }
+              const SizedBox(height: GustaguaSpacing.md),
 
-    return RefreshIndicator(
-      onRefresh: viewModel.sync,
-      child: _PiscinasList(
-        piscinas: viewModel.piscinas,
-        onPiscinaTap: (piscina) => _onPiscinaTap(context, piscina),
+              // Grid de acciones
+              Expanded(
+                child: GridView.count(
+                  crossAxisCount: 2,
+                  childAspectRatio: 1.0,
+                  mainAxisSpacing: GustaguaSpacing.md,
+                  crossAxisSpacing: GustaguaSpacing.md,
+                  children: [
+                    _ActionCard(
+                      icon: Icons.add_circle,
+                      title: 'Nuevo Reporte',
+                      onTap: () => _navigateToNewReport(context),
+                    ),
+                    _ActionCard(
+                      icon: Icons.list_alt,
+                      title: 'Ver Reportes',
+                      onTap: () => _navigateToReports(context),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -104,225 +166,126 @@ class _HomeViewContent extends StatelessWidget {
             queueRepository: sl.queueRepository,
             syncEngine: sl.syncEngine,
           ),
-          child: SettingsView(onSignOut: onSignOut),
+          child: SettingsView(onSignOut: widget.onSignOut),
         ),
       ),
     );
   }
 
-  void _onPiscinaTap(BuildContext context, dynamic piscina) {
-    // TODO: Navegar a detalle de piscina o crear reporte
+  void _navigateToNewReport(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const HotelsListView(),
+      ),
+    );
   }
 
-  void _onNewReport(BuildContext context) {
-    // TODO: Navegar a selección de piscina para nuevo reporte
-  }
-}
-
-class _EmptyView extends StatelessWidget {
-  const _EmptyView({required this.onSync});
-
-  final VoidCallback onSync;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(GustaguaSpacing.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.pool_outlined,
-              size: 64,
-              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
-            ),
-            const SizedBox(height: GustaguaSpacing.md),
-            Text(
-              'Sin piscinas asignadas',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: GustaguaSpacing.sm),
-            Text(
-              'Sincroniza para obtener tus piscinas asignadas',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: GustaguaSpacing.lg),
-            OutlinedButton.icon(
-              onPressed: onSync,
-              icon: const Icon(Icons.sync),
-              label: const Text('Sincronizar'),
-            ),
-          ],
-        ),
+  void _navigateToReports(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const ReportsListView(),
       ),
     );
   }
 }
 
-class _ErrorView extends StatelessWidget {
-  const _ErrorView({
-    required this.message,
-    required this.onRetry,
-  });
+/// Tarjeta de bienvenida con logo y saludo.
+class _WelcomeCard extends StatelessWidget {
+  const _WelcomeCard({required this.name});
 
-  final String message;
-  final VoidCallback onRetry;
+  final String name;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(GustaguaSpacing.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 64,
-              color: Theme.of(context).colorScheme.error.withValues(alpha: 0.7),
-            ),
-            const SizedBox(height: GustaguaSpacing.md),
-            Text(
-              'Error',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: GustaguaSpacing.sm),
-            Text(
-              message,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: GustaguaSpacing.lg),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Reintentar'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
+    final theme = Theme.of(context);
 
-class _PiscinasList extends StatelessWidget {
-  const _PiscinasList({
-    required this.piscinas,
-    required this.onPiscinaTap,
-  });
-
-  final List<dynamic> piscinas;
-  final void Function(dynamic) onPiscinaTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.builder(
-      padding: const EdgeInsets.only(
-        top: GustaguaSpacing.sm,
-        bottom: GustaguaSpacing.xxl + 60, // Espacio para FAB
-      ),
-      itemCount: piscinas.length,
-      itemBuilder: (context, index) {
-        final piscina = piscinas[index];
-        return PiscinaCard(
-          nombre: piscina.nombre ?? 'Sin nombre',
-          cliente: piscina.cuentaNombre ?? 'Sin cliente',
-          onTap: () => onPiscinaTap(piscina),
-        );
-      },
-    );
-  }
-}
-
-/// Card para mostrar una piscina en la lista.
-class PiscinaCard extends StatelessWidget {
-  const PiscinaCard({
-    super.key,
-    required this.nombre,
-    required this.cliente,
-    this.ultimoReporte,
-    this.onTap,
-  });
-
-  final String nombre;
-  final String cliente;
-  final DateTime? ultimoReporte;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
     return Card(
-      margin: const EdgeInsets.symmetric(
-        horizontal: GustaguaSpacing.md,
-        vertical: GustaguaSpacing.xs,
+      child: Padding(
+        padding: const EdgeInsets.all(GustaguaSpacing.md),
+        child: Row(
+          children: [
+            // Logo/Mark
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(GustaguaRadius.md),
+              ),
+              child: Icon(
+                Icons.pool,
+                size: 32,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(width: GustaguaSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Buen día, $name',
+                    style: theme.textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Bienvenido al Gestor de Mantenimiento Gustagua',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
+    );
+  }
+}
+
+/// Tarjeta de acción para el grid.
+class _ActionCard extends StatelessWidget {
+  const _ActionCard({
+    required this.icon,
+    required this.title,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(GustaguaRadius.md),
         child: Padding(
           padding: const EdgeInsets.all(GustaguaSpacing.md),
-          child: Row(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .primaryContainer
-                      .withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(GustaguaRadius.sm),
-                ),
-                child: Icon(
-                  Icons.pool,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
+              Icon(
+                icon,
+                size: 48,
+                color: theme.colorScheme.primary,
               ),
-              const SizedBox(width: GustaguaSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      nombre,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    Text(
-                      cliente,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                    ),
-                    if (ultimoReporte != null) ...[
-                      const SizedBox(height: GustaguaSpacing.xs),
-                      Text(
-                        'Último reporte: ${_formatDate(ultimoReporte!)}',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
-                      ),
-                    ],
-                  ],
+              const SizedBox(height: GustaguaSpacing.sm),
+              Text(
+                title,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
                 ),
+                textAlign: TextAlign.center,
               ),
-              const Icon(Icons.chevron_right),
             ],
           ),
         ),
       ),
     );
-  }
-
-  String _formatDate(DateTime date) {
-    return '${date.day}/${date.month}/${date.year}';
   }
 }

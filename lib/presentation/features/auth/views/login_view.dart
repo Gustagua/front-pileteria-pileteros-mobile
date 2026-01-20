@@ -1,7 +1,24 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Pantalla de login para pileteros.
+import '../../../../core/service_locator.dart';
+import '../../../../infra/auth/lus_key_service.dart';
+
+/// Pantalla de login para pileteros con flujo LUS/RAS.
+///
+/// Flujo:
+/// - **Primer login (sin LUS provisionado)**: Requiere conexión.
+///   1. Login remoto Supabase Auth
+///   2. Provisionar LUS con la misma contraseña
+///   3. Navegar a Home
+///
+/// - **Logins posteriores (LUS provisionado)**:
+///   1. Verificar contraseña localmente (LUS) - funciona offline
+///   2. Si hay conexión, refresh silencioso de sesión Supabase en background
+///   3. Navegar a Home inmediatamente
 class LoginView extends StatefulWidget {
   const LoginView({super.key, this.onLoginSuccess});
 
@@ -20,12 +37,41 @@ class _LoginViewState extends State<LoginView> {
   bool _isLoading = false;
   bool _obscurePassword = true;
   String? _errorMessage;
+  bool _lusProvisioned = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInitialState();
+  }
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadInitialState() async {
+    // Cargar último email usado
+    final prefs = await SharedPreferences.getInstance();
+    final lastEmail = prefs.getString('last_email');
+    if (lastEmail != null && mounted) {
+      _emailController.text = lastEmail;
+    }
+
+    // Verificar si LUS está provisionado
+    final lusProvisioned = await LusKeyService().isProvisioned();
+    if (mounted) {
+      setState(() {
+        _lusProvisioned = lusProvisioned;
+      });
+    }
+  }
+
+  Future<void> _saveEmail(String email) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('last_email', email);
   }
 
   Future<void> _handleLogin() async {
@@ -36,20 +82,155 @@ class _LoginViewState extends State<LoginView> {
       _errorMessage = null;
     });
 
-    // TODO: Implementar login real con AuthRepository
-    await Future.delayed(const Duration(seconds: 1));
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
 
+    try {
+      if (!_lusProvisioned) {
+        // ========== CASO 1: Primer login (requiere conexión) ==========
+        await _handleFirstLogin(email, password);
+      } else {
+        // ========== CASO 2: Login posterior (offline-first) ==========
+        await _handleOfflineFirstLogin(email, password);
+      }
+    } on AuthException catch (e) {
+      _showError(_parseAuthError(e));
+    } catch (e) {
+      _showError(_parseGenericError(e));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  /// Primer login: requiere conexión para verificar con Supabase.
+  Future<void> _handleFirstLogin(String email, String password) async {
+    // Verificar conectividad
+    final connectivity = await Connectivity().checkConnectivity();
+    final isOffline = connectivity.contains(ConnectivityResult.none);
+
+    if (isOffline) {
+      _showError(
+        'Primera vez requiere conexión a internet. '
+        'Conéctate y vuelve a intentar.',
+      );
+      return;
+    }
+
+    // Usar AuthRepository para login completo (guarda sesión + perfil)
+    final result = await sl.authRepository.signInWithEmail(
+      email: email,
+      password: password,
+    );
+
+    if (result.isFailure) {
+      _showError(result.error.message);
+      return;
+    }
+
+    // Guardar email para próximos logins
+    await _saveEmail(email);
+
+    // Provisionar LUS con la misma contraseña
+    await LusKeyService().provision(password);
+
+    if (mounted) {
+      setState(() {
+        _lusProvisioned = true;
+      });
+    }
+
+    // Navegar a Home
+    _goHome();
+  }
+
+  /// Login posterior: verificación local primero (offline-first).
+  Future<void> _handleOfflineFirstLogin(String email, String password) async {
+    // Verificar contraseña localmente con LUS
+    final lusOk = await LusKeyService().verify(password);
+
+    if (!lusOk) {
+      _showError('Contraseña incorrecta');
+      return;
+    }
+
+    // Guardar email
+    await _saveEmail(email);
+
+    // Navegar a Home inmediatamente (no bloquear al usuario)
+    _goHome();
+
+    // En background: intentar refresh de sesión Supabase si hay conexión
+    _ensureRemoteSessionInBackground(email, password);
+  }
+
+  /// Intenta renovar/crear sesión Supabase en background.
+  Future<void> _ensureRemoteSessionInBackground(
+    String email,
+    String password,
+  ) async {
+    try {
+      final connectivity = await Connectivity().checkConnectivity();
+      if (connectivity.contains(ConnectivityResult.none)) return;
+
+      final supa = Supabase.instance.client;
+
+      // Si ya hay sesión válida, no hacer nada
+      if (supa.auth.currentSession != null) return;
+
+      // Intentar login silencioso
+      await supa.auth.signInWithPassword(email: email, password: password);
+    } catch (_) {
+      // Silencioso: la operación offline sigue funcionando
+      // Se reintentará automáticamente más tarde
+    }
+  }
+
+  void _goHome() {
     if (!mounted) return;
-
-    setState(() {
-      _isLoading = false;
-    });
-
     widget.onLoginSuccess?.call();
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    setState(() {
+      _errorMessage = message;
+    });
+  }
+
+  String _parseAuthError(AuthException e) {
+    if (e.message.contains('Invalid login')) {
+      return 'Email o contraseña incorrectos';
+    }
+    if (e.message.contains('Email not confirmed')) {
+      return 'Email no confirmado. Revisa tu bandeja de entrada.';
+    }
+    return e.message;
+  }
+
+  String _parseGenericError(Object e) {
+    final msg = e.toString();
+    if (msg.contains('SocketException') || msg.contains('Failed host lookup')) {
+      return 'Sin conexión. El primer acceso requiere internet.';
+    }
+    return 'Error: $msg';
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final mq = MediaQuery.of(context);
+    final keyboardOpen = mq.viewInsets.bottom > 0;
+
+    // Logo responsivo al teclado
+    final logoHeight = (keyboardOpen
+            ? mq.size.height * 0.12
+            : mq.size.height * 0.18)
+        .clamp(80.0, 200.0);
+
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -63,31 +244,55 @@ class _LoginViewState extends State<LoginView> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const GustaguaLogo.full(size: 48),
-                    const SizedBox(height: GustaguaSpacing.xxl),
+                    // Logo
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      height: logoHeight,
+                      child: const GustaguaLogo.full(),
+                    ),
+
+                    SizedBox(
+                        height: keyboardOpen
+                            ? GustaguaSpacing.md
+                            : GustaguaSpacing.xxl),
+
+                    // Título
                     Text(
                       'Iniciar Sesión',
-                      style: Theme.of(context).textTheme.headlineMedium,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                       textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: GustaguaSpacing.sm),
+
+                    const SizedBox(height: GustaguaSpacing.xs),
+
+                    // Subtítulo con indicador de modo
                     Text(
-                      'GPG Mobile - Gestor Piletería',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
+                      _lusProvisioned
+                          ? 'GPG Mobile'
+                          : 'GPG Mobile · Primera vez',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                       textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: GustaguaSpacing.xxl),
+
+                    const SizedBox(height: GustaguaSpacing.xl),
 
                     // Email
                     TextFormField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Email',
-                        prefixIcon: Icon(Icons.email_outlined),
+                        hintText: 'piletero@gustagua.com',
+                        prefixIcon: const Icon(Icons.email_outlined),
+                        border: OutlineInputBorder(
+                          borderRadius:
+                              BorderRadius.circular(GustaguaRadius.md),
+                        ),
                       ),
                       validator: (value) {
                         if (value == null || value.isEmpty) {
@@ -99,6 +304,7 @@ class _LoginViewState extends State<LoginView> {
                         return null;
                       },
                     ),
+
                     const SizedBox(height: GustaguaSpacing.md),
 
                     // Password
@@ -122,6 +328,10 @@ class _LoginViewState extends State<LoginView> {
                             });
                           },
                         ),
+                        border: OutlineInputBorder(
+                          borderRadius:
+                              BorderRadius.circular(GustaguaRadius.md),
+                        ),
                       ),
                       validator: (value) {
                         if (value == null || value.isEmpty) {
@@ -130,64 +340,86 @@ class _LoginViewState extends State<LoginView> {
                         return null;
                       },
                     ),
+
                     const SizedBox(height: GustaguaSpacing.lg),
 
                     // Error message
                     if (_errorMessage != null) ...[
-                      Container(
-                        padding: const EdgeInsets.all(GustaguaSpacing.sm),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .errorContainer
-                              .withValues(alpha: 0.5),
-                          borderRadius:
-                              BorderRadius.circular(GustaguaRadius.sm),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.error_outline,
-                              color: Theme.of(context).colorScheme.error,
-                              size: 20,
-                            ),
-                            const SizedBox(width: GustaguaSpacing.sm),
-                            Expanded(
-                              child: Text(
-                                _errorMessage!,
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.error,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      _ErrorBanner(message: _errorMessage!),
                       const SizedBox(height: GustaguaSpacing.md),
                     ],
 
                     // Login button
                     AdaptiveButton(
-                      text: 'Ingresar',
+                      text: 'Entrar',
                       onPressed: _isLoading ? null : _handleLogin,
                       isLoading: _isLoading,
                     ),
 
-                    const SizedBox(height: GustaguaSpacing.md),
-
-                    // Forgot password
-                    TextButton(
-                      onPressed: () {
-                        // TODO: Implementar recuperación de contraseña
-                      },
-                      child: const Text('¿Olvidaste tu contraseña?'),
-                    ),
+                    // Indicador de modo offline
+                    if (_lusProvisioned) ...[
+                      const SizedBox(height: GustaguaSpacing.lg),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.offline_bolt_outlined,
+                            size: 16,
+                            color: theme.colorScheme.primary
+                                .withValues(alpha: 0.7),
+                          ),
+                          const SizedBox(width: GustaguaSpacing.xs),
+                          Text(
+                            'Funciona sin conexión',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.primary
+                                  .withValues(alpha: 0.7),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Container(
+      padding: const EdgeInsets.all(GustaguaSpacing.sm),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.errorContainer.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(GustaguaRadius.sm),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.error_outline,
+            color: theme.colorScheme.error,
+            size: 20,
+          ),
+          const SizedBox(width: GustaguaSpacing.sm),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          ),
+        ],
       ),
     );
   }
