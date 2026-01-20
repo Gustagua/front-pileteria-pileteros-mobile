@@ -1,0 +1,77 @@
+import 'package:gustagua_core/gustagua_core.dart';
+
+import '../core/result.dart';
+
+/// Datos del usuario autenticado.
+class AuthUser {
+  const AuthUser({
+    required this.id,
+    required this.email,
+    required this.profile,
+    required this.roles,
+    required this.cuentasAsignadas,
+  });
+
+  final String id;
+  final String email;
+  final WorkerProfile profile;
+  final List<Role> roles;
+  final List<String> cuentasAsignadas;
+
+  /// True si tiene el rol de piletero.
+  bool get isPiletero => roles.any((r) => r.nombre == 'piletero');
+
+  /// True si tiene el rol de supervisor.
+  bool get isSupervisor => roles.any((r) => r.nombre == 'supervisor');
+
+  /// Nombre completo del usuario.
+  String get nombreCompleto => profile.nombreCompleto;
+}
+
+/// Interfaz para autenticación y sesión.
+abstract interface class AuthRepository {
+  // ══════════════════════════════════════════════════════════════════════════
+  // SESIÓN
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Obtiene el usuario actual si está autenticado.
+  Future<Result<AuthUser?, Failure>> getCurrentUser();
+
+  /// True si hay una sesión activa.
+  Future<bool> isAuthenticated();
+
+  /// Stream de cambios en el estado de autenticación.
+  Stream<AuthUser?> watchAuthState();
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // AUTH
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Inicia sesión con email y contraseña.
+  Future<Result<AuthUser, Failure>> signInWithEmail({
+    required String email,
+    required String password,
+  });
+
+  /// Cierra la sesión actual.
+  Future<Result<void, Failure>> signOut();
+
+  /// Solicita reset de contraseña.
+  Future<Result<void, Failure>> resetPassword(String email);
+
+  /// Cambia la contraseña del usuario actual.
+  Future<Result<void, Failure>> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // TOKEN
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Refresca el token de autenticación.
+  Future<Result<void, Failure>> refreshToken();
+
+  /// Obtiene el token actual (para requests manuales).
+  Future<String?> getAccessToken();
+}

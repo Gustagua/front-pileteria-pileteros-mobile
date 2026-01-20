@@ -1,0 +1,107 @@
+import 'package:gustagua_core/gustagua_core.dart';
+
+/// DataSource remoto para catálogos (Supabase).
+///
+/// Maneja la comunicación con el servidor para obtener datos de catálogos.
+abstract interface class CatalogRemoteDataSource {
+  /// Obtiene piscinas asignadas al piletero.
+  Future<List<Piscina>> fetchPiscinas(String userId);
+
+  /// Obtiene piscina por ID.
+  Future<Piscina?> fetchPiscinaById(String id);
+
+  /// Obtiene todas las propiedades.
+  Future<List<Propiedad>> fetchPropiedades();
+
+  /// Obtiene propiedades de una piscina.
+  Future<List<PropiedadPiscina>> fetchPropiedadesByPiscina(String piscinaId);
+
+  /// Obtiene todas las tareas.
+  Future<List<Tarea>> fetchTareas();
+
+  /// Obtiene tareas de una piscina.
+  Future<List<TareaPiscina>> fetchTareasByPiscina(String piscinaId);
+
+  /// Obtiene configuración de tareas para una piscina.
+  Future<List<TaskConfig>> fetchTaskConfigs(String piscinaId);
+
+  /// Obtiene marcas activas.
+  Future<List<Marca>> fetchMarcas();
+
+  /// Obtiene items activos.
+  Future<List<Item>> fetchItems();
+
+  /// Obtiene cambios de un catálogo desde una fecha (delta sync).
+  Future<List<SyncChange>> fetchChanges(String catalog, DateTime since);
+
+  /// Obtiene la versión actual de un catálogo.
+  Future<CatalogVersion?> fetchCatalogVersion(String catalog);
+}
+
+/// DataSource local para catálogos (Hive).
+///
+/// Maneja el almacenamiento local de catálogos cacheados.
+abstract interface class CatalogLocalDataSource {
+  /// Guarda piscinas en caché.
+  Future<void> savePiscinas(List<Piscina> piscinas);
+
+  /// Obtiene piscinas del caché.
+  Future<List<Piscina>> getPiscinas();
+
+  /// Obtiene piscina por ID del caché.
+  Future<Piscina?> getPiscinaById(String id);
+
+  /// Guarda propiedades en caché.
+  Future<void> savePropiedades(List<Propiedad> propiedades);
+
+  /// Obtiene propiedades del caché.
+  Future<List<Propiedad>> getPropiedades();
+
+  /// Guarda relaciones propiedad-piscina.
+  Future<void> savePropiedadesPiscina(List<PropiedadPiscina> items);
+
+  /// Obtiene propiedades de una piscina del caché.
+  Future<List<PropiedadPiscina>> getPropiedadesByPiscina(String piscinaId);
+
+  /// Guarda tareas en caché.
+  Future<void> saveTareas(List<Tarea> tareas);
+
+  /// Obtiene tareas del caché.
+  Future<List<Tarea>> getTareas();
+
+  /// Guarda relaciones tarea-piscina.
+  Future<void> saveTareasPiscina(List<TareaPiscina> items);
+
+  /// Obtiene tareas de una piscina del caché.
+  Future<List<TareaPiscina>> getTareasByPiscina(String piscinaId);
+
+  /// Guarda configuración de tareas.
+  Future<void> saveTaskConfigs(List<TaskConfig> configs);
+
+  /// Obtiene configuración de tareas de una piscina.
+  Future<List<TaskConfig>> getTaskConfigs(String piscinaId);
+
+  /// Guarda marcas en caché.
+  Future<void> saveMarcas(List<Marca> marcas);
+
+  /// Obtiene marcas del caché.
+  Future<List<Marca>> getMarcas();
+
+  /// Guarda items en caché.
+  Future<void> saveItems(List<Item> items);
+
+  /// Obtiene items del caché.
+  Future<List<Item>> getItems();
+
+  /// Guarda fecha de última sincronización de un catálogo.
+  Future<void> setLastSyncDate(String catalog, DateTime date);
+
+  /// Obtiene fecha de última sincronización de un catálogo.
+  Future<DateTime?> getLastSyncDate(String catalog);
+
+  /// Limpia el caché de un catálogo específico.
+  Future<void> clearCatalog(String catalog);
+
+  /// Limpia todo el caché de catálogos.
+  Future<void> clearAll();
+}

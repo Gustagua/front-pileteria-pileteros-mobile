@@ -1,0 +1,117 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+part of 'sync_state_model.dart';
+
+// **************************************************************************
+// TypeAdapterGenerator
+// **************************************************************************
+
+class SyncStateModelAdapter extends TypeAdapter<SyncStateModel> {
+  @override
+  final int typeId = 31;
+
+  @override
+  SyncStateModel read(BinaryReader reader) {
+    final numOfFields = reader.readByte();
+    final fields = <int, dynamic>{
+      for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
+    };
+    return SyncStateModel(
+      catalogName: fields[0] as String,
+      lastSyncAt: fields[1] as DateTime?,
+      lastUpdatedAt: fields[2] as DateTime?,
+      status: fields[3] as SyncStatus,
+      errorMessage: fields[4] as String?,
+      syncCount: fields[5] as int,
+      itemCount: fields[6] as int,
+      lastSyncDuration: fields[7] as Duration?,
+      updatedAt: fields[8] as DateTime,
+      schemaVersion: fields[9] as int,
+    );
+  }
+
+  @override
+  void write(BinaryWriter writer, SyncStateModel obj) {
+    writer
+      ..writeByte(10)
+      ..writeByte(0)
+      ..write(obj.catalogName)
+      ..writeByte(1)
+      ..write(obj.lastSyncAt)
+      ..writeByte(2)
+      ..write(obj.lastUpdatedAt)
+      ..writeByte(3)
+      ..write(obj.status)
+      ..writeByte(4)
+      ..write(obj.errorMessage)
+      ..writeByte(5)
+      ..write(obj.syncCount)
+      ..writeByte(6)
+      ..write(obj.itemCount)
+      ..writeByte(7)
+      ..write(obj.lastSyncDuration)
+      ..writeByte(8)
+      ..write(obj.updatedAt)
+      ..writeByte(9)
+      ..write(obj.schemaVersion);
+  }
+
+  @override
+  int get hashCode => typeId.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SyncStateModelAdapter &&
+          runtimeType == other.runtimeType &&
+          typeId == other.typeId;
+}
+
+class SyncStatusAdapter extends TypeAdapter<SyncStatus> {
+  @override
+  final int typeId = 32;
+
+  @override
+  SyncStatus read(BinaryReader reader) {
+    switch (reader.readByte()) {
+      case 0:
+        return SyncStatus.idle;
+      case 1:
+        return SyncStatus.syncing;
+      case 2:
+        return SyncStatus.success;
+      case 3:
+        return SyncStatus.error;
+      default:
+        return SyncStatus.idle;
+    }
+  }
+
+  @override
+  void write(BinaryWriter writer, SyncStatus obj) {
+    switch (obj) {
+      case SyncStatus.idle:
+        writer.writeByte(0);
+        break;
+      case SyncStatus.syncing:
+        writer.writeByte(1);
+        break;
+      case SyncStatus.success:
+        writer.writeByte(2);
+        break;
+      case SyncStatus.error:
+        writer.writeByte(3);
+        break;
+    }
+  }
+
+  @override
+  int get hashCode => typeId.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SyncStatusAdapter &&
+          runtimeType == other.runtimeType &&
+          typeId == other.typeId;
+}

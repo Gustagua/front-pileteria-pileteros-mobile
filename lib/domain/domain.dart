@@ -1,0 +1,11 @@
+/// Domain layer - Lógica de negocio, repositorios y value objects.
+library;
+
+// Core
+export 'core/result.dart';
+
+// Repositories
+export 'repositories/auth_repository.dart';
+export 'repositories/catalog_repository.dart';
+export 'repositories/queue_repository.dart';
+export 'repositories/report_repository.dart';

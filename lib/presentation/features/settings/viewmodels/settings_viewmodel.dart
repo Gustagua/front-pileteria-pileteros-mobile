@@ -1,0 +1,125 @@
+import 'package:flutter/foundation.dart';
+
+import '../../../../domain/repositories/auth_repository.dart';
+import '../../../../domain/repositories/catalog_repository.dart';
+import '../../../../domain/repositories/queue_repository.dart';
+import '../../../../infra/sync/sync_engine.dart';
+
+/// ViewModel para la vista de configuración.
+class SettingsViewModel extends ChangeNotifier {
+  SettingsViewModel({
+    required AuthRepository authRepository,
+    required CatalogRepository catalogRepository,
+    required QueueRepository queueRepository,
+    required SyncEngine syncEngine,
+  })  : _authRepository = authRepository,
+        _catalogRepository = catalogRepository,
+        _queueRepository = queueRepository,
+        _syncEngine = syncEngine {
+    _loadData();
+  }
+
+  final AuthRepository _authRepository;
+  final CatalogRepository _catalogRepository;
+  final QueueRepository _queueRepository;
+  final SyncEngine _syncEngine;
+
+  AuthUser? _user;
+  Map<QueueItemStatus, int> _queueStats = {};
+  Map<String, DateTime?> _catalogDates = {};
+  bool _isLoading = true;
+  bool _isSyncing = false;
+
+  /// Usuario actual.
+  AuthUser? get user => _user;
+
+  /// Estadísticas de la cola.
+  Map<QueueItemStatus, int> get queueStats => _queueStats;
+
+  /// Fechas de última sincronización por catálogo.
+  Map<String, DateTime?> get catalogDates => _catalogDates;
+
+  /// Si está cargando.
+  bool get isLoading => _isLoading;
+
+  /// Si está sincronizando.
+  bool get isSyncing => _isSyncing;
+
+  /// Reportes pendientes.
+  int get pendingReports => _queueStats[QueueItemStatus.pending] ?? 0;
+
+  /// Reportes fallidos.
+  int get failedReports => _queueStats[QueueItemStatus.failed] ?? 0;
+
+  Future<void> _loadData() async {
+    _isLoading = true;
+    notifyListeners();
+
+    // Cargar usuario
+    final userResult = await _authRepository.getCurrentUser();
+    if (userResult.isSuccess) {
+      _user = userResult.value;
+    }
+
+    // Cargar estadísticas de cola
+    final statsResult = await _queueRepository.getQueueStats();
+    if (statsResult.isSuccess) {
+      _queueStats = statsResult.value!;
+    }
+
+    // Cargar fechas de sincronización
+    for (final catalog in ['piscinas', 'propiedades', 'tareas', 'items']) {
+      _catalogDates[catalog] = await _catalogRepository.getLastSyncDate(catalog);
+    }
+
+    _isLoading = false;
+    notifyListeners();
+  }
+
+  /// Refresca los datos.
+  Future<void> refresh() => _loadData();
+
+  /// Ejecuta sincronización completa.
+  Future<void> syncAll() async {
+    if (_isSyncing) return;
+
+    _isSyncing = true;
+    notifyListeners();
+
+    await _syncEngine.syncAll();
+
+    _isSyncing = false;
+    await _loadData();
+  }
+
+  /// Sincroniza solo catálogos.
+  Future<void> syncCatalogs() async {
+    if (_isSyncing) return;
+
+    _isSyncing = true;
+    notifyListeners();
+
+    await _syncEngine.syncCatalogsOnly();
+
+    _isSyncing = false;
+    await _loadData();
+  }
+
+  /// Procesa la cola de uploads.
+  Future<void> processQueue() async {
+    if (_isSyncing) return;
+
+    _isSyncing = true;
+    notifyListeners();
+
+    await _syncEngine.processQueueOnly();
+
+    _isSyncing = false;
+    await _loadData();
+  }
+
+  /// Cierra sesión.
+  Future<void> signOut() async {
+    await _authRepository.signOut();
+  }
+}
