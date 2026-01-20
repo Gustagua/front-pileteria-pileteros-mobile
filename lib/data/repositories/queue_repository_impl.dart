@@ -198,8 +198,27 @@ class QueueRepositoryImpl implements QueueRepository {
         await _queueDataSource.deleteQueueItem(item.id);
         return const Result.success(false);
       }
+      
+      // Obtener imágenes locales del reporte
+      final localImagenes = await _reportLocalDataSource.getReporteImagenes(item.reporteId);
+      
+      // Subir imágenes primero (si hay)
+      final uploadedUrls = <String>[];
+      for (final imagen in localImagenes) {
+        try {
+          // imagen.url aquí es el path local
+          final remoteUrl = await _reportRemoteDataSource.uploadImage(
+            item.reporteId,
+            imagen.url,
+          );
+          uploadedUrls.add(remoteUrl);
+        } catch (e) {
+          // Log error pero continuar con otras imágenes
+          // Si falla una imagen, no abortar todo el reporte
+        }
+      }
 
-      // Intentar subir
+      // Intentar subir reporte
       final serverReporte = await _reportRemoteDataSource.uploadReporte(
         reporte,
         item.reporteId,
@@ -213,6 +232,18 @@ class QueueRepositoryImpl implements QueueRepository {
 
       // Marcar como completado
       await _queueDataSource.updateStatus(item.id, QueueItemStatus.completed);
+      
+      // Notificar completado
+      final completedItem = QueueItem(
+        id: item.id,
+        reporteId: item.reporteId,
+        status: QueueItemStatus.completed,
+        createdAt: item.createdAt,
+        lastAttemptAt: DateTime.now(),
+        attemptCount: item.attemptCount,
+      );
+      _completedController.add(completedItem);
+      await _notifyQueueChanged();
 
       // Actualizar reporte local con ID del servidor
       // (opcional: se puede eliminar el local)
@@ -262,14 +293,12 @@ class QueueRepositoryImpl implements QueueRepository {
   Stream<QueueItem> watchCompleted() => _completedController.stream;
 
   /// Notifica cambios en la cola.
-  // ignore: unused_element - Preparado para uso futuro con realtime
   Future<void> _notifyQueueChanged() async {
     final items = await _queueDataSource.getAllItems();
     _queueController.add(items);
   }
 
   /// Notifica item completado.
-  // ignore: unused_element - Preparado para uso futuro con realtime
   void _notifyCompleted(QueueItem item) {
     _completedController.add(item);
   }
