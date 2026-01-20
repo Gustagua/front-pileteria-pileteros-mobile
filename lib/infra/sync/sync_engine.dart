@@ -70,9 +70,46 @@ class SyncEngine {
   /// Stream de resultados de sincronización.
   Stream<SyncEngineResult> get results => _resultController.stream;
 
+  StreamSubscription<ConnectivityState>? _connectivitySubscription;
+  bool _autoSyncEnabled = false;
+
   void _setState(SyncEngineState newState) {
     _state = newState;
     _stateController.add(newState);
+  }
+
+  /// Inicia el motor de sincronización con auto-sync cuando hay conectividad.
+  void start() {
+    if (_autoSyncEnabled) return;
+    _autoSyncEnabled = true;
+
+    _logger.info('SyncEngine started', ctx: {'event': 'sync_engine_start'});
+
+    // Escuchar cambios de conectividad
+    _connectivitySubscription = _connectivityService.stateChanges.listen(
+      (status) {
+        if (status.isOnline && !_isSyncing) {
+          // Sincronizar cuando recuperamos conexión
+          _logger.debug('Connectivity restored, triggering sync');
+          syncAll();
+        }
+      },
+    );
+
+    // Sync inicial si hay conexión
+    _connectivityService.checkConnectivity().then((status) {
+      if (status.isOnline) {
+        syncAll();
+      }
+    });
+  }
+
+  /// Detiene el motor de sincronización automática.
+  void stop() {
+    _autoSyncEnabled = false;
+    _connectivitySubscription?.cancel();
+    _connectivitySubscription = null;
+    _logger.info('SyncEngine stopped', ctx: {'event': 'sync_engine_stop'});
   }
 
   /// Ejecuta sincronización completa.
@@ -282,6 +319,7 @@ class SyncEngine {
 
   /// Libera recursos.
   void dispose() {
+    stop();
     _stateController.close();
     _resultController.close();
   }

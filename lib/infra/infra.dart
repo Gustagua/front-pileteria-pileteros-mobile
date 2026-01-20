@@ -1,5 +1,8 @@
 /// Infrastructure layer - Logging, network, storage adapters.
 library;
 
+export 'auth/lus_key_service.dart';
+export 'bootstrap/app_initialization_service.dart';
 export 'logging/logger.dart';
 export 'network/connectivity.dart';
+export 'storage/encrypted_hive_service.dart';

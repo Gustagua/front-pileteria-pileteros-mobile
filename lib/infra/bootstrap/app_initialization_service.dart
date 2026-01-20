@@ -1,0 +1,379 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:isolate';
+
+import 'package:gustagua_core/gustagua_core.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:workmanager/workmanager.dart';
+
+import '../../core/constants/workmanager_ids.dart';
+import '../../core/service_locator.dart';
+import '../auth/lus_key_service.dart';
+import '../storage/encrypted_hive_service.dart';
+
+/// Servicio de inicialización de la app.
+///
+/// Maneja el bootstrap ordenado de servicios críticos:
+/// 1. Supabase client (para auth remoto)
+/// 2. Hive adapters + boxes mínimas para login
+/// 3. LUS verification (offline unlock)
+/// 4. Servicios de background (sync, queue)
+///
+/// Diseñado para arranque rápido: inicializa solo lo mínimo para
+/// mostrar login, el resto se carga en background o on-demand.
+class AppInitializationService {
+  static final AppInitializationService _instance =
+      AppInitializationService._internal();
+  factory AppInitializationService() => _instance;
+  AppInitializationService._internal();
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // STATE FLAGS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  bool _supabaseLoaded = false;
+  bool _serviceLocatorLoaded = false;
+  bool _lusProvisioned = false;
+  bool _lusUnlocked = false;
+  bool _backgroundServicesStarted = false;
+  
+  // Flags de carga diferida
+  bool _catalogHomeReady = false;
+  bool _catalogReportFormReady = false;
+  
+  // Control de procesos
+  bool _isInitializing = false;
+  Future<void>? _initFuture;
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // GETTERS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  bool get isSupabaseLoaded => _supabaseLoaded;
+  bool get isServiceLocatorLoaded => _serviceLocatorLoaded;
+  bool get isLusProvisioned => _lusProvisioned;
+  bool get isLusUnlocked => _lusUnlocked;
+  bool get isBackgroundServicesStarted => _backgroundServicesStarted;
+  bool get isCatalogHomeReady => _catalogHomeReady;
+  bool get isCatalogReportFormReady => _catalogReportFormReady;
+  
+  /// Indica si la inicialización crítica está completa.
+  bool get isCriticalReady => _supabaseLoaded && _serviceLocatorLoaded;
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // INITIALIZATION
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Inicia la carga mínima para llegar al login.
+  ///
+  /// Este método es idempotente: múltiples llamadas esperan el mismo Future.
+  /// Se llama desde main() antes de runApp().
+  Future<void> initMinimalForLogin() async {
+    if (_initFuture != null) return _initFuture!;
+    if (_isInitializing) return;
+    
+    _isInitializing = true;
+    _initFuture = _doInitMinimalForLogin();
+    
+    try {
+      await _initFuture;
+    } finally {
+      _isInitializing = false;
+    }
+  }
+
+  Future<void> _doInitMinimalForLogin() async {
+    final t0 = DateTime.now();
+    sl.logger.info('AppInit: start', ctx: {'event': 'app_init_start'});
+
+    try {
+      // 1. Supabase (necesario para auth remoto)
+      await _initializeSupabase();
+
+      // 2. Service Locator (Hive + repos + datasources)
+      await sl.init();
+      _serviceLocatorLoaded = true;
+
+      // 3. Check LUS provisioned
+      _lusProvisioned = await LusKeyService().isProvisioned();
+      sl.logger.debug('LUS provisioned: $_lusProvisioned');
+
+      final elapsed = DateTime.now().difference(t0).inMilliseconds;
+      sl.logger.info('AppInit: ready for login', ctx: {
+        'event': 'app_init_login_ready',
+        'duration_ms': elapsed,
+        'lus_provisioned': _lusProvisioned,
+      });
+    } catch (e) {
+      sl.logger.error('AppInit: failed', ctx: {
+        'event': 'app_init_error',
+        'error': e.toString(),
+      });
+      rethrow;
+    }
+  }
+
+  /// Inicializa Supabase con la configuración del entorno actual.
+  Future<void> _initializeSupabase() async {
+    if (_supabaseLoaded) return;
+
+    final t0 = DateTime.now();
+    sl.logger.debug('Initializing Supabase...');
+
+    try {
+      await Supabase.initialize(
+        url: EnvironmentConfig.supabaseUrl,
+        anonKey: EnvironmentConfig.supabaseAnonKey,
+      );
+      _supabaseLoaded = true;
+    } catch (e) {
+      // Ya inicializado (hot reload, etc)
+      if (e.toString().contains('already initialized')) {
+        _supabaseLoaded = true;
+      } else {
+        rethrow;
+      }
+    }
+
+    final elapsed = DateTime.now().difference(t0).inMilliseconds;
+    sl.logger.debug('Supabase initialized in ${elapsed}ms');
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // LUS OPERATIONS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Provisiona LUS tras primer login remoto exitoso.
+  ///
+  /// Idempotente: no hace nada si ya está provisionado.
+  Future<void> provisionLUS(String password) async {
+    if (_lusProvisioned) return;
+    
+    await LusKeyService().provision(password);
+    _lusProvisioned = true;
+    
+    sl.logger.info('LUS provisioned', ctx: {'event': 'lus_provisioned'});
+  }
+
+  /// Verifica y desbloquea LUS (abre boxes cifradas).
+  ///
+  /// Retorna true si el desbloqueo fue exitoso.
+  Future<bool> unlockLUS(String password) async {
+    if (!_lusProvisioned) return false;
+    if (_lusUnlocked) return true;
+
+    final t0 = DateTime.now();
+    
+    // Verificar password
+    final ok = await LusKeyService().verify(password);
+    if (!ok) return false;
+
+    // Derivar clave y abrir boxes cifradas
+    await _unlockAfterVerified(password);
+    
+    final elapsed = DateTime.now().difference(t0).inMilliseconds;
+    sl.logger.info('LUS unlocked', ctx: {
+      'event': 'lus_unlocked',
+      'duration_ms': elapsed,
+    });
+    
+    return true;
+  }
+
+  /// Inicia el desbloqueo de LUS en background (no bloquea UI).
+  ///
+  /// Útil para desbloquear después de navegar a Home.
+  void startUnlockLUSBackground(String password, {bool skipVerify = false}) {
+    if (!_lusProvisioned || _lusUnlocked) return;
+    
+    unawaited(_doUnlockLUSBackground(password, skipVerify: skipVerify));
+  }
+
+  Future<void> _doUnlockLUSBackground(
+    String password, {
+    bool skipVerify = false,
+  }) async {
+    if (!skipVerify) {
+      final ok = await LusKeyService().verify(password);
+      if (!ok) return;
+    }
+    await _unlockAfterVerified(password);
+  }
+
+  Future<void> _unlockAfterVerified(String password) async {
+    if (_lusUnlocked) return;
+
+    final t0 = DateTime.now();
+    sl.logger.debug('Unlocking encrypted boxes...');
+
+    // Derivar clave fuera del main isolate para no bloquear UI
+    final encKey = await _deriveEncKeyOffMainIsolate(password);
+
+    // Abrir boxes cifradas
+    final encryptedService = EncryptedHiveService();
+    await encryptedService.openEncryptedBoxes(encKey);
+
+    _lusUnlocked = true;
+
+    final elapsed = DateTime.now().difference(t0).inMilliseconds;
+    sl.logger.debug('Encrypted boxes opened in ${elapsed}ms');
+
+    // Iniciar servicios de background
+    _startBackgroundServices(encKey);
+  }
+
+  /// Deriva la clave de cifrado en un isolate separado.
+  Future<List<int>> _deriveEncKeyOffMainIsolate(String password) async {
+    final params = await LusKeyService().readDerivationParams();
+    
+    final encKey = await Isolate.run(() {
+      // Verificar primero (redundante pero seguro)
+      final ok = LusKeyService.verifyPasswordMemory(
+        password: password,
+        salt: params.salt,
+        expectedVerifier: params.verifier,
+        iterations: params.iterations,
+        hashLen: params.hashLen,
+      );
+      if (!ok) throw Exception('Password inválida');
+      
+      return LusKeyService.deriveEncKeyMemory(
+        password: password,
+        salt: params.salt,
+        iterations: params.iterations,
+        hashLen: params.hashLen,
+      );
+    });
+    
+    return encKey;
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // BACKGROUND SERVICES
+  // ══════════════════════════════════════════════════════════════════════════
+
+  void _startBackgroundServices(List<int> encKey) {
+    if (_backgroundServicesStarted) return;
+    
+    sl.logger.debug('Starting background services...');
+
+    // Registrar worker de upload
+    _registerUploadWorker(encKey);
+
+    // Iniciar sync engine
+    sl.syncEngine.start();
+
+    _backgroundServicesStarted = true;
+    sl.logger.info('Background services started', ctx: {
+      'event': 'background_services_started',
+    });
+  }
+
+  void _registerUploadWorker(List<int> encKey) {
+    try {
+      final encKeyB64 = base64UrlEncode(encKey);
+      
+      Workmanager().registerOneOffTask(
+        WorkmanagerIds.initialUpload,
+        WorkmanagerIds.reportUploadTask,
+        inputData: {
+          'url': EnvironmentConfig.supabaseUrl,
+          'anonKey': EnvironmentConfig.supabaseAnonKey,
+          'encKey': encKeyB64,
+        },
+        constraints: Constraints(networkType: NetworkType.connected),
+        existingWorkPolicy: ExistingWorkPolicy.keep,
+      );
+      
+      sl.logger.debug('Upload worker registered');
+    } catch (e) {
+      sl.logger.warn('Failed to register upload worker', ctx: {
+        'error': e.toString(),
+      });
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // LAZY LOADING
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Precarga catálogos necesarios para Home (piscinas asignadas).
+  Future<void> ensureCatalogsForHome() async {
+    if (_catalogHomeReady) return;
+    
+    final t0 = DateTime.now();
+    sl.logger.debug('Loading catalogs for Home...');
+
+    // Sync de catálogos básicos si hay conexión
+    await sl.catalogRepository.syncAll();
+
+    _catalogHomeReady = true;
+    
+    final elapsed = DateTime.now().difference(t0).inMilliseconds;
+    sl.logger.debug('Home catalogs ready in ${elapsed}ms');
+  }
+
+  /// Precarga catálogos necesarios para ReportForm.
+  Future<void> ensureCatalogsForReportForm() async {
+    if (_catalogReportFormReady) return;
+    
+    final t0 = DateTime.now();
+    sl.logger.debug('Loading catalogs for ReportForm...');
+
+    // Asegurar que los de Home estén listos
+    await ensureCatalogsForHome();
+
+    // Productos, categorías, marcas, tareas
+    // TODO: Implementar sync granular cuando se implemente CatalogRemoteDataSource
+
+    _catalogReportFormReady = true;
+    
+    final elapsed = DateTime.now().difference(t0).inMilliseconds;
+    sl.logger.debug('ReportForm catalogs ready in ${elapsed}ms');
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // WAITS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Espera a que Supabase esté listo.
+  Future<void> waitForSupabase() async {
+    while (!_supabaseLoaded) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
+  /// Espera a que el service locator esté listo.
+  Future<void> waitForServiceLocator() async {
+    while (!_serviceLocatorLoaded) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
+  /// Espera a que la inicialización crítica esté completa.
+  Future<void> waitForCritical() async {
+    while (!isCriticalReady) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // RESET
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Reinicia todos los flags (para testing o logout completo).
+  void reset() {
+    _supabaseLoaded = false;
+    _serviceLocatorLoaded = false;
+    _lusProvisioned = false;
+    _lusUnlocked = false;
+    _backgroundServicesStarted = false;
+    _catalogHomeReady = false;
+    _catalogReportFormReady = false;
+    _isInitializing = false;
+    _initFuture = null;
+  }
+}
+
+/// Alias para acceso rápido.
+AppInitializationService get appInit => AppInitializationService();

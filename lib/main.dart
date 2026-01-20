@@ -4,6 +4,7 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'core/service_locator.dart';
+import 'infra/bootstrap/app_initialization_service.dart';
 import 'presentation/features/features.dart';
 
 void main() async {
@@ -12,15 +13,8 @@ void main() async {
   // Configurar entorno (cambiar para staging/production)
   EnvironmentConfig.setEnvironment(GustaguaEnvironment.local);
 
-  // Configurar Supabase según entorno
-  SupabaseClientConfig.configure(
-    url: EnvironmentConfig.supabaseUrl,
-    anonKey: EnvironmentConfig.supabaseAnonKey,
-  );
-  await SupabaseClientConfig.initialize();
-
-  // Inicializar servicios locales (Hive, etc)
-  await sl.init();
+  // Bootstrap: inicializa Supabase + Hive + servicios mínimos para login
+  await appInit.initMinimalForLogin();
 
   runApp(const GpgApp());
 }

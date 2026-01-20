@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../../infra/auth/lus_key_service.dart';
 
 /// Pantalla de login para pileteros con flujo LUS/RAS.
@@ -141,7 +142,10 @@ class _LoginViewState extends State<LoginView> {
     await _saveEmail(email);
 
     // Provisionar LUS con la misma contraseña
-    await LusKeyService().provision(password);
+    await appInit.provisionLUS(password);
+
+    // Desbloquear LUS en background (abre boxes cifradas)
+    appInit.startUnlockLUSBackground(password, skipVerify: true);
 
     if (mounted) {
       setState(() {
@@ -165,6 +169,9 @@ class _LoginViewState extends State<LoginView> {
 
     // Guardar email
     await _saveEmail(email);
+
+    // Desbloquear LUS en background (abre boxes cifradas y arranca servicios)
+    appInit.startUnlockLUSBackground(password, skipVerify: true);
 
     // Navegar a Home inmediatamente (no bloquear al usuario)
     _goHome();
