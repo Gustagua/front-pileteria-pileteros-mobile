@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:gustagua_core/gustagua_core.dart';
-
 import '../../domain/core/result.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../datasources/auth_datasource.dart';

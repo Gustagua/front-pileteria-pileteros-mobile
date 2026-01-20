@@ -262,12 +262,14 @@ class QueueRepositoryImpl implements QueueRepository {
   Stream<QueueItem> watchCompleted() => _completedController.stream;
 
   /// Notifica cambios en la cola.
+  // ignore: unused_element - Preparado para uso futuro con realtime
   Future<void> _notifyQueueChanged() async {
     final items = await _queueDataSource.getAllItems();
     _queueController.add(items);
   }
 
   /// Notifica item completado.
+  // ignore: unused_element - Preparado para uso futuro con realtime
   void _notifyCompleted(QueueItem item) {
     _completedController.add(item);
   }

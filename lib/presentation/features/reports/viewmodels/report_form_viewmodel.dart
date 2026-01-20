@@ -3,7 +3,6 @@ import 'package:gustagua_core/gustagua_core.dart';
 
 import '../../../../domain/repositories/report_repository.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
-import '../../../../domain/repositories/queue_repository.dart';
 
 /// Estado del formulario de reporte.
 enum ReportFormState {
@@ -21,18 +20,15 @@ class ReportFormViewModel extends ChangeNotifier {
   ReportFormViewModel({
     required ReportRepository reportRepository,
     required CatalogRepository catalogRepository,
-    required QueueRepository queueRepository,
     required this.piscinaId,
     this.reporteId,
   })  : _reportRepository = reportRepository,
-        _catalogRepository = catalogRepository,
-        _queueRepository = queueRepository {
+        _catalogRepository = catalogRepository {
     _init();
   }
 
   final ReportRepository _reportRepository;
   final CatalogRepository _catalogRepository;
-  final QueueRepository _queueRepository;
   
   final String piscinaId;
   final String? reporteId;

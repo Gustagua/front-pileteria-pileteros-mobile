@@ -3,7 +3,6 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../domain/repositories/queue_repository.dart';
 import '../viewmodels/settings_viewmodel.dart';
 
 /// Vista de configuración.
