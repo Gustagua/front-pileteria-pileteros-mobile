@@ -13,11 +13,16 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   CatalogRemoteDataSourceImpl({
     SupabaseClient? supabaseClient,
     LoggerPort? logger,
-  })  : _supabase = supabaseClient ?? Supabase.instance.client,
+  })  : _explicitClient = supabaseClient,
         _logger = logger ?? const NullLogger();
 
-  final SupabaseClient _supabase;
+  /// Cliente pasado explícitamente (para testing).
+  final SupabaseClient? _explicitClient;
   final LoggerPort _logger;
+  
+  /// Obtiene el cliente de Supabase de forma lazy.
+  /// Esto evita el error de acceder a Supabase.instance antes de inicializar.
+  SupabaseClient get _supabase => _explicitClient ?? Supabase.instance.client;
 
   // ══════════════════════════════════════════════════════════════════════════
   // PISCINAS

@@ -153,6 +153,9 @@ class _LoginViewState extends State<LoginView> {
       });
     }
 
+    // Iniciar carga de catálogos en background (no bloquea)
+    appInit.startCatalogSyncInBackground();
+
     // Navegar a Home
     _goHome();
   }
@@ -172,6 +175,9 @@ class _LoginViewState extends State<LoginView> {
 
     // Desbloquear LUS en background (abre boxes cifradas y arranca servicios)
     appInit.startUnlockLUSBackground(password, skipVerify: true);
+
+    // Iniciar carga de catálogos en background (no bloquea)
+    appInit.startCatalogSyncInBackground();
 
     // Navegar a Home inmediatamente (no bloquear al usuario)
     _goHome();

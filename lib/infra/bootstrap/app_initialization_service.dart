@@ -44,6 +44,10 @@ class AppInitializationService {
   // Control de procesos
   bool _isInitializing = false;
   Future<void>? _initFuture;
+  
+  // Future para esperar catálogos (se crea al iniciar carga en background)
+  Future<void>? _catalogSyncFuture;
+  bool _catalogSyncStarted = false;
 
   // ══════════════════════════════════════════════════════════════════════════
   // GETTERS
@@ -56,6 +60,7 @@ class AppInitializationService {
   bool get isBackgroundServicesStarted => _backgroundServicesStarted;
   bool get isCatalogHomeReady => _catalogHomeReady;
   bool get isCatalogReportFormReady => _catalogReportFormReady;
+  bool get isCatalogSyncStarted => _catalogSyncStarted;
   
   /// Indica si la inicialización crítica está completa.
   bool get isCriticalReady => _supabaseLoaded && _serviceLocatorLoaded;
@@ -305,14 +310,61 @@ class AppInitializationService {
   // LAZY LOADING
   // ══════════════════════════════════════════════════════════════════════════
 
+  /// Inicia la carga de catálogos en background (fire-and-forget).
+  ///
+  /// Llamar inmediatamente después del login exitoso para que
+  /// los datos vayan cargando mientras la UI navega a Home.
+  void startCatalogSyncInBackground() {
+    if (_catalogSyncStarted) return;
+    
+    _catalogSyncStarted = true;
+    sl.logger.debug('Starting catalog sync in background...');
+    
+    _catalogSyncFuture = _doCatalogSync();
+    
+    // Fire-and-forget: no esperamos el resultado aquí
+    unawaited(_catalogSyncFuture);
+  }
+  
+  Future<void> _doCatalogSync() async {
+    final t0 = DateTime.now();
+    
+    try {
+      await sl.catalogRepository.syncAll();
+      _catalogHomeReady = true;
+      _catalogReportFormReady = true;
+      
+      final elapsed = DateTime.now().difference(t0).inMilliseconds;
+      sl.logger.info('Catalog sync completed', ctx: {
+        'event': 'catalog_sync_complete',
+        'duration_ms': elapsed,
+      });
+    } catch (e, st) {
+      sl.logger.error('Catalog sync failed', ctx: {
+        'event': 'catalog_sync_error',
+        'error': e.toString(),
+      });
+      // No relanzar: los catálogos locales siguen disponibles
+    }
+  }
+
   /// Precarga catálogos necesarios para Home (piscinas asignadas).
+  /// 
+  /// Si ya se inició la carga en background, espera ese Future.
+  /// Si no, inicia la carga ahora.
   Future<void> ensureCatalogsForHome() async {
     if (_catalogHomeReady) return;
     
+    // Si ya hay una sync en progreso, esperar esa
+    if (_catalogSyncFuture != null) {
+      await _catalogSyncFuture;
+      return;
+    }
+    
+    // Si no, iniciar ahora (caso: se llegó a Home sin pasar por login)
     final t0 = DateTime.now();
-    sl.logger.debug('Loading catalogs for Home...');
+    sl.logger.debug('Loading catalogs for Home (sync mode)...');
 
-    // Sync de catálogos básicos si hay conexión
     await sl.catalogRepository.syncAll();
 
     _catalogHomeReady = true;
@@ -378,6 +430,8 @@ class AppInitializationService {
     _backgroundServicesStarted = false;
     _catalogHomeReady = false;
     _catalogReportFormReady = false;
+    _catalogSyncStarted = false;
+    _catalogSyncFuture = null;
     _isInitializing = false;
     _initFuture = null;
   }
