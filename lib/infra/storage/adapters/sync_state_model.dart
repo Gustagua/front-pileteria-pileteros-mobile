@@ -55,6 +55,10 @@ class SyncStateModel extends HiveObject with LocalOnlyModel, SyncableModel {
   @override
   final int schemaVersion;
 
+  /// Versión local del catálogo (para comparar con servidor).
+  @HiveField(10)
+  final int localVersion;
+
   SyncStateModel({
     required this.catalogName,
     this.lastSyncAt,
@@ -66,6 +70,7 @@ class SyncStateModel extends HiveObject with LocalOnlyModel, SyncableModel {
     this.lastSyncDuration,
     required this.updatedAt,
     this.schemaVersion = 1,
+    this.localVersion = 0,
   });
 
   /// Crea una copia con campos actualizados.
@@ -80,6 +85,7 @@ class SyncStateModel extends HiveObject with LocalOnlyModel, SyncableModel {
     Duration? lastSyncDuration,
     DateTime? updatedAt,
     int? schemaVersion,
+    int? localVersion,
   }) {
     return SyncStateModel(
       catalogName: catalogName ?? this.catalogName,
@@ -92,6 +98,7 @@ class SyncStateModel extends HiveObject with LocalOnlyModel, SyncableModel {
       lastSyncDuration: lastSyncDuration ?? this.lastSyncDuration,
       updatedAt: updatedAt ?? DateTime.now(),
       schemaVersion: schemaVersion ?? this.schemaVersion,
+      localVersion: localVersion ?? this.localVersion,
     );
   }
 
