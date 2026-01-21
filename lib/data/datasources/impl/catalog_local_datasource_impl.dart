@@ -1,6 +1,7 @@
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive/hive.dart';
 
+import '../../../domain/entities/medicion.dart';
 import '../../../infra/storage/adapters/adapters.dart';
 import '../catalog_datasource.dart';
 
@@ -17,6 +18,8 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     required Box<PropiedadPiscinaModel> propiedadesPiscinaBox,
     required Box<TareaPiscinaModel> tareasPiscinaBox,
     required Box<TaskConfigModel> taskConfigsBox,
+    required Box<MedicionTipoModel> medicionTiposBox,
+    required Box<PropiedadMedicionModel> propiedadMedicionesBox,
     required Box<SyncStateModel> syncStateBox,
   })  : _piscinasBox = piscinasBox,
         _propiedadesBox = propiedadesBox,
@@ -28,6 +31,8 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         _propiedadesPiscinaBox = propiedadesPiscinaBox,
         _tareasPiscinaBox = tareasPiscinaBox,
         _taskConfigsBox = taskConfigsBox,
+        _medicionTiposBox = medicionTiposBox,
+        _propiedadMedicionesBox = propiedadMedicionesBox,
         _syncStateBox = syncStateBox;
 
   final Box<PiscinaModel> _piscinasBox;
@@ -40,6 +45,8 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
   final Box<PropiedadPiscinaModel> _propiedadesPiscinaBox;
   final Box<TareaPiscinaModel> _tareasPiscinaBox;
   final Box<TaskConfigModel> _taskConfigsBox;
+  final Box<MedicionTipoModel> _medicionTiposBox;
+  final Box<PropiedadMedicionModel> _propiedadMedicionesBox;
   final Box<SyncStateModel> _syncStateBox;
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -204,6 +211,178 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
+  // MEDICIONES
+  // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<void> saveMedicionTipos(List<MedicionTipo> tipos) async {
+    final models = <String, MedicionTipoModel>{};
+    for (final t in tipos) {
+      models[t.id.toString()] = _medicionTipoToModel(t);
+    }
+    await _medicionTiposBox.putAll(models);
+  }
+
+  @override
+  Future<List<MedicionTipo>> getMedicionTipos() async {
+    return _medicionTiposBox.values.map(_medicionTipoFromModel).toList();
+  }
+
+  @override
+  Future<MedicionTipo?> getMedicionTipoById(int id) async {
+    final model = _medicionTiposBox.get(id.toString());
+    return model != null ? _medicionTipoFromModel(model) : null;
+  }
+
+  @override
+  Future<void> savePropiedadMediciones(List<PropiedadMedicion> items) async {
+    final models = <String, PropiedadMedicionModel>{};
+    for (final pm in items) {
+      // Usamos compositeKey: propiedadId_medicionTipoId
+      final key = '${pm.propiedadId}_${pm.medicionTipoId}';
+      models[key] = PropiedadMedicionModel(
+        propiedadId: pm.propiedadId,
+        medicionTipoId: pm.medicionTipoId,
+        obligatoria: pm.obligatoria,
+        orden: pm.orden,
+        rangosOverrideJson: pm.rangosOverride != null
+            ? _rangosToJson(pm.rangosOverride!)
+            : null,
+        updatedAt: DateTime.now(),
+      );
+    }
+    await _propiedadMedicionesBox.putAll(models);
+  }
+
+  @override
+  Future<List<PropiedadMedicion>> getPropiedadMediciones() async {
+    return _propiedadMedicionesBox.values.map((m) {
+      return PropiedadMedicion(
+        propiedadId: m.propiedadId,
+        medicionTipoId: m.medicionTipoId,
+        obligatoria: m.obligatoria,
+        orden: m.orden,
+        rangosOverride: m.rangosOverrideJson != null
+            ? _rangosFromJson(m.rangosOverrideJson!)
+            : null,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<List<MedicionTipo>> getMedicionesByPiscina(String piscinaId) async {
+    final piscinaIdInt = int.tryParse(piscinaId);
+    if (piscinaIdInt == null) return [];
+
+    // 1. Obtener propiedades asignadas a esta piscina
+    final propiedadesIds = _propiedadesPiscinaBox.values
+        .where((m) => m.piscinaId == piscinaIdInt)
+        .map((m) => m.propiedadId)
+        .toSet();
+
+    // 2. Buscar la propiedad "pileta" (base) y agregarla si existe
+    final piletaProp = _propiedadesBox.values.firstWhere(
+      (p) => p.codigo == 'pileta',
+      orElse: () => _propiedadesBox.values.first,
+    );
+    propiedadesIds.add(piletaProp.id);
+
+    // 3. Obtener mediciones habilitadas por esas propiedades
+    final medicionTipoIds = <int>{};
+    for (final propId in propiedadesIds) {
+      _propiedadMedicionesBox.values
+          .where((pm) => pm.propiedadId == propId)
+          .forEach((pm) => medicionTipoIds.add(pm.medicionTipoId));
+    }
+
+    // 4. Recuperar modelos de medición ordenados
+    final mediciones = medicionTipoIds
+        .map((id) => _medicionTiposBox.get(id.toString()))
+        .whereType<MedicionTipoModel>()
+        .where((m) => m.activo)
+        .map(_medicionTipoFromModel)
+        .toList()
+      ..sort((a, b) => a.orden.compareTo(b.orden));
+
+    return mediciones;
+  }
+
+  // ── Helpers para conversión de MedicionTipo ─────────────────────────────
+
+  MedicionTipoModel _medicionTipoToModel(MedicionTipo t) {
+    return MedicionTipoModel(
+      id: t.id,
+      codigo: t.codigo,
+      nombre: t.nombre,
+      unidad: t.unidad,
+      tipoValor: t.tipoValor,
+      enumValores: t.enumValores,
+      valorMin: t.valorMin,
+      valorMax: t.valorMax,
+      rangoCriticoBajo: t.rangos?.rangoCriticoBajo,
+      rangoWarningBajo: t.rangos?.rangoWarningBajo,
+      rangoIdealMin: t.rangos?.rangoIdealMin,
+      rangoIdealMax: t.rangos?.rangoIdealMax,
+      rangoWarningAlto: t.rangos?.rangoWarningAlto,
+      rangoCriticoAlto: t.rangos?.rangoCriticoAlto,
+      icono: t.icono,
+      orden: t.orden,
+      activo: t.activo,
+      updatedAt: DateTime.now(),
+      createdAt: DateTime.now(),
+    );
+  }
+
+  MedicionTipo _medicionTipoFromModel(MedicionTipoModel m) {
+    return MedicionTipo(
+      id: m.id,
+      codigo: m.codigo,
+      nombre: m.nombre,
+      unidad: m.unidad,
+      tipoValor: m.tipoValor,
+      enumValores: m.enumValores,
+      valorMin: m.valorMin,
+      valorMax: m.valorMax,
+      rangos: m.hasRangos ? m.toRangos() : null,
+      icono: m.icono,
+      orden: m.orden,
+      activo: m.activo,
+    );
+  }
+
+  String _rangosToJson(MedicionRangos r) {
+    return '{"cb":${r.rangoCriticoBajo},"wb":${r.rangoWarningBajo},'
+        '"imin":${r.rangoIdealMin},"imax":${r.rangoIdealMax},'
+        '"wa":${r.rangoWarningAlto},"ca":${r.rangoCriticoAlto}}';
+  }
+
+  MedicionRangos? _rangosFromJson(String json) {
+    // Parsing simple - en producción usar json.decode
+    try {
+      final clean = json.replaceAll('{', '').replaceAll('}', '');
+      final parts = clean.split(',');
+      final map = <String, double?>{};
+      for (final part in parts) {
+        final kv = part.split(':');
+        if (kv.length == 2) {
+          map[kv[0].replaceAll('"', '')] =
+              kv[1] == 'null' ? null : double.tryParse(kv[1]);
+        }
+      }
+      return MedicionRangos(
+        rangoCriticoBajo: map['cb'],
+        rangoWarningBajo: map['wb'],
+        rangoIdealMin: map['imin'],
+        rangoIdealMax: map['imax'],
+        rangoWarningAlto: map['wa'],
+        rangoCriticoAlto: map['ca'],
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
   // SYNC STATE
   // ══════════════════════════════════════════════════════════════════════════
 
@@ -243,6 +422,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         await _marcasBox.clear();
         await _categoriasBox.clear();
         await _unidadesBox.clear();
+      case 'mediciones':
+        await _medicionTiposBox.clear();
+        await _propiedadMedicionesBox.clear();
     }
     await _syncStateBox.delete(catalog);
   }
@@ -259,6 +441,8 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     await _propiedadesPiscinaBox.clear();
     await _tareasPiscinaBox.clear();
     await _taskConfigsBox.clear();
+    await _medicionTiposBox.clear();
+    await _propiedadMedicionesBox.clear();
     await _syncStateBox.clear();
   }
 }

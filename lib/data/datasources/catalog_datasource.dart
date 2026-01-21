@@ -1,5 +1,7 @@
 import 'package:gustagua_core/gustagua_core.dart';
 
+import '../../domain/entities/medicion.dart';
+
 /// DataSource remoto para catálogos (Supabase).
 ///
 /// Maneja la comunicación con el servidor para obtener datos de catálogos.
@@ -30,6 +32,20 @@ abstract interface class CatalogRemoteDataSource {
 
   /// Obtiene items activos.
   Future<List<Item>> fetchItems();
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MEDICIONES
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Obtiene todos los tipos de medición.
+  Future<List<MedicionTipo>> fetchMedicionTipos();
+
+  /// Obtiene relaciones propiedad-medición.
+  Future<List<PropiedadMedicion>> fetchPropiedadMediciones();
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // SYNC
+  // ══════════════════════════════════════════════════════════════════════════
 
   /// Obtiene cambios de un catálogo desde una fecha (delta sync).
   Future<List<SyncChange>> fetchChanges(String catalog, DateTime since);
@@ -92,6 +108,34 @@ abstract interface class CatalogLocalDataSource {
 
   /// Obtiene items del caché.
   Future<List<Item>> getItems();
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MEDICIONES
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Guarda tipos de medición en caché.
+  Future<void> saveMedicionTipos(List<MedicionTipo> tipos);
+
+  /// Obtiene tipos de medición del caché.
+  Future<List<MedicionTipo>> getMedicionTipos();
+
+  /// Obtiene un tipo de medición por ID.
+  Future<MedicionTipo?> getMedicionTipoById(int id);
+
+  /// Guarda relaciones propiedad-medición.
+  Future<void> savePropiedadMediciones(List<PropiedadMedicion> items);
+
+  /// Obtiene relaciones propiedad-medición.
+  Future<List<PropiedadMedicion>> getPropiedadMediciones();
+
+  /// Obtiene tipos de medición habilitados para una piscina.
+  ///
+  /// Considera las propiedades asignadas y las mediciones que habilitan.
+  Future<List<MedicionTipo>> getMedicionesByPiscina(String piscinaId);
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // SYNC
+  // ══════════════════════════════════════════════════════════════════════════
 
   /// Guarda fecha de última sincronización de un catálogo.
   Future<void> setLastSyncDate(String catalog, DateTime date);

@@ -1,6 +1,7 @@
 import 'package:gustagua_core/gustagua_core.dart';
 
 import '../core/result.dart';
+import '../entities/medicion.dart';
 
 /// Interfaz para gestión de catálogos (piscinas, propiedades, tareas, etc).
 ///
@@ -46,6 +47,28 @@ abstract interface class CatalogRepository {
 
   /// Obtiene la configuración de tareas para una piscina.
   Future<Result<List<TaskConfig>, Failure>> getTaskConfigs(String piscinaId);
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MEDICIONES (sistema configurable de mediciones)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Obtiene todos los tipos de medición disponibles.
+  Future<Result<List<MedicionTipo>, Failure>> getMedicionTipos();
+
+  /// Obtiene un tipo de medición por ID.
+  Future<Result<MedicionTipo, Failure>> getMedicionTipoById(int id);
+
+  /// Obtiene los tipos de medición habilitados para una piscina.
+  /// 
+  /// Considera las propiedades asignadas a la piscina y las mediciones
+  /// que cada propiedad habilita. La propiedad "pileta" (base) siempre
+  /// incluye mediciones obligatorias como pH y cloro.
+  Future<Result<List<MedicionTipo>, Failure>> getMedicionesByPiscina(
+    String piscinaId,
+  );
+
+  /// Obtiene las relaciones propiedad-medición.
+  Future<Result<List<PropiedadMedicion>, Failure>> getPropiedadMediciones();
 
   // ══════════════════════════════════════════════════════════════════════════
   // STOCK (productos que puede usar el piletero)

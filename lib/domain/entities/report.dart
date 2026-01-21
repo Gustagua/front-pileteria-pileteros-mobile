@@ -1,4 +1,7 @@
 import 'package:equatable/equatable.dart';
+import 'package:gustagua_core/gustagua_core.dart';
+
+import 'medicion.dart';
 
 /// Estado del reporte.
 enum ReportStatus {
@@ -11,6 +14,7 @@ enum ReportStatus {
 }
 
 /// Item de propiedad medida en un reporte.
+/// @deprecated Usar ReportMedicionItem para mediciones flexibles.
 class ReportPropiedadItem extends Equatable {
   final String propiedadId;
   final String propiedadNombre;
@@ -102,7 +106,17 @@ class Report extends Equatable {
   final DateTime fechaVisita;
   final String? pileteroId;
   final String? pileteroNombre;
+  
+  // ══════════════════════════════════════════════════════════════════════════
+  // MEDICIONES FLEXIBLES (v2)
+  // ══════════════════════════════════════════════════════════════════════════
+  
+  /// Mediciones del reporte usando el sistema configurable.
+  final List<ReportMedicionItem> mediciones;
+  
+  /// @deprecated Usar [mediciones] para mediciones flexibles.
   final List<ReportPropiedadItem> propiedades;
+  
   final List<ReportTareaItem> tareas;
   final List<ReportProductoItem> productos;
   final String? observacionGeneral;
@@ -121,6 +135,7 @@ class Report extends Equatable {
     required this.fechaVisita,
     this.pileteroId,
     this.pileteroNombre,
+    this.mediciones = const [],
     this.propiedades = const [],
     this.tareas = const [],
     this.productos = const [],
@@ -139,9 +154,80 @@ class Report extends Equatable {
 
   /// Verifica si el reporte tiene contenido válido.
   bool get hasContent {
-    return propiedades.any((p) => p.valor != null) ||
+    return mediciones.any((m) => m.hasValue) ||
+        propiedades.any((p) => p.valor != null) ||
         tareas.any((t) => t.completada) ||
         productos.isNotEmpty;
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // HELPERS PARA MEDICIONES
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Obtiene una medición por tipo ID.
+  ReportMedicionItem? getMedicion(int medicionTipoId) {
+    return mediciones.cast<ReportMedicionItem?>().firstWhere(
+          (m) => m?.medicionTipoId == medicionTipoId,
+          orElse: () => null,
+        );
+  }
+
+  /// Obtiene el valor numérico de una medición.
+  double? getMedicionValor(int medicionTipoId) {
+    return getMedicion(medicionTipoId)?.valorNumerico;
+  }
+
+  /// Obtiene el valor enum de una medición.
+  String? getMedicionEnum(int medicionTipoId) {
+    return getMedicion(medicionTipoId)?.valorEnum;
+  }
+
+  /// Obtiene el estado de una medición.
+  MedicionEstado getMedicionEstado(int medicionTipoId) {
+    return getMedicion(medicionTipoId)?.estado ?? MedicionEstado.sinDato;
+  }
+
+  /// Crea una copia con mediciones actualizadas.
+  Report copyWith({
+    String? id,
+    String? remoteId,
+    String? piscinaId,
+    String? piscinaNombre,
+    String? cuentaId,
+    String? cuentaNombre,
+    DateTime? fechaVisita,
+    String? pileteroId,
+    String? pileteroNombre,
+    List<ReportMedicionItem>? mediciones,
+    List<ReportPropiedadItem>? propiedades,
+    List<ReportTareaItem>? tareas,
+    List<ReportProductoItem>? productos,
+    String? observacionGeneral,
+    List<String>? fotos,
+    ReportStatus? status,
+    DateTime? createdAt,
+    DateTime? submittedAt,
+  }) {
+    return Report(
+      id: id ?? this.id,
+      remoteId: remoteId ?? this.remoteId,
+      piscinaId: piscinaId ?? this.piscinaId,
+      piscinaNombre: piscinaNombre ?? this.piscinaNombre,
+      cuentaId: cuentaId ?? this.cuentaId,
+      cuentaNombre: cuentaNombre ?? this.cuentaNombre,
+      fechaVisita: fechaVisita ?? this.fechaVisita,
+      pileteroId: pileteroId ?? this.pileteroId,
+      pileteroNombre: pileteroNombre ?? this.pileteroNombre,
+      mediciones: mediciones ?? this.mediciones,
+      propiedades: propiedades ?? this.propiedades,
+      tareas: tareas ?? this.tareas,
+      productos: productos ?? this.productos,
+      observacionGeneral: observacionGeneral ?? this.observacionGeneral,
+      fotos: fotos ?? this.fotos,
+      status: status ?? this.status,
+      createdAt: createdAt ?? this.createdAt,
+      submittedAt: submittedAt ?? this.submittedAt,
+    );
   }
 
   @override

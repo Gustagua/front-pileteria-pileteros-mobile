@@ -3,6 +3,7 @@ library;
 
 export 'catalog_sync_info.dart';
 export 'cuenta.dart';
+export 'medicion.dart';
 export 'photo_item.dart';
 export 'piscina.dart';
 export 'producto.dart';
