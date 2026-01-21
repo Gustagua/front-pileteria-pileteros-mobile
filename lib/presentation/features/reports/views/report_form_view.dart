@@ -6,6 +6,15 @@ import 'package:provider/provider.dart';
 import '../viewmodels/report_form_viewmodel.dart';
 
 /// Vista de formulario de reporte.
+///
+/// Diseño basado en la app legacy con secciones de:
+/// - Información de ubicación (hotel/pileta/piletero)
+/// - Mediciones (pH, cloro, sal, producción)
+/// - Checklist de tareas
+/// - Estado de piscina
+/// - Productos usados
+/// - Fotos
+/// - Observaciones
 class ReportFormView extends StatelessWidget {
   const ReportFormView({
     super.key,
@@ -24,6 +33,18 @@ class ReportFormView extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(viewModel.isNew ? 'Nuevo Reporte' : 'Editar Reporte'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () async {
+            // Guardar antes de salir si hay cambios
+            if (viewModel.hasChanges) {
+              await viewModel.saveDraft();
+            }
+            if (context.mounted) {
+              Navigator.of(context).pop(viewModel.hasChanges);
+            }
+          },
+        ),
         actions: [
           // Guardar borrador
           if (viewModel.hasChanges && !viewModel.isSaving)
@@ -32,6 +53,12 @@ class ReportFormView extends StatelessWidget {
               onPressed: () => _saveDraft(context, viewModel),
               tooltip: 'Guardar borrador',
             ),
+          IconButton(
+            icon: const Icon(Icons.settings),
+            onPressed: () {
+              // TODO: Navegar a settings
+            },
+          ),
         ],
       ),
       body: _buildBody(context, theme, viewModel),
@@ -45,7 +72,16 @@ class ReportFormView extends StatelessWidget {
     ReportFormViewModel viewModel,
   ) {
     if (viewModel.isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: GustaguaSpacing.md),
+            Text('Cargando datos...'),
+          ],
+        ),
+      );
     }
 
     if (viewModel.state == ReportFormState.error && viewModel.piscina == null) {
@@ -74,41 +110,7 @@ class ReportFormView extends StatelessWidget {
     }
 
     if (viewModel.state == ReportFormState.submitted) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(GustaguaSpacing.lg),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.check_circle,
-                size: 80,
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(height: GustaguaSpacing.lg),
-              Text(
-                '¡Reporte enviado!',
-                style: theme.textTheme.headlineSmall,
-              ),
-              const SizedBox(height: GustaguaSpacing.sm),
-              Text(
-                'Se enviará cuando haya conexión',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-                ),
-              ),
-              const SizedBox(height: GustaguaSpacing.xl),
-              AdaptiveButton(
-                text: 'Volver',
-                onPressed: () {
-                  onSubmitted?.call();
-                  Navigator.of(context).pop();
-                },
-              ),
-            ],
-          ),
-        ),
-      );
+      return _buildSubmittedState(context, theme);
     }
 
     return SingleChildScrollView(
@@ -116,52 +118,39 @@ class ReportFormView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Info de piscina
-          _buildPiscinaHeader(context, theme, viewModel),
-          const SizedBox(height: GustaguaSpacing.lg),
-
           // Error message
           if (viewModel.errorMessage != null)
             _buildErrorBanner(context, theme, viewModel),
 
-          // Sección de propiedades
-          if (viewModel.propiedades.isNotEmpty) ...[
-            _buildSectionTitle(theme, 'Mediciones', Icons.straighten),
-            const SizedBox(height: GustaguaSpacing.sm),
-            ...viewModel.propiedades.map(
-              (p) => _buildPropiedadItem(context, theme, viewModel, p),
-            ),
-            const SizedBox(height: GustaguaSpacing.lg),
-          ],
+          // Fecha y hora
+          _buildDateTimeCard(context, theme),
+          const SizedBox(height: GustaguaSpacing.md),
 
-          // Sección de tareas
+          // Info de ubicación
+          _buildLocationCard(context, theme, viewModel),
+          const SizedBox(height: GustaguaSpacing.md),
+
+          // Mediciones
+          _buildMedicionesCard(context, theme, viewModel),
+          const SizedBox(height: GustaguaSpacing.md),
+
+          // Checklist de tareas
           if (viewModel.tareas.isNotEmpty) ...[
-            _buildSectionTitle(theme, 'Tareas', Icons.checklist),
-            const SizedBox(height: GustaguaSpacing.sm),
-            ...viewModel.tareas.map(
-              (t) => _buildTareaItem(context, theme, viewModel, t),
-            ),
-            const SizedBox(height: GustaguaSpacing.lg),
+            _buildTareasCard(context, theme, viewModel),
+            const SizedBox(height: GustaguaSpacing.md),
           ],
 
-          // Observación general
-          _buildSectionTitle(theme, 'Observaciones', Icons.note),
-          const SizedBox(height: GustaguaSpacing.sm),
-          TextField(
-            maxLines: 4,
-            decoration: const InputDecoration(
-              hintText: 'Observaciones generales del servicio...',
-              border: OutlineInputBorder(),
-            ),
-            onChanged: viewModel.setObservacionGeneral,
-          ),
-          const SizedBox(height: GustaguaSpacing.lg),
-          
-          // Sección de fotos
-          _buildSectionTitle(theme, 'Fotos', Icons.camera_alt),
-          const SizedBox(height: GustaguaSpacing.sm),
-          _buildPhotosSection(context, theme, viewModel),
-          
+          // Estado de piscina
+          _buildEstadoPiscinaCard(context, theme, viewModel),
+          const SizedBox(height: GustaguaSpacing.md),
+
+          // Fotos
+          _buildFotosCard(context, theme, viewModel),
+          const SizedBox(height: GustaguaSpacing.md),
+
+          // Observaciones
+          _buildObservacionesCard(context, theme, viewModel),
+
           // Espacio para el bottom bar
           const SizedBox(height: 100),
         ],
@@ -169,7 +158,80 @@ class ReportFormView extends StatelessWidget {
     );
   }
 
-  Widget _buildPiscinaHeader(
+  Widget _buildSubmittedState(BuildContext context, ThemeData theme) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(GustaguaSpacing.lg),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.check_circle,
+              size: 80,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(height: GustaguaSpacing.lg),
+            Text(
+              '¡Reporte enviado!',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: GustaguaSpacing.sm),
+            Text(
+              'Se enviará cuando haya conexión',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+              ),
+            ),
+            const SizedBox(height: GustaguaSpacing.xl),
+            AdaptiveButton(
+              text: 'Volver',
+              onPressed: () {
+                onSubmitted?.call();
+                Navigator.of(context).pop(true);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDateTimeCard(BuildContext context, ThemeData theme) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(GustaguaSpacing.md),
+        child: Row(
+          children: [
+            Icon(
+              Icons.schedule,
+              color: GustaguaColors.primaryCyan,
+              size: 24,
+            ),
+            const SizedBox(width: GustaguaSpacing.sm),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Fecha y Hora',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  _formatDateTime(DateTime.now()),
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLocationCard(
     BuildContext context,
     ThemeData theme,
     ReportFormViewModel viewModel,
@@ -180,100 +242,92 @@ class ReportFormView extends StatelessWidget {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(GustaguaSpacing.md),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CircleAvatar(
-              radius: 24,
-              backgroundColor: GustaguaColors.primaryCyan.withValues(alpha: 0.2),
-              child: Icon(
-                Icons.pool,
-                color: GustaguaColors.primaryCyan,
+            Text(
+              'Ubicación',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(width: GustaguaSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    piscina.nombre,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  if (piscina.ubicacion != null)
-                    Text(
-                      piscina.ubicacion!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-                      ),
-                    ),
-                ],
-              ),
+            const SizedBox(height: GustaguaSpacing.md),
+
+            // Piscina
+            _buildInfoField(
+              context,
+              theme,
+              label: 'Piscina',
+              value: piscina.nombre,
+              icon: Icons.pool,
             ),
+
+            if (piscina.ubicacion != null) ...[
+              const SizedBox(height: GustaguaSpacing.sm),
+              _buildInfoField(
+                context,
+                theme,
+                label: 'Ubicación',
+                value: piscina.ubicacion!,
+                icon: Icons.location_on_outlined,
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSectionTitle(ThemeData theme, String title, IconData icon) {
-    return Row(
-      children: [
-        Icon(icon, size: 20, color: theme.colorScheme.primary),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildErrorBanner(
+  Widget _buildInfoField(
     BuildContext context,
-    ThemeData theme,
-    ReportFormViewModel viewModel,
-  ) {
+    ThemeData theme, {
+    required String label,
+    required String value,
+    required IconData icon,
+  }) {
     return Container(
-      margin: const EdgeInsets.only(bottom: GustaguaSpacing.md),
       padding: const EdgeInsets.all(GustaguaSpacing.sm),
       decoration: BoxDecoration(
-        color: theme.colorScheme.errorContainer,
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(GustaguaRadius.sm),
+        border: Border.all(
+          color: theme.colorScheme.outline.withValues(alpha: 0.3),
+        ),
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, color: theme.colorScheme.onErrorContainer),
-          const SizedBox(width: 8),
+          Icon(icon, size: 20, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: GustaguaSpacing.sm),
           Expanded(
-            child: Text(
-              viewModel.errorMessage!,
-              style: TextStyle(color: theme.colorScheme.onErrorContainer),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                Text(
+                  value,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: viewModel.clearError,
-            iconSize: 18,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildPropiedadItem(
+  Widget _buildMedicionesCard(
     BuildContext context,
     ThemeData theme,
     ReportFormViewModel viewModel,
-    dynamic propiedad,
   ) {
-    final currentValue = viewModel.getPropiedadValue(propiedad.id);
-
     return Card(
-      margin: const EdgeInsets.only(bottom: GustaguaSpacing.sm),
       child: Padding(
         padding: const EdgeInsets.all(GustaguaSpacing.md),
         child: Column(
@@ -281,79 +335,102 @@ class ReportFormView extends StatelessWidget {
           children: [
             Row(
               children: [
-                Expanded(
-                  child: Text(
-                    propiedad.propiedad?.nombre ?? 'Propiedad',
-                    style: theme.textTheme.titleSmall,
+                Icon(Icons.science, color: GustaguaColors.primaryCyan),
+                const SizedBox(width: GustaguaSpacing.sm),
+                Text(
+                  'Mediciones',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                if (propiedad.propiedad?.unidad != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      propiedad.propiedad!.unidad!,
-                      style: theme.textTheme.labelSmall,
-                    ),
+              ],
+            ),
+            const SizedBox(height: GustaguaSpacing.md),
+
+            // Si hay propiedades configuradas, mostrarlas
+            if (viewModel.propiedades.isNotEmpty)
+              ...viewModel.propiedades.map(
+                (p) => Padding(
+                  padding: const EdgeInsets.only(bottom: GustaguaSpacing.md),
+                  child: _buildMedicionField(context, theme, viewModel, p),
+                ),
+              )
+            else
+              // Mediciones genéricas si no hay propiedades
+              Column(
+                children: [
+                  _buildGenericMedicionField(
+                    context,
+                    theme,
+                    label: 'pH',
+                    hint: 'Valor ideal: 7.2 - 7.6',
+                    icon: Icons.science,
                   ),
-              ],
-            ),
-            const SizedBox(height: GustaguaSpacing.sm),
-            TextFormField(
-              initialValue: currentValue?.toString(),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
-              ],
-              decoration: InputDecoration(
-                hintText: 'Valor',
-                border: const OutlineInputBorder(),
-                suffixText: propiedad.propiedad?.unidad,
+                  const SizedBox(height: GustaguaSpacing.md),
+                  _buildGenericMedicionField(
+                    context,
+                    theme,
+                    label: 'Cloro libre (ppm)',
+                    hint: 'Valor ideal: 1.0 - 3.0',
+                    icon: Icons.water_drop,
+                  ),
+                ],
               ),
-              onChanged: (text) {
-                final parsed = double.tryParse(text);
-                viewModel.setPropiedadValue(propiedad.id, parsed);
-              },
-            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildTareaItem(
+  Widget _buildMedicionField(
     BuildContext context,
     ThemeData theme,
     ReportFormViewModel viewModel,
-    dynamic tarea,
+    dynamic propiedad,
   ) {
-    final isCompleted = viewModel.isTareaCompletada(tarea.id);
+    final currentValue = viewModel.getPropiedadValue(propiedad.id);
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: GustaguaSpacing.sm),
-      child: CheckboxListTile(
-        value: isCompleted,
-        onChanged: (_) => viewModel.toggleTarea(tarea.id),
-        title: Text(tarea.tarea?.nombre ?? 'Tarea'),
-        subtitle: tarea.tarea?.descripcion != null
-            ? Text(
-                tarea.tarea!.descripcion!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              )
-            : null,
-        controlAffinity: ListTileControlAffinity.leading,
+    return TextFormField(
+      initialValue: currentValue?.toString(),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
+      ],
+      decoration: InputDecoration(
+        labelText: propiedad.propiedad?.nombre ?? 'Medición',
+        prefixIcon: Icon(Icons.straighten),
+        suffixText: propiedad.propiedad?.unidad,
+        border: const OutlineInputBorder(),
+      ),
+      onChanged: (text) {
+        final parsed = double.tryParse(text);
+        viewModel.setPropiedadValue(propiedad.id, parsed);
+      },
+    );
+  }
+
+  Widget _buildGenericMedicionField(
+    BuildContext context,
+    ThemeData theme, {
+    required String label,
+    required String hint,
+    required IconData icon,
+  }) {
+    return TextFormField(
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
+      ],
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: hint,
+        prefixIcon: Icon(icon),
+        border: const OutlineInputBorder(),
       ),
     );
   }
 
-  Widget _buildPhotosSection(
+  Widget _buildTareasCard(
     BuildContext context,
     ThemeData theme,
     ReportFormViewModel viewModel,
@@ -364,6 +441,123 @@ class ReportFormView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Row(
+              children: [
+                Icon(Icons.checklist, color: GustaguaColors.primaryCyan),
+                const SizedBox(width: GustaguaSpacing.sm),
+                Text(
+                  'Tareas realizadas',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: GustaguaSpacing.sm),
+            ...viewModel.tareas.map(
+              (t) => CheckboxListTile(
+                value: viewModel.isTareaCompletada(t.id),
+                onChanged: (_) => viewModel.toggleTarea(t.id),
+                title: Text(t.tarea?.nombre ?? 'Tarea'),
+                subtitle: t.tarea?.descripcion != null
+                    ? Text(
+                        t.tarea!.descripcion!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      )
+                    : null,
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEstadoPiscinaCard(
+    BuildContext context,
+    ThemeData theme,
+    ReportFormViewModel viewModel,
+  ) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(GustaguaSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.water, color: GustaguaColors.primaryCyan),
+                const SizedBox(width: GustaguaSpacing.sm),
+                Text(
+                  'Estado de la piscina',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: GustaguaSpacing.md),
+            Wrap(
+              spacing: GustaguaSpacing.sm,
+              runSpacing: GustaguaSpacing.sm,
+              children: [
+                _buildEstadoChip(context, theme, 'Excelente', Colors.green),
+                _buildEstadoChip(context, theme, 'Bueno', Colors.lightGreen),
+                _buildEstadoChip(context, theme, 'Regular', Colors.orange),
+                _buildEstadoChip(context, theme, 'Malo', Colors.red),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEstadoChip(
+    BuildContext context,
+    ThemeData theme,
+    String label,
+    Color color,
+  ) {
+    return FilterChip(
+      label: Text(label),
+      selected: false, // TODO: Manejar estado seleccionado
+      onSelected: (selected) {
+        // TODO: Actualizar estado en viewModel
+      },
+      selectedColor: color.withValues(alpha: 0.3),
+      checkmarkColor: color,
+    );
+  }
+
+  Widget _buildFotosCard(
+    BuildContext context,
+    ThemeData theme,
+    ReportFormViewModel viewModel,
+  ) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(GustaguaSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.camera_alt, color: GustaguaColors.primaryCyan),
+                const SizedBox(width: GustaguaSpacing.sm),
+                Text(
+                  'Fotos',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: GustaguaSpacing.md),
+
             // Botones de cámara y galería
             Row(
               children: [
@@ -384,7 +578,7 @@ class ReportFormView extends StatelessWidget {
                 ),
               ],
             ),
-            
+
             // Vista previa de fotos
             if (viewModel.fotos.isNotEmpty) ...[
               const SizedBox(height: GustaguaSpacing.md),
@@ -405,7 +599,8 @@ class ReportFormView extends StatelessWidget {
                       child: Stack(
                         children: [
                           ClipRRect(
-                            borderRadius: BorderRadius.circular(GustaguaRadius.sm),
+                            borderRadius:
+                                BorderRadius.circular(GustaguaRadius.sm),
                             child: Image.file(
                               foto.file,
                               width: 100,
@@ -447,6 +642,76 @@ class ReportFormView extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildObservacionesCard(
+    BuildContext context,
+    ThemeData theme,
+    ReportFormViewModel viewModel,
+  ) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(GustaguaSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.note, color: GustaguaColors.primaryCyan),
+                const SizedBox(width: GustaguaSpacing.sm),
+                Text(
+                  'Observaciones',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: GustaguaSpacing.md),
+            TextField(
+              maxLines: 4,
+              decoration: const InputDecoration(
+                hintText: 'Observaciones generales del servicio...',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: viewModel.setObservacionGeneral,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorBanner(
+    BuildContext context,
+    ThemeData theme,
+    ReportFormViewModel viewModel,
+  ) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: GustaguaSpacing.md),
+      padding: const EdgeInsets.all(GustaguaSpacing.sm),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(GustaguaRadius.sm),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, color: theme.colorScheme.onErrorContainer),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              viewModel.errorMessage!,
+              style: TextStyle(color: theme.colorScheme.onErrorContainer),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: viewModel.clearError,
+            iconSize: 18,
+          ),
+        ],
       ),
     );
   }
@@ -507,6 +772,14 @@ class ReportFormView extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  String _formatDateTime(DateTime dateTime) {
+    return '${dateTime.day.toString().padLeft(2, '0')}/'
+        '${dateTime.month.toString().padLeft(2, '0')}/'
+        '${dateTime.year} '
+        '${dateTime.hour.toString().padLeft(2, '0')}:'
+        '${dateTime.minute.toString().padLeft(2, '0')}';
   }
 
   Future<void> _saveDraft(
