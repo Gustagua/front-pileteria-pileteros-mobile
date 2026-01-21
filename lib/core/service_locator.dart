@@ -50,6 +50,8 @@ class ServiceLocator {
   late final Box<PropiedadPiscinaModel> _propiedadesPiscinaBox;
   late final Box<TareaPiscinaModel> _tareasPiscinaBox;
   late final Box<TaskConfigModel> _taskConfigsBox;
+  late final Box<MedicionTipoModel> _medicionTiposBox;
+  late final Box<PropiedadMedicionModel> _propiedadMedicionesBox;
   late final Box<SyncStateModel> _syncStateBox;
   late final Box<dynamic> _configBox;
   late final Box<ReportDraftModel> _draftsBox;
@@ -153,6 +155,8 @@ class ServiceLocator {
     _propiedadesPiscinaBox = await Hive.openBox<PropiedadPiscinaModel>('propiedades_piscina');
     _tareasPiscinaBox = await Hive.openBox<TareaPiscinaModel>('tareas_piscina');
     _taskConfigsBox = await Hive.openBox<TaskConfigModel>('task_configs');
+    _medicionTiposBox = await Hive.openBox<MedicionTipoModel>('medicion_tipos');
+    _propiedadMedicionesBox = await Hive.openBox<PropiedadMedicionModel>('propiedad_mediciones');
     _syncStateBox = await Hive.openBox<SyncStateModel>('sync_state');
     _draftsBox = await Hive.openBox<ReportDraftModel>('drafts');
     _queueBox = await Hive.openBox<QueueItemModel>('queue');
@@ -218,7 +222,7 @@ class ServiceLocator {
       Hive.registerAdapter(QueueItemTypeAdapter());
     }
 
-    // Relaciones (20-22)
+    // Relaciones (20-24)
     if (!Hive.isAdapterRegistered(20)) {
       Hive.registerAdapter(TareaPiscinaModelAdapter());
     }
@@ -227,6 +231,12 @@ class ServiceLocator {
     }
     if (!Hive.isAdapterRegistered(22)) {
       Hive.registerAdapter(PropiedadPiscinaModelAdapter());
+    }
+    if (!Hive.isAdapterRegistered(23)) {
+      Hive.registerAdapter(MedicionTipoModelAdapter());
+    }
+    if (!Hive.isAdapterRegistered(24)) {
+      Hive.registerAdapter(PropiedadMedicionModelAdapter());
     }
 
     // Config/Sync/Session (30-35)
@@ -283,6 +293,8 @@ class ServiceLocator {
       propiedadesPiscinaBox: _propiedadesPiscinaBox,
       tareasPiscinaBox: _tareasPiscinaBox,
       taskConfigsBox: _taskConfigsBox,
+      medicionTiposBox: _medicionTiposBox,
+      propiedadMedicionesBox: _propiedadMedicionesBox,
       syncStateBox: _syncStateBox,
     );
 

@@ -1,6 +1,7 @@
 import 'package:gustagua_core/gustagua_core.dart';
 
 import '../../domain/core/result.dart';
+import '../../domain/entities/medicion.dart';
 import '../../domain/repositories/catalog_repository.dart';
 import '../datasources/catalog_datasource.dart';
 
@@ -102,6 +103,56 @@ class CatalogRepositoryImpl implements CatalogRepository {
     try {
       final configs = await _localDataSource.getTaskConfigs(piscinaId);
       return Result.success(configs);
+    } catch (e) {
+      return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MEDICIONES
+  // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<Result<List<MedicionTipo>, Failure>> getMedicionTipos() async {
+    try {
+      final tipos = await _localDataSource.getMedicionTipos();
+      return Result.success(tipos);
+    } catch (e) {
+      return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
+  }
+
+  @override
+  Future<Result<MedicionTipo, Failure>> getMedicionTipoById(int id) async {
+    try {
+      final tipo = await _localDataSource.getMedicionTipoById(id);
+      if (tipo == null) {
+        return const Result.failure(
+            NotFoundFailure(message: 'Tipo de medición no encontrado'));
+      }
+      return Result.success(tipo);
+    } catch (e) {
+      return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
+  }
+
+  @override
+  Future<Result<List<MedicionTipo>, Failure>> getMedicionesByPiscina(
+    String piscinaId,
+  ) async {
+    try {
+      final tipos = await _localDataSource.getMedicionesByPiscina(piscinaId);
+      return Result.success(tipos);
+    } catch (e) {
+      return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
+  }
+
+  @override
+  Future<Result<List<PropiedadMedicion>, Failure>> getPropiedadMediciones() async {
+    try {
+      final items = await _localDataSource.getPropiedadMediciones();
+      return Result.success(items);
     } catch (e) {
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }

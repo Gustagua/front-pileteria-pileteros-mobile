@@ -214,12 +214,12 @@ class MedicionInputWidget extends StatelessWidget {
   }
 
   MedicionEstado _mapEnumIndexToEstado(int index, int total) {
-    // Mapeo simple: 0=critico, 1=warning, 2=aceptable, 3=ideal, 4=excelente
+    // Mapeo simple: 0=critico, 1=warning bajo, 2=warning alto, 3=ideal, 4=ideal
     if (total <= 1) return MedicionEstado.ideal;
     final ratio = index / (total - 1);
     if (ratio <= 0.2) return MedicionEstado.criticoBajo;
     if (ratio <= 0.4) return MedicionEstado.warningBajo;
-    if (ratio <= 0.6) return MedicionEstado.aceptableBajo;
+    if (ratio <= 0.6) return MedicionEstado.warningAlto;
     if (ratio <= 0.8) return MedicionEstado.ideal;
     return MedicionEstado.ideal; // Top value is also ideal
   }
@@ -227,12 +227,12 @@ class MedicionInputWidget extends StatelessWidget {
   Color _getEnumColor(int index, int total) {
     if (total <= 1) return GustaguaColors.primaryCyan;
     final ratio = index / (total - 1);
-    // Gradiente de rojo a verde
-    if (ratio <= 0.2) return GustaguaColors.criticalRed;
-    if (ratio <= 0.4) return GustaguaColors.warningOrange;
-    if (ratio <= 0.6) return GustaguaColors.warningYellow;
-    if (ratio <= 0.8) return GustaguaColors.idealGreen;
-    return GustaguaColors.idealGreen;
+    // Gradiente de rojo a verde usando colores de estado
+    if (ratio <= 0.2) return GustaguaColors.estadoMuyMalo;
+    if (ratio <= 0.4) return GustaguaColors.estadoMalo;
+    if (ratio <= 0.6) return GustaguaColors.estadoRegular;
+    if (ratio <= 0.8) return GustaguaColors.estadoBueno;
+    return GustaguaColors.estadoExcelente;
   }
 
   bool _hasValue() {
@@ -314,11 +314,11 @@ class EstadoPiscinaWidget extends StatelessWidget {
   ];
 
   static const List<Color> _estadosColores = [
-    GustaguaColors.criticalRed,
-    GustaguaColors.warningOrange,
-    GustaguaColors.warningYellow,
-    GustaguaColors.idealGreen,
-    GustaguaColors.idealGreen,
+    GustaguaColors.estadoMuyMalo,
+    GustaguaColors.estadoMalo,
+    GustaguaColors.estadoRegular,
+    GustaguaColors.estadoBueno,
+    GustaguaColors.estadoExcelente,
   ];
 
   @override
