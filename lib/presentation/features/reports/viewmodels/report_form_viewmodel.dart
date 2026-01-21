@@ -53,6 +53,7 @@ class ReportFormViewModel extends ChangeNotifier {
   Reporte? _reporte;
   List<PropiedadPiscina> _propiedades = [];
   List<TareaPiscina> _tareas = [];
+  Map<int, Tarea> _tareasLookup = {};
   List<Item> _productos = [];
 
   // Estado del formulario
@@ -123,8 +124,13 @@ class ReportFormViewModel extends ChangeNotifier {
   }
 
   /// Verifica si una tarea está completada.
-  bool isTareaCompletada(String tareaPiscinaId) {
-    return _tareaCompletada[tareaPiscinaId] ?? false;
+  bool isTareaCompletada(int tareaId) {
+    return _tareaCompletada[tareaId.toString()] ?? false;
+  }
+
+  /// Obtiene la tarea del catálogo por su ID.
+  Tarea? getTareaById(int tareaId) {
+    return _tareasLookup[tareaId];
   }
 
   /// Obtiene la observación de una tarea.
@@ -168,6 +174,14 @@ class ReportFormViewModel extends ChangeNotifier {
       final tareasResult = await _catalogRepository.getTareasByPiscina(piscinaId);
       if (tareasResult.isSuccess) {
         _tareas = tareasResult.value;
+      }
+
+      // Cargar catálogo de tareas para lookup de nombres
+      final tareasLookupResult = await _catalogRepository.getTareas();
+      if (tareasLookupResult.isSuccess) {
+        _tareasLookup = {
+          for (final t in tareasLookupResult.value) t.id: t,
+        };
       }
 
       // Cargar productos

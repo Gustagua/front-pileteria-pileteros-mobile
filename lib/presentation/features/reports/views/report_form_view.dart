@@ -454,22 +454,23 @@ class ReportFormView extends StatelessWidget {
               ],
             ),
             const SizedBox(height: GustaguaSpacing.sm),
-            ...viewModel.tareas.map(
-              (t) => CheckboxListTile(
-                value: viewModel.isTareaCompletada(t.id),
-                onChanged: (_) => viewModel.toggleTarea(t.id),
-                title: Text(t.tarea?.nombre ?? 'Tarea'),
-                subtitle: t.tarea?.descripcion != null
+            ...viewModel.tareas.map((tp) {
+              final tarea = viewModel.getTareaById(tp.tareaId);
+              return CheckboxListTile(
+                value: viewModel.isTareaCompletada(tp.tareaId),
+                onChanged: (_) => viewModel.toggleTarea(tp.tareaId.toString()),
+                title: Text(tarea?.nombre ?? 'Tarea ${tp.tareaId}'),
+                subtitle: tarea?.descripcion != null
                     ? Text(
-                        t.tarea!.descripcion!,
+                        tarea!.descripcion!,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       )
                     : null,
                 controlAffinity: ListTileControlAffinity.leading,
                 contentPadding: EdgeInsets.zero,
-              ),
-            ),
+              );
+            }),
           ],
         ),
       ),
