@@ -20,6 +20,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     required Box<TaskConfigModel> taskConfigsBox,
     required Box<MedicionTipoModel> medicionTiposBox,
     required Box<PropiedadMedicionModel> propiedadMedicionesBox,
+    required Box<AccountModel> accountsBox,
     required Box<SyncStateModel> syncStateBox,
   })  : _piscinasBox = piscinasBox,
         _propiedadesBox = propiedadesBox,
@@ -33,6 +34,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         _taskConfigsBox = taskConfigsBox,
         _medicionTiposBox = medicionTiposBox,
         _propiedadMedicionesBox = propiedadMedicionesBox,
+        _accountsBox = accountsBox,
         _syncStateBox = syncStateBox;
 
   final Box<PiscinaModel> _piscinasBox;
@@ -47,7 +49,32 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
   final Box<TaskConfigModel> _taskConfigsBox;
   final Box<MedicionTipoModel> _medicionTiposBox;
   final Box<PropiedadMedicionModel> _propiedadMedicionesBox;
+  final Box<AccountModel> _accountsBox;
   final Box<SyncStateModel> _syncStateBox;
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // CUENTAS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<void> saveCuentas(List<Cuenta> cuentas) async {
+    final models = <String, AccountModel>{};
+    for (final c in cuentas) {
+      models[c.id] = AccountModel.fromEntity(c);
+    }
+    await _accountsBox.putAll(models);
+  }
+
+  @override
+  Future<List<Cuenta>> getCuentas() async {
+    return _accountsBox.values.map((m) => m.toEntity()).toList();
+  }
+
+  @override
+  Future<Cuenta?> getCuentaById(String id) async {
+    final model = _accountsBox.get(id);
+    return model?.toEntity();
+  }
 
   // ══════════════════════════════════════════════════════════════════════════
   // PISCINAS
@@ -394,6 +421,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       lastSyncAt: date,
       status: SyncStatus.success,
       syncCount: (existing?.syncCount ?? 0) + 1,
+      localVersion: existing?.localVersion ?? 0,
       updatedAt: DateTime.now(),
     );
     await _syncStateBox.put(catalog, model);
@@ -403,6 +431,25 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
   Future<DateTime?> getLastSyncDate(String catalog) async {
     final model = _syncStateBox.get(catalog);
     return model?.lastSyncAt;
+  }
+
+  @override
+  Future<void> setLocalVersion(String catalog, int version) async {
+    final existing = _syncStateBox.get(catalog);
+    final model = (existing ?? SyncStateModel(
+      catalogName: catalog,
+      updatedAt: DateTime.now(),
+    )).copyWith(
+      localVersion: version,
+      updatedAt: DateTime.now(),
+    );
+    await _syncStateBox.put(catalog, model);
+  }
+
+  @override
+  Future<int> getLocalVersion(String catalog) async {
+    final model = _syncStateBox.get(catalog);
+    return model?.localVersion ?? 0;
   }
 
   @override

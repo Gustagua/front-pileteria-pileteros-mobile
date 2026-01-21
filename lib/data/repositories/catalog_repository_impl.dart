@@ -1,4 +1,5 @@
 import 'package:gustagua_core/gustagua_core.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/core/result.dart';
 import '../../domain/entities/medicion.dart';
@@ -19,6 +20,37 @@ class CatalogRepositoryImpl implements CatalogRepository {
   final CatalogLocalDataSource _localDataSource;
   final CatalogRemoteDataSource? _remoteDataSource;
   final LoggerPort _logger;
+
+  /// Obtiene el userId del usuario autenticado.
+  String? get _currentUserId => Supabase.instance.client.auth.currentUser?.id;
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // CUENTAS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<Result<List<Cuenta>, Failure>> getCuentas() async {
+    try {
+      final cuentas = await _localDataSource.getCuentas();
+      return Result.success(cuentas);
+    } catch (e) {
+      return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
+  }
+
+  @override
+  Future<Result<Cuenta, Failure>> getCuentaById(String id) async {
+    try {
+      final cuenta = await _localDataSource.getCuentaById(id);
+      if (cuenta == null) {
+        return const Result.failure(
+            NotFoundFailure(message: 'Cuenta no encontrada'));
+      }
+      return Result.success(cuenta);
+    } catch (e) {
+      return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
+  }
 
   // ══════════════════════════════════════════════════════════════════════════
   // PISCINAS
@@ -196,7 +228,8 @@ class CatalogRepositoryImpl implements CatalogRepository {
       'hasRemoteDataSource': _remoteDataSource != null,
     });
     
-    final catalogs = ['piscinas', 'propiedades', 'tareas', 'items'];
+    // Orden importante: cuentas primero (para mostrar nombres de hoteles)
+    final catalogs = ['cuentas', 'piscinas', 'propiedades', 'tareas', 'items'];
     int successCount = 0;
     int failCount = 0;
     
@@ -233,6 +266,27 @@ class CatalogRepositoryImpl implements CatalogRepository {
     }
 
     try {
+      // 1. Comparar versiones para evitar requests innecesarios
+      final localVersion = await _localDataSource.getLocalVersion(catalogName);
+      final remoteVersionData = await _remoteDataSource!.fetchCatalogVersion(catalogName);
+      final remoteVersion = remoteVersionData?.version ?? 0;
+      
+      _logger.debug('syncCatalog: comparando versiones', ctx: {
+        'catalog': catalogName,
+        'localVersion': localVersion,
+        'remoteVersion': remoteVersion,
+      });
+
+      // Si las versiones coinciden, no hay nada que sincronizar
+      if (localVersion > 0 && localVersion == remoteVersion) {
+        _logger.info('syncCatalog: versiones iguales, omitiendo', ctx: {
+          'catalog': catalogName,
+          'version': localVersion,
+        });
+        return const Result.success(null);
+      }
+
+      // 2. Decidir modo de sync
       final lastSync = await _localDataSource.getLastSyncDate(catalogName);
       _logger.debug('syncCatalog: lastSync obtenido', ctx: {
         'catalog': catalogName,
@@ -240,7 +294,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
         'syncMode': lastSync != null ? 'delta' : 'full',
       });
 
-      if (lastSync != null) {
+      if (lastSync != null && localVersion > 0) {
         // Delta sync - solo cambios desde última sincronización
         final changes = await _remoteDataSource!.fetchChanges(
           catalogName,
@@ -259,8 +313,14 @@ class CatalogRepositoryImpl implements CatalogRepository {
         await _fullSync(catalogName);
       }
 
+      // 3. Actualizar estado local
       await _localDataSource.setLastSyncDate(catalogName, DateTime.now());
-      _logger.info('syncCatalog: completado', ctx: {'catalog': catalogName});
+      await _localDataSource.setLocalVersion(catalogName, remoteVersion);
+      
+      _logger.info('syncCatalog: completado', ctx: {
+        'catalog': catalogName,
+        'newVersion': remoteVersion,
+      });
       return const Result.success(null);
     } catch (e) {
       _logger.error('syncCatalog: error', ctx: {
@@ -288,11 +348,23 @@ class CatalogRepositoryImpl implements CatalogRepository {
   Future<void> _fullSync(String catalogName) async {
     if (_remoteDataSource == null) return;
 
+    final userId = _currentUserId;
+
     switch (catalogName) {
+      case 'cuentas':
+        if (userId == null) {
+          _logger.warn('_fullSync: no userId para cuentas');
+          return;
+        }
+        final cuentas = await _remoteDataSource!.fetchCuentas(userId);
+        await _localDataSource.saveCuentas(cuentas);
       case 'piscinas':
-        // Nota: Se necesita userId del auth repository
-        // Por ahora dejamos vacío - se completará en la integración
-        break;
+        if (userId == null) {
+          _logger.warn('_fullSync: no userId para piscinas');
+          return;
+        }
+        final piscinas = await _remoteDataSource!.fetchPiscinas(userId);
+        await _localDataSource.savePiscinas(piscinas);
       case 'propiedades':
         final propiedades = await _remoteDataSource!.fetchPropiedades();
         await _localDataSource.savePropiedades(propiedades);
@@ -319,6 +391,12 @@ class CatalogRepositoryImpl implements CatalogRepository {
       final isDelete = change.accion == 'D';
 
       switch (catalogName) {
+        case 'cuentas':
+          if (!isDelete) {
+            final cuenta = Cuenta.fromJson(change.datos!);
+            await _localDataSource.saveCuentas([cuenta]);
+          }
+          // No eliminamos cuentas localmente por seguridad
         case 'piscinas':
           if (!isDelete) {
             final piscina = Piscina.fromJson(change.datos!);
