@@ -112,14 +112,14 @@ class _HomeViewState extends State<HomeView> {
       ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(GustaguaSpacing.md),
+          padding: const EdgeInsets.all(16.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Tarjeta de bienvenida
               _WelcomeCard(name: _greetingName),
 
-              const SizedBox(height: GustaguaSpacing.lg),
+              const SizedBox(height: 24),
 
               // Título de sección
               Text(
@@ -129,15 +129,15 @@ class _HomeViewState extends State<HomeView> {
                 ),
               ),
 
-              const SizedBox(height: GustaguaSpacing.md),
+              const SizedBox(height: 16),
 
               // Grid de acciones
               Expanded(
                 child: GridView.count(
                   crossAxisCount: 2,
                   childAspectRatio: 1.0,
-                  mainAxisSpacing: GustaguaSpacing.md,
-                  crossAxisSpacing: GustaguaSpacing.md,
+                  mainAxisSpacing: 16,
+                  crossAxisSpacing: 16,
                   children: [
                     _ActionCard(
                       icon: Icons.add_circle,
@@ -202,38 +202,35 @@ class _WelcomeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(GustaguaSpacing.md),
-        child: Row(
-          children: [
-            // Logo/Mark de Gustagua
-            const SizedBox(
-              width: 64,
-              height: 64,
-              child: GustaguaLogo.mark(),
-            ),
-            const SizedBox(width: GustaguaSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Buen día, $name',
-                    style: theme.textTheme.titleLarge,
+    return AdaptiveCard(
+      margin: EdgeInsets.zero,
+      child: Row(
+        children: [
+          // Logo/Mark de Gustagua
+          const SizedBox(
+            width: 72,
+            height: 72,
+            child: GustaguaLogo.mark(),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Buen día, $name',
+                  style: theme.textTheme.titleLarge,
+                ),
+                Text(
+                  'Bienvenido al Gestor de Mantenimiento Gustagua',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Gestor de Mantenimiento Gustagua',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -255,31 +252,26 @@ class _ActionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(GustaguaSpacing.md),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 48,
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(height: GustaguaSpacing.sm),
-              Text(
-                title,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ],
+    return AdaptiveCard(
+      margin: EdgeInsets.zero,
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            icon,
+            size: 48,
+            color: theme.colorScheme.primary,
           ),
-        ),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ],
       ),
     );
   }

@@ -32,18 +32,28 @@ class HotelsListViewModel extends ChangeNotifier {
   Map<String, List<Piscina>> get piscinasByCuenta {
     final filtered = _filteredPiscinas;
     final grouped = <String, List<Piscina>>{};
-    
+
     for (final piscina in filtered) {
       grouped.putIfAbsent(piscina.cuentaId, () => []).add(piscina);
     }
-    
+
     return grouped;
+  }
+
+  /// Lista de cuentas únicas (IDs).
+  List<String> get cuentasUnicas {
+    return _piscinas.map((p) => p.cuentaId).toSet().toList();
+  }
+
+  /// Cantidad de piscinas por cuenta.
+  int piscinaCountByCuenta(String cuentaId) {
+    return _piscinas.where((p) => p.cuentaId == cuentaId).length;
   }
 
   /// Piscinas filtradas por búsqueda.
   List<Piscina> get _filteredPiscinas {
     if (_searchQuery.isEmpty) return _piscinas;
-    
+
     final query = _searchQuery.toLowerCase();
     return _piscinas.where((p) {
       return p.nombre.toLowerCase().contains(query) ||

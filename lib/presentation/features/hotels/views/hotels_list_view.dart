@@ -3,17 +3,31 @@ import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/service_locator.dart';
+import '../../pools/pools.dart';
+import '../../reports/reports.dart';
 import '../viewmodels/hotels_list_viewmodel.dart';
 
-/// Vista de lista de hoteles/cuentas con sus piscinas.
+/// Vista de lista de hoteles/cuentas.
+///
+/// Muestra las cuentas como cards de hotel (similar a legacy).
+/// Al seleccionar una cuenta, navega a PoolsListView.
 class HotelsListView extends StatelessWidget {
-  const HotelsListView({
-    super.key,
-    this.onPiscinaSelected,
-  });
+  const HotelsListView({super.key});
 
-  /// Callback cuando se selecciona una piscina.
-  final void Function(Piscina piscina)? onPiscinaSelected;
+  @override
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider(
+      create: (_) => HotelsListViewModel(
+        catalogRepository: sl.catalogRepository,
+      ),
+      child: const _HotelsListContent(),
+    );
+  }
+}
+
+class _HotelsListContent extends StatelessWidget {
+  const _HotelsListContent();
 
   @override
   Widget build(BuildContext context) {
@@ -22,34 +36,15 @@ class HotelsListView extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Seleccionar Piscina'),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(60),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: GustaguaSpacing.md,
-              vertical: GustaguaSpacing.sm,
+        title: Row(
+          children: [
+            Icon(
+              Icons.hotel,
+              color: theme.appBarTheme.foregroundColor,
             ),
-            child: TextField(
-              decoration: InputDecoration(
-                hintText: 'Buscar hotel o piscina...',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: viewModel.searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: viewModel.clearSearch,
-                      )
-                    : null,
-                filled: true,
-                fillColor: theme.colorScheme.surface,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(GustaguaRadius.md),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-              onChanged: viewModel.search,
-            ),
-          ),
+            const SizedBox(width: 8),
+            const Text('Hoteles'),
+          ],
         ),
       ),
       body: _buildBody(context, theme, viewModel),
@@ -64,7 +59,21 @@ class HotelsListView extends StatelessWidget {
     switch (viewModel.state) {
       case HotelsState.initial:
       case HotelsState.loading:
-        return const Center(child: CircularProgressIndicator());
+        return const Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 16),
+              Text('Preparando datos...'),
+              SizedBox(height: 8),
+              Text(
+                'Cargando catálogos en segundo plano',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+            ],
+          ),
+        );
 
       case HotelsState.error:
         return _buildError(context, theme, viewModel);
@@ -81,7 +90,7 @@ class HotelsListView extends StatelessWidget {
   ) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(GustaguaSpacing.lg),
+        padding: const EdgeInsets.all(24.0),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -90,16 +99,26 @@ class HotelsListView extends StatelessWidget {
               size: 64,
               color: theme.colorScheme.error,
             ),
-            const SizedBox(height: GustaguaSpacing.md),
+            const SizedBox(height: 16),
+            Text(
+              'Error al cargar hoteles',
+              style: theme.textTheme.titleLarge?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+            const SizedBox(height: 8),
             Text(
               viewModel.errorMessage ?? 'Error desconocido',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+              ),
               textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge,
             ),
-            const SizedBox(height: GustaguaSpacing.lg),
-            AdaptiveButton(
-              text: 'Reintentar',
+            const SizedBox(height: 24),
+            ElevatedButton.icon(
               onPressed: viewModel.refresh,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reintentar'),
             ),
           ],
         ),
@@ -112,28 +131,36 @@ class HotelsListView extends StatelessWidget {
     ThemeData theme,
     HotelsListViewModel viewModel,
   ) {
-    final piscinasByCuenta = viewModel.piscinasByCuenta;
+    final cuentas = viewModel.cuentasUnicas;
 
-    if (piscinasByCuenta.isEmpty) {
+    if (cuentas.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.pool_outlined,
-              size: 64,
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-            ),
-            const SizedBox(height: GustaguaSpacing.md),
-            Text(
-              viewModel.searchQuery.isEmpty
-                  ? 'No hay piscinas asignadas'
-                  : 'No se encontraron resultados',
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.hotel_outlined,
+                size: 64,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.3),
               ),
-            ),
-          ],
+              const SizedBox(height: 16),
+              Text(
+                'No hay hoteles disponibles',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Intenta actualizar la lista',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -141,97 +168,172 @@ class HotelsListView extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: viewModel.refresh,
       child: ListView.builder(
-        padding: const EdgeInsets.all(GustaguaSpacing.md),
-        itemCount: piscinasByCuenta.length,
+        padding: const EdgeInsets.all(16.0),
+        itemCount: cuentas.length,
         itemBuilder: (context, index) {
-          final cuentaId = piscinasByCuenta.keys.elementAt(index);
-          final piscinas = piscinasByCuenta[cuentaId]!;
-
-          return _buildCuentaSection(context, theme, cuentaId, piscinas);
+          final cuentaId = cuentas[index];
+          final piscinasCount = viewModel.piscinaCountByCuenta(cuentaId);
+          return _HotelCard(
+            cuentaId: cuentaId,
+            piscinasCount: piscinasCount,
+            onTap: () => _navigateToPoolsList(context, viewModel, cuentaId),
+          );
         },
       ),
     );
   }
 
-  Widget _buildCuentaSection(
+  void _navigateToPoolsList(
     BuildContext context,
-    ThemeData theme,
+    HotelsListViewModel viewModel,
     String cuentaId,
-    List<Piscina> piscinas,
   ) {
-    // TODO: Obtener nombre de la cuenta desde el catálogo
-    final cuentaNombre = 'Hotel $cuentaId';
+    // TODO: Obtener nombre real de la cuenta
+    final cuentaNombre = 'Hotel ${cuentaId.substring(0, 8)}...';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: GustaguaSpacing.sm),
-          child: Row(
-            children: [
-              Icon(
-                Icons.hotel,
-                size: 20,
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                cuentaNombre,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 2,
-                ),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  '${piscinas.length} piscina(s)',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onPrimaryContainer,
-                  ),
-                ),
-              ),
-            ],
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChangeNotifierProvider(
+          create: (_) => PoolsListViewModel(
+            catalogRepository: sl.catalogRepository,
+            cuentaId: cuentaId,
+          ),
+          child: PoolsListView(
+            cuentaNombre: cuentaNombre,
+            onPiscinaSelected: (piscina) => _navigateToReportForm(context, piscina),
           ),
         ),
-        ...piscinas.map((piscina) => _buildPiscinaCard(context, theme, piscina)),
-        const SizedBox(height: GustaguaSpacing.md),
-      ],
+      ),
     );
   }
 
-  Widget _buildPiscinaCard(
-    BuildContext context,
-    ThemeData theme,
-    Piscina piscina,
-  ) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: GustaguaSpacing.sm),
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: GustaguaColors.primaryCyan.withValues(alpha: 0.2),
-          child: Icon(
-            Icons.pool,
-            color: GustaguaColors.primaryCyan,
+  void _navigateToReportForm(BuildContext context, Piscina piscina) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChangeNotifierProvider(
+          create: (_) => ReportFormViewModel(
+            piscinaId: piscina.id.toString(),
+            catalogRepository: sl.catalogRepository,
+            reportRepository: sl.reportRepository,
+          ),
+          child: ReportFormView(
+            onSubmitted: () {
+              // Volver al home después de enviar
+              Navigator.of(context).popUntil((route) => route.isFirst);
+            },
           ),
         ),
-        title: Text(piscina.nombre),
-        subtitle: piscina.ubicacion != null
-            ? Text(
-                piscina.ubicacion!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              )
-            : null,
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => onPiscinaSelected?.call(piscina),
+      ),
+    );
+  }
+}
+
+/// Card de hotel (similar a legacy).
+class _HotelCard extends StatelessWidget {
+  const _HotelCard({
+    required this.cuentaId,
+    required this.piscinasCount,
+    required this.onTap,
+  });
+
+  final String cuentaId;
+  final int piscinasCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return AdaptiveCard(
+      margin: const EdgeInsets.only(bottom: 16.0),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Imagen placeholder del hotel
+          ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+            child: Container(
+              height: 120,
+              width: double.infinity,
+              color: theme.colorScheme.surfaceContainerHighest,
+              child: Icon(
+                Icons.hotel,
+                size: 50,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+
+          // Información del hotel
+          Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.hotel,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Hotel ${cuentaId.substring(0, 8)}...',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 8),
+
+                // Contador de piscinas
+                Row(
+                  children: [
+                    Icon(
+                      Icons.pool,
+                      size: 16,
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '$piscinasCount piscina(s)',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 12),
+
+                // Botón de acción
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text(
+                      'Ver piscinas',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.arrow_forward,
+                      size: 18,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
