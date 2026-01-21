@@ -28,6 +28,11 @@ abstract interface class ReportRepository {
   /// Obtiene reportes de una piscina específica.
   Future<Result<List<Reporte>, Failure>> getReportesByPiscina(String piscinaId);
 
+  /// Obtiene un borrador existente para una piscina (si existe).
+  ///
+  /// Útil para continuar un borrador en progreso al abrir el formulario.
+  Future<Result<Reporte?, Failure>> getDraftByPiscina(String piscinaId);
+
   // ══════════════════════════════════════════════════════════════════════════
   // ESCRITURA
   // ══════════════════════════════════════════════════════════════════════════

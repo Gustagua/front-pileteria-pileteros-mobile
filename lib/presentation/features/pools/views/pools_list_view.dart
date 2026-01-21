@@ -5,13 +5,6 @@ import 'package:provider/provider.dart';
 
 import '../viewmodels/pools_list_viewmodel.dart';
 
-/// Estado de reporte de una piscina.
-enum ReportState {
-  notStarted,
-  inProgress,
-  completed,
-}
-
 /// Vista de lista de piscinas de una cuenta.
 ///
 /// Muestra las piscinas asignadas con indicadores de estado de reporte
@@ -51,6 +44,10 @@ class PoolsListView extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            // Indicador de progreso del día
+            if (viewModel.state == PoolsState.loaded &&
+                viewModel.piscinas.isNotEmpty)
+              _buildProgressBadge(context, theme, viewModel),
           ],
         ),
         actions: [
@@ -63,6 +60,51 @@ class PoolsListView extends StatelessWidget {
         ],
       ),
       body: _buildBody(context, theme, viewModel),
+    );
+  }
+
+  /// Badge que muestra el progreso del día (completados/total).
+  Widget _buildProgressBadge(
+    BuildContext context,
+    ThemeData theme,
+    PoolsListViewModel viewModel,
+  ) {
+    final total = viewModel.piscinas.length;
+    final completed = viewModel.completedCount;
+    final allDone = completed == total;
+
+    return Container(
+      margin: const EdgeInsets.only(left: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: allDone
+            ? GustaguaColors.success.withValues(alpha: 0.15)
+            : theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: allDone
+              ? GustaguaColors.success
+              : theme.colorScheme.outline.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            allDone ? Icons.check_circle : Icons.pending_outlined,
+            size: 14,
+            color: allDone ? GustaguaColors.success : GustaguaColors.primaryCyan,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '$completed/$total',
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.bold,
+              color: allDone ? GustaguaColors.success : GustaguaColors.primaryCyan,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -196,8 +238,8 @@ class PoolsListView extends StatelessWidget {
     Piscina piscina,
     PoolsListViewModel viewModel,
   ) {
-    // TODO: Obtener estado real del reporte desde viewModel
-    const state = ReportState.notStarted;
+    // Obtener estado real del reporte desde viewModel
+    final state = viewModel.getReportState(piscina.id.toString());
 
     return Card(
       margin: const EdgeInsets.only(bottom: GustaguaSpacing.md),
@@ -313,7 +355,7 @@ class PoolsListView extends StatelessWidget {
             ),
 
             // Icono de estado en esquina superior derecha
-            if (state != ReportState.notStarted)
+            if (state != PiscinaReportState.notStarted)
               Positioned(
                 top: 8,
                 right: 8,
@@ -383,39 +425,37 @@ class PoolsListView extends StatelessWidget {
     return litros.toString();
   }
 
-  IconData _getStateIcon(ReportState state) {
+  IconData _getStateIcon(PiscinaReportState state) {
     switch (state) {
-      case ReportState.notStarted:
+      case PiscinaReportState.notStarted:
         return Icons.circle_outlined;
-      case ReportState.inProgress:
+      case PiscinaReportState.inProgress:
         return Icons.edit_outlined;
-      case ReportState.completed:
+      case PiscinaReportState.completed:
         return Icons.check_circle;
     }
   }
 
-  Color _getStateColor(ReportState state, ThemeData theme) {
+  Color _getStateColor(PiscinaReportState state, ThemeData theme) {
     switch (state) {
-      case ReportState.notStarted:
+      case PiscinaReportState.notStarted:
         return theme.colorScheme.onSurface.withValues(alpha: 0.5);
-      case ReportState.inProgress:
+      case PiscinaReportState.inProgress:
         return theme.brightness == Brightness.dark
             ? Colors.orange.shade300
             : Colors.orange.shade700;
-      case ReportState.completed:
-        return theme.brightness == Brightness.dark
-            ? Colors.green.shade300
-            : Colors.green.shade700;
+      case PiscinaReportState.completed:
+        return GustaguaColors.success;
     }
   }
 
-  String _getActionText(ReportState state) {
+  String _getActionText(PiscinaReportState state) {
     switch (state) {
-      case ReportState.notStarted:
+      case PiscinaReportState.notStarted:
         return 'Crear reporte';
-      case ReportState.inProgress:
+      case PiscinaReportState.inProgress:
         return 'Continuar reporte';
-      case ReportState.completed:
+      case PiscinaReportState.completed:
         return 'Reporte completado';
     }
   }

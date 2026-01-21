@@ -6,6 +6,7 @@ import 'package:gustagua_core/gustagua_core.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../domain/entities/photo_item.dart';
+import '../../../../domain/entities/producto_usado.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
 
@@ -55,6 +56,10 @@ class ReportFormViewModel extends ChangeNotifier {
   List<TareaPiscina> _tareas = [];
   Map<int, Tarea> _tareasLookup = {};
   List<Item> _productos = [];
+  List<Marca> _marcas = [];
+
+  // Productos usados en el reporte
+  final List<ProductoUsado> _productosUsados = [];
 
   // Estado del formulario
   final Map<String, double?> _propiedadValues = {};
@@ -62,6 +67,7 @@ class ReportFormViewModel extends ChangeNotifier {
   final Map<String, bool> _tareaCompletada = {};
   final Map<String, String?> _tareaObservaciones = {};
   String? _observacionGeneral;
+  int? _estadoPiscina; // 0=Muy malo, 1=Malo, 2=Regular, 3=Bueno, 4=Excelente
   
   // Fotos
   final List<PhotoItem> _fotos = [];
@@ -91,6 +97,12 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Productos disponibles.
   List<Item> get productos => _productos;
+
+  /// Marcas disponibles.
+  List<Marca> get marcas => _marcas;
+
+  /// Productos usados en el reporte.
+  List<ProductoUsado> get productosUsados => List.unmodifiable(_productosUsados);
   
   /// Fotos adjuntas.
   List<PhotoItem> get fotos => List.unmodifiable(_fotos);
@@ -112,6 +124,77 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Observación general.
   String? get observacionGeneral => _observacionGeneral;
+
+  /// Estado de la piscina (0-4).
+  int? get estadoPiscina => _estadoPiscina;
+
+  /// Lista de estados de piscina.
+  static const estadosPiscina = [
+    'Muy malo',
+    'Malo',
+    'Regular',
+    'Bueno',
+    'Excelente',
+  ];
+
+  /// Establece el estado de la piscina.
+  void setEstadoPiscina(int? value) {
+    _estadoPiscina = value;
+    _markChanged();
+    notifyListeners();
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // PRODUCTOS USADOS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Agrega un producto usado al reporte.
+  void agregarProducto(Item producto, Marca marca, double cantidad) {
+    final productoUsado = ProductoUsado(
+      producto: producto,
+      marca: marca,
+      cantidad: cantidad,
+    );
+
+    // Si ya existe el mismo producto+marca, actualizar cantidad
+    final existingIndex = _productosUsados.indexWhere(
+      (p) => p.producto.id == producto.id && p.marca.id == marca.id,
+    );
+
+    if (existingIndex >= 0) {
+      _productosUsados[existingIndex] = productoUsado.copyWith(
+        cantidad: _productosUsados[existingIndex].cantidad + cantidad,
+      );
+    } else {
+      _productosUsados.add(productoUsado);
+    }
+
+    _markChanged();
+    notifyListeners();
+  }
+
+  /// Elimina un producto usado del reporte.
+  void eliminarProducto(int index) {
+    if (index >= 0 && index < _productosUsados.length) {
+      _productosUsados.removeAt(index);
+      _markChanged();
+      notifyListeners();
+    }
+  }
+
+  /// Obtiene los productos filtrados por categoría.
+  List<Item> getProductosByCategoria(int categoriaId) {
+    return _productos.where((p) => p.categoriaId == categoriaId).toList();
+  }
+
+  /// Obtiene las categorías únicas de los productos.
+  List<int> get categoriasUnicas {
+    return _productos.map((p) => p.categoriaId).toSet().toList()..sort();
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // PROPIEDADES Y TAREAS
+  // ══════════════════════════════════════════════════════════════════════════
 
   /// Obtiene el valor de una propiedad.
   double? getPropiedadValue(String propiedadPiscinaId) {
@@ -190,11 +273,24 @@ class ReportFormViewModel extends ChangeNotifier {
         _productos = prodResult.value;
       }
 
-      // Si es edición, cargar reporte existente
+      // Cargar marcas
+      final marcasResult = await _catalogRepository.getMarcas();
+      if (marcasResult.isSuccess) {
+        _marcas = marcasResult.value;
+      }
+
+      // Si es edición explícita, cargar reporte existente
       if (reporteId != null) {
         final reporteResult = await _reportRepository.getReporteById(reporteId!);
         if (reporteResult.isSuccess) {
           _reporte = reporteResult.value;
+          _loadFromReporte(_reporte!);
+        }
+      } else {
+        // Si es nuevo, buscar si hay un borrador existente para esta piscina
+        final draftResult = await _reportRepository.getDraftByPiscina(piscinaId);
+        if (draftResult.isSuccess && draftResult.value != null) {
+          _reporte = draftResult.value;
           _loadFromReporte(_reporte!);
         }
       }

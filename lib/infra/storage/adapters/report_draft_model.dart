@@ -212,6 +212,15 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
   @HiveField(13)
   final List<DraftMedicionItem> mediciones;
 
+  /// Estado general de la piscina (0-4).
+  /// 0=Muy malo, 1=Malo, 2=Regular, 3=Bueno, 4=Excelente
+  @HiveField(14)
+  final int? estadoPiscina;
+
+  /// ID de marca seleccionada para productos.
+  @HiveField(15)
+  final int? marcaId;
+
   ReportDraftModel({
     required this.localId,
     required this.piscinaId,
@@ -227,6 +236,8 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
     required this.updatedAt,
     this.schemaVersion = 2,
     this.mediciones = const [],
+    this.estadoPiscina,
+    this.marcaId,
   });
 
   /// Crea una copia con campos actualizados.
@@ -245,6 +256,8 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
     DateTime? updatedAt,
     int? schemaVersion,
     List<DraftMedicionItem>? mediciones,
+    int? estadoPiscina,
+    int? marcaId,
   }) {
     return ReportDraftModel(
       localId: localId ?? this.localId,
@@ -261,6 +274,8 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
       updatedAt: updatedAt ?? DateTime.now(),
       schemaVersion: schemaVersion ?? this.schemaVersion,
       mediciones: mediciones ?? this.mediciones,
+      estadoPiscina: estadoPiscina ?? this.estadoPiscina,
+      marcaId: marcaId ?? this.marcaId,
     );
   }
 

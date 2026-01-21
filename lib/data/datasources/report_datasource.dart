@@ -52,6 +52,11 @@ abstract interface class ReportLocalDataSource {
   /// Obtiene borradores.
   Future<List<Reporte>> getDrafts();
 
+  /// Obtiene un borrador existente para una piscina (si existe).
+  ///
+  /// Útil para continuar un borrador en progreso al abrir el formulario.
+  Future<Reporte?> getDraftByPiscina(String piscinaId);
+
   /// Elimina un reporte local.
   Future<void> deleteReporte(String id);
 

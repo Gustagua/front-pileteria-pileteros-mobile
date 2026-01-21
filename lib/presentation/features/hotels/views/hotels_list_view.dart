@@ -193,6 +193,7 @@ class _HotelsListContent extends StatelessWidget {
         builder: (_) => ChangeNotifierProvider(
           create: (_) => PoolsListViewModel(
             catalogRepository: sl.catalogRepository,
+            reportRepository: sl.reportRepository,
             cuentaId: cuenta.id,
           ),
           child: PoolsListView(

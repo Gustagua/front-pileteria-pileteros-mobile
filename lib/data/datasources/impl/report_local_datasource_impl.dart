@@ -143,6 +143,17 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
   }
 
   @override
+  Future<Reporte?> getDraftByPiscina(String piscinaId) async {
+    // Buscar borrador no enviado para esta piscina
+    final draft = _draftsBox.values.where(
+      (m) => m.piscinaId == piscinaId && m.status != DraftStatus.submitted,
+    ).firstOrNull;
+    
+    if (draft == null) return null;
+    return _draftToReporte(draft);
+  }
+
+  @override
   Future<void> deleteReporte(String id) async {
     await _draftsBox.delete(id);
   }

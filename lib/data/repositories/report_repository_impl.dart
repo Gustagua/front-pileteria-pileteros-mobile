@@ -119,6 +119,16 @@ class ReportRepositoryImpl implements ReportRepository {
     }
   }
 
+  @override
+  Future<Result<Reporte?, Failure>> getDraftByPiscina(String piscinaId) async {
+    try {
+      final draft = await _localDataSource.getDraftByPiscina(piscinaId);
+      return Result.success(draft);
+    } catch (e) {
+      return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // ESCRITURA
   // ══════════════════════════════════════════════════════════════════════════

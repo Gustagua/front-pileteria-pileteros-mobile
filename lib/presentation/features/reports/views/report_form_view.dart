@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -15,7 +16,7 @@ import '../viewmodels/report_form_viewmodel.dart';
 /// - Productos usados
 /// - Fotos
 /// - Observaciones
-class ReportFormView extends StatelessWidget {
+class ReportFormView extends StatefulWidget {
   const ReportFormView({
     super.key,
     this.onSaved,
@@ -24,6 +25,46 @@ class ReportFormView extends StatelessWidget {
 
   final VoidCallback? onSaved;
   final VoidCallback? onSubmitted;
+
+  @override
+  State<ReportFormView> createState() => _ReportFormViewState();
+}
+
+class _ReportFormViewState extends State<ReportFormView> {
+  bool _hasNavigatedBack = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final viewModel = context.read<ReportFormViewModel>();
+    viewModel.addListener(_onViewModelChanged);
+  }
+
+  @override
+  void dispose() {
+    // Remover listener cuando se destruye el widget
+    try {
+      final viewModel = context.read<ReportFormViewModel>();
+      viewModel.removeListener(_onViewModelChanged);
+    } catch (_) {
+      // ViewModel ya fue disposed
+    }
+    super.dispose();
+  }
+
+  void _onViewModelChanged() {
+    final viewModel = context.read<ReportFormViewModel>();
+    if (viewModel.state == ReportFormState.submitted && !_hasNavigatedBack) {
+      _hasNavigatedBack = true;
+      // Navegar de vuelta después de mostrar brevemente el estado de éxito
+      Future.delayed(const Duration(milliseconds: 1500), () {
+        if (mounted) {
+          widget.onSubmitted?.call();
+          Navigator.of(context).pop(true);
+        }
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -144,6 +185,10 @@ class ReportFormView extends StatelessWidget {
           _buildEstadoPiscinaCard(context, theme, viewModel),
           const SizedBox(height: GustaguaSpacing.md),
 
+          // Productos usados
+          _buildProductosCard(context, theme, viewModel),
+          const SizedBox(height: GustaguaSpacing.md),
+
           // Fotos
           _buildFotosCard(context, theme, viewModel),
           const SizedBox(height: GustaguaSpacing.md),
@@ -179,19 +224,13 @@ class ReportFormView extends StatelessWidget {
             ),
             const SizedBox(height: GustaguaSpacing.sm),
             Text(
-              'Se enviará cuando haya conexión',
+              'Volviendo a la lista...',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
               ),
             ),
-            const SizedBox(height: GustaguaSpacing.xl),
-            AdaptiveButton(
-              text: 'Volver',
-              onPressed: () {
-                onSubmitted?.call();
-                Navigator.of(context).pop(true);
-              },
-            ),
+            const SizedBox(height: GustaguaSpacing.lg),
+            const CircularProgressIndicator(),
           ],
         ),
       ),
@@ -493,7 +532,7 @@ class ReportFormView extends StatelessWidget {
                 Icon(Icons.water, color: GustaguaColors.primaryCyan),
                 const SizedBox(width: GustaguaSpacing.sm),
                 Text(
-                  'Estado de la piscina',
+                  'Estado de la piscina *',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
@@ -501,15 +540,48 @@ class ReportFormView extends StatelessWidget {
               ],
             ),
             const SizedBox(height: GustaguaSpacing.md),
-            Wrap(
-              spacing: GustaguaSpacing.sm,
-              runSpacing: GustaguaSpacing.sm,
-              children: [
-                _buildEstadoChip(context, theme, 'Excelente', Colors.green),
-                _buildEstadoChip(context, theme, 'Bueno', Colors.lightGreen),
-                _buildEstadoChip(context, theme, 'Regular', Colors.orange),
-                _buildEstadoChip(context, theme, 'Malo', Colors.red),
-              ],
+            DropdownButtonFormField<int>(
+              decoration: InputDecoration(
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(GustaguaRadius.sm),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: GustaguaSpacing.md,
+                  vertical: GustaguaSpacing.sm,
+                ),
+              ),
+              value: viewModel.estadoPiscina,
+              hint: const Text('Seleccione el estado'),
+              items: ReportFormViewModel.estadosPiscina
+                  .asMap()
+                  .entries
+                  .map(
+                    (entry) => DropdownMenuItem(
+                      value: entry.key,
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 12,
+                            height: 12,
+                            margin: const EdgeInsets.only(right: GustaguaSpacing.sm),
+                            decoration: BoxDecoration(
+                              color: _getEstadoColor(entry.key),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          Text(entry.value),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: viewModel.setEstadoPiscina,
+              validator: (value) {
+                if (value == null) {
+                  return 'Debe seleccionar un estado';
+                }
+                return null;
+              },
             ),
           ],
         ),
@@ -517,20 +589,234 @@ class ReportFormView extends StatelessWidget {
     );
   }
 
-  Widget _buildEstadoChip(
+  Color _getEstadoColor(int estado) {
+    switch (estado) {
+      case 0:
+        return Colors.red;
+      case 1:
+        return Colors.deepOrange;
+      case 2:
+        return Colors.orange;
+      case 3:
+        return Colors.lightGreen;
+      case 4:
+        return Colors.green;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  Widget _buildProductosCard(
     BuildContext context,
     ThemeData theme,
-    String label,
-    Color color,
+    ReportFormViewModel viewModel,
   ) {
-    return FilterChip(
-      label: Text(label),
-      selected: false, // TODO: Manejar estado seleccionado
-      onSelected: (selected) {
-        // TODO: Actualizar estado en viewModel
-      },
-      selectedColor: color.withValues(alpha: 0.3),
-      checkmarkColor: color,
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(GustaguaSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.inventory_2, color: GustaguaColors.primaryCyan),
+                const SizedBox(width: GustaguaSpacing.sm),
+                Text(
+                  'Productos Usados',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: GustaguaSpacing.md),
+
+            // Botón para agregar producto
+            OutlinedButton.icon(
+              onPressed: () => _showAgregarProductoDialog(context, viewModel),
+              icon: const Icon(Icons.add),
+              label: const Text('Agregar Producto'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 48),
+              ),
+            ),
+
+            // Lista de productos agregados
+            if (viewModel.productosUsados.isNotEmpty) ...[
+              const SizedBox(height: GustaguaSpacing.md),
+              Text(
+                'Productos Agregados:',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: GustaguaSpacing.sm),
+              ...viewModel.productosUsados.asMap().entries.map((entry) {
+                final index = entry.key;
+                final producto = entry.value;
+                return Card(
+                  elevation: 1,
+                  margin: const EdgeInsets.only(bottom: GustaguaSpacing.sm),
+                  child: ListTile(
+                    title: Text(
+                      producto.producto.nombre,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Marca: ${producto.marca.nombre} | Cantidad: ${producto.cantidad.toStringAsFixed(1)}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      onPressed: () => viewModel.eliminarProducto(index),
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showAgregarProductoDialog(
+    BuildContext context,
+    ReportFormViewModel viewModel,
+  ) async {
+    if (viewModel.productos.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No hay productos disponibles')),
+      );
+      return;
+    }
+
+    Item? productoSeleccionado;
+    Marca? marcaSeleccionada;
+    final cantidadController = TextEditingController(text: '1');
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom,
+            left: GustaguaSpacing.md,
+            right: GustaguaSpacing.md,
+            top: GustaguaSpacing.md,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Agregar Producto',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+              ),
+              const SizedBox(height: GustaguaSpacing.md),
+
+              // Selector de producto
+              DropdownButtonFormField<Item>(
+                decoration: const InputDecoration(
+                  labelText: 'Producto',
+                  border: OutlineInputBorder(),
+                ),
+                value: productoSeleccionado,
+                hint: const Text('Seleccione un producto'),
+                items: viewModel.productos
+                    .map(
+                      (p) => DropdownMenuItem(
+                        value: p,
+                        child: Text(p.nombre),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  setState(() {
+                    productoSeleccionado = value;
+                  });
+                },
+              ),
+              const SizedBox(height: GustaguaSpacing.md),
+
+              // Selector de marca
+              DropdownButtonFormField<Marca>(
+                decoration: const InputDecoration(
+                  labelText: 'Marca',
+                  border: OutlineInputBorder(),
+                ),
+                value: marcaSeleccionada,
+                hint: const Text('Seleccione una marca'),
+                items: viewModel.marcas
+                    .map(
+                      (m) => DropdownMenuItem(
+                        value: m,
+                        child: Text(m.nombre),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  setState(() {
+                    marcaSeleccionada = value;
+                  });
+                },
+              ),
+              const SizedBox(height: GustaguaSpacing.md),
+
+              // Campo de cantidad
+              TextFormField(
+                controller: cantidadController,
+                decoration: const InputDecoration(
+                  labelText: 'Cantidad',
+                  border: OutlineInputBorder(),
+                ),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}')),
+                ],
+              ),
+              const SizedBox(height: GustaguaSpacing.lg),
+
+              // Botones
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancelar'),
+                  ),
+                  const SizedBox(width: GustaguaSpacing.sm),
+                  FilledButton(
+                    onPressed: productoSeleccionado != null &&
+                            marcaSeleccionada != null
+                        ? () {
+                            final cantidad =
+                                double.tryParse(cantidadController.text) ?? 1;
+                            if (cantidad > 0) {
+                              viewModel.agregarProducto(
+                                productoSeleccionado!,
+                                marcaSeleccionada!,
+                                cantidad,
+                              );
+                              Navigator.pop(context);
+                            }
+                          }
+                        : null,
+                    child: const Text('Agregar'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: GustaguaSpacing.md),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -795,7 +1081,7 @@ class ReportFormView extends StatelessWidget {
           duration: Duration(seconds: 2),
         ),
       );
-      onSaved?.call();
+      widget.onSaved?.call();
     }
   }
 
