@@ -93,7 +93,28 @@ class HiveConfig {
       Hive.registerAdapter(ReportDraftModelAdapter());
     }
     if (!Hive.isAdapterRegistered(11)) {
+      Hive.registerAdapter(DraftPropiedadItemAdapter());
+    }
+    if (!Hive.isAdapterRegistered(12)) {
+      Hive.registerAdapter(DraftTareaItemAdapter());
+    }
+    if (!Hive.isAdapterRegistered(13)) {
+      Hive.registerAdapter(DraftProductoItemAdapter());
+    }
+    if (!Hive.isAdapterRegistered(14)) {
+      Hive.registerAdapter(DraftMedicionItemAdapter());
+    }
+    if (!Hive.isAdapterRegistered(15)) {
       Hive.registerAdapter(QueueItemModelAdapter());
+    }
+    if (!Hive.isAdapterRegistered(17)) {
+      Hive.registerAdapter(QueueItemTypeAdapter());
+    }
+    if (!Hive.isAdapterRegistered(18)) {
+      Hive.registerAdapter(QueueItemStatusAdapter());
+    }
+    if (!Hive.isAdapterRegistered(19)) {
+      Hive.registerAdapter(DraftStatusAdapter());
     }
 
     // Relaciones (20-29)
@@ -108,6 +129,9 @@ class HiveConfig {
     }
     if (!Hive.isAdapterRegistered(23)) {
       Hive.registerAdapter(UserCuentaModelAdapter());
+    }
+    if (!Hive.isAdapterRegistered(24)) {
+      Hive.registerAdapter(PropiedadMedicionModelAdapter());
     }
 
     // Configuración y sesión (30-39)
@@ -138,6 +162,9 @@ class HiveConfig {
     }
     if (!Hive.isAdapterRegistered(53)) {
       Hive.registerAdapter(UnidadMedidaModelAdapter());
+    }
+    if (!Hive.isAdapterRegistered(54)) {
+      Hive.registerAdapter(MedicionTipoModelAdapter());
     }
   }
 

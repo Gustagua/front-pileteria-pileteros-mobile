@@ -20,7 +20,70 @@ enum DraftStatus {
   submitted,
 }
 
+/// Item de medición en un borrador (mediciones flexibles v2).
+///
+/// Reemplaza el antiguo DraftPropiedadItem que usaba propiedadId.
+/// Ahora las mediciones se identifican por medicionTipoId.
+@HiveType(typeId: 14)
+class DraftMedicionItem {
+  /// ID del tipo de medición (pileteria.medicion_tipos.id)
+  @HiveField(0)
+  final int medicionTipoId;
+
+  /// Valor numérico (para tipos 'numerico', 'decimal', 'integer')
+  @HiveField(1)
+  final double? valorNumerico;
+
+  /// Valor enum (para tipo 'enum', ej: 'bueno', 'malo')
+  @HiveField(2)
+  final String? valorEnum;
+
+  /// Observación opcional sobre la medición
+  @HiveField(3)
+  final String? observacion;
+
+  /// Timestamp de cuando se registró la medición
+  @HiveField(4)
+  final DateTime? medidoAt;
+
+  DraftMedicionItem({
+    required this.medicionTipoId,
+    this.valorNumerico,
+    this.valorEnum,
+    this.observacion,
+    this.medidoAt,
+  });
+
+  /// Verifica si tiene valor (numérico o enum).
+  bool get hasValue => valorNumerico != null || valorEnum != null;
+
+  /// Obtiene el valor como String para serialización.
+  String? get valorString {
+    if (valorNumerico != null) return valorNumerico.toString();
+    if (valorEnum != null) return valorEnum;
+    return null;
+  }
+
+  /// Crea una copia con campos actualizados.
+  DraftMedicionItem copyWith({
+    int? medicionTipoId,
+    double? valorNumerico,
+    String? valorEnum,
+    String? observacion,
+    DateTime? medidoAt,
+  }) {
+    return DraftMedicionItem(
+      medicionTipoId: medicionTipoId ?? this.medicionTipoId,
+      valorNumerico: valorNumerico ?? this.valorNumerico,
+      valorEnum: valorEnum ?? this.valorEnum,
+      observacion: observacion ?? this.observacion,
+      medidoAt: medidoAt ?? this.medidoAt,
+    );
+  }
+}
+
 /// Item de propiedad en un borrador.
+/// @deprecated Usar DraftMedicionItem para mediciones flexibles.
 @HiveType(typeId: 11)
 class DraftPropiedadItem {
   @HiveField(0)
@@ -109,6 +172,7 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
   @HiveField(3)
   final DateTime fechaVisita;
 
+  /// @deprecated Usar [mediciones] para mediciones flexibles.
   @HiveField(4)
   final List<DraftPropiedadItem> propiedades;
 
@@ -138,6 +202,16 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
   @override
   final int schemaVersion;
 
+  // ══════════════════════════════════════════════════════════
+  // MEDICIONES FLEXIBLES (v2)
+  // Reemplaza los campos hardcodeados de propiedades
+  // ══════════════════════════════════════════════════════════
+
+  /// Mediciones del reporte usando el nuevo sistema flexible.
+  /// Map<medicionTipoId, DraftMedicionItem>
+  @HiveField(13)
+  final List<DraftMedicionItem> mediciones;
+
   ReportDraftModel({
     required this.localId,
     required this.piscinaId,
@@ -151,7 +225,8 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
     this.status = DraftStatus.empty,
     required this.createdAt,
     required this.updatedAt,
-    this.schemaVersion = 1,
+    this.schemaVersion = 2,
+    this.mediciones = const [],
   });
 
   /// Crea una copia con campos actualizados.
@@ -169,6 +244,7 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
     DateTime? createdAt,
     DateTime? updatedAt,
     int? schemaVersion,
+    List<DraftMedicionItem>? mediciones,
   }) {
     return ReportDraftModel(
       localId: localId ?? this.localId,
@@ -184,12 +260,14 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? DateTime.now(),
       schemaVersion: schemaVersion ?? this.schemaVersion,
+      mediciones: mediciones ?? this.mediciones,
     );
   }
 
   /// Verifica si el borrador tiene contenido significativo.
   bool get hasContent {
-    return propiedades.isNotEmpty ||
+    return mediciones.any((m) => m.hasValue) ||
+        propiedades.isNotEmpty ||
         tareas.any((t) => t.completada) ||
         productos.isNotEmpty ||
         observacionGeneral != null ||
@@ -198,9 +276,59 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
 
   /// Verifica si el borrador está listo para enviar.
   bool get isReadyToSubmit {
-    // Debe tener al menos una propiedad medida o tarea completada
+    // Debe tener al menos una medición registrada o tarea completada
+    final hasMediciones = mediciones.any((m) => m.hasValue);
     final hasPropiedades = propiedades.any((p) => p.valor != null);
     final hasTareas = tareas.any((t) => t.completada);
-    return hasPropiedades || hasTareas;
+    return hasMediciones || hasPropiedades || hasTareas;
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // HELPERS PARA MEDICIONES
+  // ══════════════════════════════════════════════════════════
+
+  /// Obtiene una medición por tipo ID.
+  DraftMedicionItem? getMedicion(int medicionTipoId) {
+    return mediciones.cast<DraftMedicionItem?>().firstWhere(
+          (m) => m?.medicionTipoId == medicionTipoId,
+          orElse: () => null,
+        );
+  }
+
+  /// Obtiene el valor numérico de una medición.
+  double? getMedicionValor(int medicionTipoId) {
+    return getMedicion(medicionTipoId)?.valorNumerico;
+  }
+
+  /// Obtiene el valor enum de una medición.
+  String? getMedicionEnum(int medicionTipoId) {
+    return getMedicion(medicionTipoId)?.valorEnum;
+  }
+
+  /// Crea copia con una medición actualizada.
+  ReportDraftModel setMedicion(DraftMedicionItem item) {
+    final newMediciones = mediciones
+        .where((m) => m.medicionTipoId != item.medicionTipoId)
+        .toList()
+      ..add(item);
+    return copyWith(mediciones: newMediciones);
+  }
+
+  /// Crea copia con una medición numérica actualizada.
+  ReportDraftModel setMedicionValor(int medicionTipoId, double? valor) {
+    return setMedicion(DraftMedicionItem(
+      medicionTipoId: medicionTipoId,
+      valorNumerico: valor,
+      medidoAt: DateTime.now(),
+    ));
+  }
+
+  /// Crea copia con una medición enum actualizada.
+  ReportDraftModel setMedicionEnum(int medicionTipoId, String? valor) {
+    return setMedicion(DraftMedicionItem(
+      medicionTipoId: medicionTipoId,
+      valorEnum: valor,
+      medidoAt: DateTime.now(),
+    ));
   }
 }

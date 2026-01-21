@@ -17,11 +17,13 @@ export 'producto_model.dart';
 export 'categoria_model.dart';
 export 'marca_model.dart';
 export 'unidad_medida_model.dart';
+export 'medicion_tipo_model.dart';
 
 // Modelos de relaciones
 export 'tarea_piscina_model.dart';
 export 'propiedad_piscina_model.dart';
 export 'user_cuenta_model.dart';
+export 'propiedad_medicion_model.dart';
 
 // Modelos locales (sin entidad remota)
 export 'report_draft_model.dart';

@@ -6,6 +6,52 @@ part of 'report_draft_model.dart';
 // TypeAdapterGenerator
 // **************************************************************************
 
+class DraftMedicionItemAdapter extends TypeAdapter<DraftMedicionItem> {
+  @override
+  final int typeId = 14;
+
+  @override
+  DraftMedicionItem read(BinaryReader reader) {
+    final numOfFields = reader.readByte();
+    final fields = <int, dynamic>{
+      for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
+    };
+    return DraftMedicionItem(
+      medicionTipoId: fields[0] as int,
+      valorNumerico: fields[1] as double?,
+      valorEnum: fields[2] as String?,
+      observacion: fields[3] as String?,
+      medidoAt: fields[4] as DateTime?,
+    );
+  }
+
+  @override
+  void write(BinaryWriter writer, DraftMedicionItem obj) {
+    writer
+      ..writeByte(5)
+      ..writeByte(0)
+      ..write(obj.medicionTipoId)
+      ..writeByte(1)
+      ..write(obj.valorNumerico)
+      ..writeByte(2)
+      ..write(obj.valorEnum)
+      ..writeByte(3)
+      ..write(obj.observacion)
+      ..writeByte(4)
+      ..write(obj.medidoAt);
+  }
+
+  @override
+  int get hashCode => typeId.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DraftMedicionItemAdapter &&
+          runtimeType == other.runtimeType &&
+          typeId == other.typeId;
+}
+
 class DraftPropiedadItemAdapter extends TypeAdapter<DraftPropiedadItem> {
   @override
   final int typeId = 11;
@@ -162,13 +208,14 @@ class ReportDraftModelAdapter extends TypeAdapter<ReportDraftModel> {
       createdAt: fields[10] as DateTime,
       updatedAt: fields[11] as DateTime,
       schemaVersion: fields[12] as int,
+      mediciones: (fields[13] as List).cast<DraftMedicionItem>(),
     );
   }
 
   @override
   void write(BinaryWriter writer, ReportDraftModel obj) {
     writer
-      ..writeByte(13)
+      ..writeByte(14)
       ..writeByte(0)
       ..write(obj.localId)
       ..writeByte(1)
@@ -194,7 +241,9 @@ class ReportDraftModelAdapter extends TypeAdapter<ReportDraftModel> {
       ..writeByte(11)
       ..write(obj.updatedAt)
       ..writeByte(12)
-      ..write(obj.schemaVersion);
+      ..write(obj.schemaVersion)
+      ..writeByte(13)
+      ..write(obj.mediciones);
   }
 
   @override
