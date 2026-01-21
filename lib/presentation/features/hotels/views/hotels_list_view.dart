@@ -131,7 +131,7 @@ class _HotelsListContent extends StatelessWidget {
     ThemeData theme,
     HotelsListViewModel viewModel,
   ) {
-    final cuentas = viewModel.cuentasUnicas;
+    final cuentas = viewModel.cuentas;
 
     if (cuentas.isEmpty) {
       return Center(
@@ -171,12 +171,12 @@ class _HotelsListContent extends StatelessWidget {
         padding: const EdgeInsets.all(16.0),
         itemCount: cuentas.length,
         itemBuilder: (context, index) {
-          final cuentaId = cuentas[index];
-          final piscinasCount = viewModel.piscinaCountByCuenta(cuentaId);
+          final cuenta = cuentas[index];
+          final piscinasCount = viewModel.piscinaCountByCuenta(cuenta.id);
           return _HotelCard(
-            cuentaId: cuentaId,
+            cuenta: cuenta,
             piscinasCount: piscinasCount,
-            onTap: () => _navigateToPoolsList(context, viewModel, cuentaId),
+            onTap: () => _navigateToPoolsList(context, viewModel, cuenta),
           );
         },
       ),
@@ -186,20 +186,17 @@ class _HotelsListContent extends StatelessWidget {
   void _navigateToPoolsList(
     BuildContext context,
     HotelsListViewModel viewModel,
-    String cuentaId,
+    Cuenta cuenta,
   ) {
-    // TODO: Obtener nombre real de la cuenta
-    final cuentaNombre = 'Hotel ${cuentaId.substring(0, 8)}...';
-
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ChangeNotifierProvider(
           create: (_) => PoolsListViewModel(
             catalogRepository: sl.catalogRepository,
-            cuentaId: cuentaId,
+            cuentaId: cuenta.id,
           ),
           child: PoolsListView(
-            cuentaNombre: cuentaNombre,
+            cuentaNombre: cuenta.nombre,
             onPiscinaSelected: (piscina) => _navigateToReportForm(context, piscina),
           ),
         ),
@@ -231,12 +228,12 @@ class _HotelsListContent extends StatelessWidget {
 /// Card de hotel (similar a legacy).
 class _HotelCard extends StatelessWidget {
   const _HotelCard({
-    required this.cuentaId,
+    required this.cuenta,
     required this.piscinasCount,
     required this.onTap,
   });
 
-  final String cuentaId;
+  final Cuenta cuenta;
   final int piscinasCount;
   final VoidCallback onTap;
 
@@ -280,7 +277,7 @@ class _HotelCard extends StatelessWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Hotel ${cuentaId.substring(0, 8)}...',
+                        cuenta.nombre,
                         style: theme.textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
@@ -288,6 +285,31 @@ class _HotelCard extends StatelessWidget {
                     ),
                   ],
                 ),
+
+                // Dirección si existe
+                if (cuenta.direccion != null) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.location_on_outlined,
+                        size: 16,
+                        color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          cuenta.direccion!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
 
                 const SizedBox(height: 8),
 
@@ -301,7 +323,7 @@ class _HotelCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      '$piscinasCount piscina(s)',
+                      '$piscinasCount piscina${piscinasCount != 1 ? 's' : ''}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                       ),

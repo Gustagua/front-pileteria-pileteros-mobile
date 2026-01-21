@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
+import '../../../../domain/core/result.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 
 /// Estado de carga.
@@ -21,6 +22,7 @@ class HotelsListViewModel extends ChangeNotifier {
   final CatalogRepository _catalogRepository;
 
   HotelsState _state = HotelsState.initial;
+  List<Cuenta> _cuentas = [];
   List<Piscina> _piscinas = [];
   String? _errorMessage;
   String _searchQuery = '';
@@ -28,21 +30,25 @@ class HotelsListViewModel extends ChangeNotifier {
   /// Estado actual.
   HotelsState get state => _state;
 
+  /// Lista de cuentas/hoteles.
+  List<Cuenta> get cuentas => _filteredCuentas;
+
   /// Piscinas agrupadas por cuenta.
   Map<String, List<Piscina>> get piscinasByCuenta {
-    final filtered = _filteredPiscinas;
     final grouped = <String, List<Piscina>>{};
-
-    for (final piscina in filtered) {
+    for (final piscina in _piscinas) {
       grouped.putIfAbsent(piscina.cuentaId, () => []).add(piscina);
     }
-
     return grouped;
   }
 
-  /// Lista de cuentas únicas (IDs).
-  List<String> get cuentasUnicas {
-    return _piscinas.map((p) => p.cuentaId).toSet().toList();
+  /// Obtiene una cuenta por ID.
+  Cuenta? getCuentaById(String id) {
+    try {
+      return _cuentas.firstWhere((c) => c.id == id);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Cantidad de piscinas por cuenta.
@@ -50,22 +56,22 @@ class HotelsListViewModel extends ChangeNotifier {
     return _piscinas.where((p) => p.cuentaId == cuentaId).length;
   }
 
-  /// Piscinas filtradas por búsqueda.
-  List<Piscina> get _filteredPiscinas {
-    if (_searchQuery.isEmpty) return _piscinas;
+  /// Cuentas filtradas por búsqueda.
+  List<Cuenta> get _filteredCuentas {
+    if (_searchQuery.isEmpty) return _cuentas;
 
     final query = _searchQuery.toLowerCase();
-    return _piscinas.where((p) {
-      return p.nombre.toLowerCase().contains(query) ||
-          (p.ubicacion?.toLowerCase().contains(query) ?? false);
+    return _cuentas.where((c) {
+      return c.nombre.toLowerCase().contains(query) ||
+          (c.direccion?.toLowerCase().contains(query) ?? false);
     }).toList();
   }
 
   /// Total de piscinas.
   int get totalPiscinas => _piscinas.length;
 
-  /// Total de cuentas únicas.
-  int get totalCuentas => _piscinas.map((p) => p.cuentaId).toSet().length;
+  /// Total de cuentas.
+  int get totalCuentas => _cuentas.length;
 
   /// Mensaje de error.
   String? get errorMessage => _errorMessage;
@@ -76,19 +82,29 @@ class HotelsListViewModel extends ChangeNotifier {
   /// Query de búsqueda actual.
   String get searchQuery => _searchQuery;
 
-  /// Carga los hoteles/piscinas.
+  /// Carga los hoteles/cuentas y piscinas.
   Future<void> loadHotels() async {
     _state = HotelsState.loading;
     _errorMessage = null;
     notifyListeners();
 
-    final result = await _catalogRepository.getPiscinas();
+    // Cargar cuentas y piscinas en paralelo
+    final results = await Future.wait([
+      _catalogRepository.getCuentas(),
+      _catalogRepository.getPiscinas(),
+    ]);
 
-    if (result.isSuccess) {
-      _piscinas = result.value;
+    final cuentasResult = results[0] as Result<List<Cuenta>, Failure>;
+    final piscinasResult = results[1] as Result<List<Piscina>, Failure>;
+
+    if (cuentasResult.isSuccess && piscinasResult.isSuccess) {
+      _cuentas = cuentasResult.value;
+      _piscinas = piscinasResult.value;
       _state = HotelsState.loaded;
     } else {
-      _errorMessage = result.error.message;
+      _errorMessage = cuentasResult.isFailure 
+          ? cuentasResult.error.message 
+          : piscinasResult.error.message;
       _state = HotelsState.error;
     }
 
