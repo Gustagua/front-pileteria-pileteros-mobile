@@ -386,26 +386,39 @@ class PropiedadModel extends HiveObject {
   final int id;
   
   @HiveField(1)
-  final String nombre;
+  final String codigo;  // 'pileta', 'cloracion_salina', 'climatizada'
   
   @HiveField(2)
-  final String? descripcion;
+  final String nombre;
   
   @HiveField(3)
-  final String? icono;
+  final String? descripcion;
   
   @HiveField(4)
-  final bool activo;
+  final String? icono;
   
   @HiveField(5)
-  final DateTime updatedAt;
+  final bool activo;
   
   @HiveField(6)
+  final DateTime updatedAt;
+  
+  @HiveField(7)
   final int schemaVersion;
 }
 ```
 
 **Key en box**: `propiedad:{id}` → `propiedad:3`
+
+**Propiedades del catálogo:**
+| Código | Nombre | Mediciones que habilita |
+|--------|--------|------------------------|
+| `pileta` | Pileta (base) | pH, cloro_libre, estado_piscina |
+| `cloracion_salina` | Cloración salina | sal_ppm, produccion_cloro |
+| `climatizada` | Climatizada | temperatura |
+| `cubierta` | Cubierta | - |
+| `exterior` | Exterior | - |
+| `jacuzzi` | Jacuzzi/Spa | - |
 
 ---
 
@@ -426,10 +439,10 @@ class MedicionTipoModel extends HiveObject {
   final String nombre;
   
   @HiveField(3)
-  final String? unidad;  // 'ppm', '%', null para enums
+  final String? unidad;  // 'ppm', '°C', '%', null para enums
   
   @HiveField(4)
-  final String tipoValor;  // 'numerico' | 'enum'
+  final String tipoValor;  // 'decimal' | 'integer' | 'enum'
   
   @HiveField(5)
   final List<String>? enumValores;  // ['muy_malo', 'malo', 'regular', 'bueno', 'excelente']
@@ -440,56 +453,84 @@ class MedicionTipoModel extends HiveObject {
   @HiveField(7)
   final double? valorMax;
   
-  // Rangos para cálculo de estado (6 niveles)
+  // Rangos para cálculo de estado (6 niveles de color)
   @HiveField(8)
-  final double? rangoCriticoBajo;
+  final double? rangoCriticoBajo;   // < este = ROJO
   
   @HiveField(9)
-  final double? rangoWarningBajo;
+  final double? rangoWarningBajo;   // < este = NARANJA
   
   @HiveField(10)
-  final double? rangoIdealMin;
+  final double? rangoIdealMin;      // >= este Y <= idealMax = VERDE
   
   @HiveField(11)
   final double? rangoIdealMax;
   
   @HiveField(12)
-  final double? rangoWarningAlto;
+  final double? rangoWarningAlto;   // > este = NARANJA
   
   @HiveField(13)
-  final double? rangoCriticoAlto;
+  final double? rangoCriticoAlto;   // > este = ROJO
   
   @HiveField(14)
-  final int orden;
+  final String? icono;              // 'science', 'water_drop', 'thermostat'
   
   @HiveField(15)
-  final bool activo;
+  final int orden;
   
   @HiveField(16)
-  final DateTime updatedAt;
+  final bool activo;
   
   @HiveField(17)
+  final DateTime updatedAt;
+  
+  @HiveField(18)
+  final DateTime createdAt;
+  
+  @HiveField(19)
   final int schemaVersion;
+  
+  /// Helper para verificar si tiene rangos configurados
+  bool get hasRangos => rangoCriticoBajo != null || 
+      rangoWarningBajo != null || 
+      rangoIdealMin != null;
+  
+  /// Convierte a MedicionRangos de gustagua_core
+  MedicionRangos toRangos() => MedicionRangos(
+    rangoCriticoBajo: rangoCriticoBajo,
+    rangoWarningBajo: rangoWarningBajo,
+    rangoIdealMin: rangoIdealMin,
+    rangoIdealMax: rangoIdealMax,
+    rangoWarningAlto: rangoWarningAlto,
+    rangoCriticoAlto: rangoCriticoAlto,
+  );
 }
 ```
 
 **Key en box**: `medicion_tipo:{id}` → `medicion_tipo:1`
+
+**Tipos de medición del catálogo:**
+| ID | Código | Nombre | Tipo | Unidad | Rango Ideal |
+|----|--------|--------|------|--------|-------------|
+| 1 | `ph` | pH | decimal | - | 7.2 - 7.6 |
+| 2 | `cloro_libre` | Cloro libre | decimal | ppm | 1.0 - 3.0 |
+| 3 | `sal_ppm` | Sal | decimal | ppm | 3000 - 3500 |
+| 4 | `produccion_cloro` | Producción cloro | integer | % | - |
+| 5 | `temperatura` | Temperatura | decimal | °C | 26 - 30 |
+| 6 | `estado_piscina` | Estado piscina | enum | - | - |
 
 **Uso con gustagua_core:**
 ```dart
 import 'package:gustagua_core/gustagua_core.dart';
 
 // Calcular estado desde modelo local
-final rangos = MedicionRangos(
-  rangoCriticoBajo: model.rangoCriticoBajo,
-  rangoWarningBajo: model.rangoWarningBajo,
-  rangoIdealMin: model.rangoIdealMin,
-  rangoIdealMax: model.rangoIdealMax,
-  rangoWarningAlto: model.rangoWarningAlto,
-  rangoCriticoAlto: model.rangoCriticoAlto,
-);
+final rangos = model.toRangos();
 final estado = MedicionEstadoUtils.calcularEstado(7.3, rangos);
 final color = MedicionEstadoUtils.colorFromEstado(estado);
+
+// También se puede usar el helper de la entidad de dominio
+final medicionTipo = MedicionTipo.fromModel(model);
+final estado2 = medicionTipo.calcularEstado(7.3);
 ```
 
 ---
@@ -620,49 +661,74 @@ class PropiedadMedicionModel extends HiveObject {
   @HiveField(1)
   final int medicionTipoId;
   
-  // Override de rangos para esta combinación (JSON serializado)
   @HiveField(2)
-  final String? rangosOverrideJson;
+  final bool obligatoria;  // Si es obligatorio completarla en reportes
   
   @HiveField(3)
+  final int orden;
+  
+  // Override de rangos para esta combinación (JSON serializado)
+  @HiveField(4)
+  final String? rangosOverrideJson;
+  
+  @HiveField(5)
   final DateTime updatedAt;
   
-  @HiveField(4)
+  @HiveField(6)
   final int schemaVersion;
 }
 ```
 
 **Key en box**: `propiedad_medicion:{propiedadId}:{medicionTipoId}` → `propiedad_medicion:1:2`
 
+**Relaciones propiedad → mediciones:**
+| Propiedad | Mediciones habilitadas | Obligatorias |
+|-----------|----------------------|---------------|
+| `pileta` (base) | pH, cloro_libre, estado_piscina | Sí |
+| `cloracion_salina` | sal_ppm, produccion_cloro | Sí |
+| `climatizada` | temperatura | Sí |
+
 **Query helper para obtener mediciones de una piscina:**
 ```dart
+/// Obtiene los tipos de medición habilitados para una piscina.
+/// Considera: propiedad "pileta" (base) + propiedades asignadas.
 List<MedicionTipoModel> getMedicionesParaPiscina(int piscinaId) {
-  // 1. Obtener propiedad "pileta" (base, siempre incluida)
-  final propiedadPileta = catalogsBox.get('propiedad:pileta');
+  // 1. Obtener propiedad "pileta" (base, siempre incluida si existe)
+  final propiedadPileta = propiedadesBox.values
+      .firstWhereOrNull((p) => p.codigo == 'pileta');
   
   // 2. Obtener propiedades asignadas a esta piscina
-  final propiedadesIds = relationsBox.keys
-      .where((k) => k.startsWith('propiedad_piscina:') && k.endsWith(':$piscinaId'))
-      .map((k) => int.parse(k.split(':')[1]))
-      .toList();
-  propiedadesIds.insert(0, propiedadPileta.id);
+  final propiedadesIds = propiedadesPiscinaBox.values
+      .where((pp) => pp.piscinaId == piscinaId)
+      .map((pp) => pp.propiedadId)
+      .toSet();
+  
+  // Añadir propiedad pileta si existe
+  if (propiedadPileta != null) {
+    propiedadesIds.add(propiedadPileta.id);
+  }
   
   // 3. Obtener mediciones habilitadas por esas propiedades
   final medicionTipoIds = <int>{};
   for (final propId in propiedadesIds) {
-    relationsBox.keys
-        .where((k) => k.startsWith('propiedad_medicion:$propId:'))
-        .forEach((k) => medicionTipoIds.add(int.parse(k.split(':')[2])));
+    propiedadMedicionesBox.values
+        .where((pm) => pm.propiedadId == propId)
+        .forEach((pm) => medicionTipoIds.add(pm.medicionTipoId));
   }
   
-  // 4. Recuperar modelos de medición
+  // 4. Recuperar modelos de medición ordenados
   return medicionTipoIds
-      .map((id) => catalogsBox.get('medicion_tipo:$id'))
+      .map((id) => medicionTiposBox.get(id.toString()))
       .whereType<MedicionTipoModel>()
+      .where((m) => m.activo)
       .toList()
     ..sort((a, b) => a.orden.compareTo(b.orden));
 }
 ```
+
+> **Nota importante**: Una piscina SIN la propiedad "pileta" asignada NO mostrará
+> las mediciones base (pH, cloro, estado). Esto es útil para espejos de agua 
+> decorativos o piletas de ornato que no requieren tratamiento químico.
 
 ---
 
