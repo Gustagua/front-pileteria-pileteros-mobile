@@ -2,6 +2,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../data/datasources/auth_remote_datasource_impl.dart';
 import '../data/datasources/impl/impl.dart';
 import '../data/datasources/report_datasource.dart';
 import '../data/repositories/repositories.dart';
@@ -298,7 +299,8 @@ class ServiceLocator {
   void _createRepositories() {
     _authRepository = AuthRepositoryImpl(
       localDataSource: _authLocalDataSource,
-      // remoteDataSource se añadirá cuando se implemente
+      logger: _logger,
+      remoteDataSource: AuthRemoteDataSourceImpl(),
     );
 
     _catalogRepository = CatalogRepositoryImpl(

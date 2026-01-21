@@ -2,15 +2,20 @@ import 'dart:async';
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../infra/logging/logger_port.dart';
 import '../datasources/auth_datasource.dart';
 
 /// Implementación de AuthRepository.
 class AuthRepositoryImpl implements AuthRepository {
   AuthRepositoryImpl({
     required AuthLocalDataSource localDataSource,
+    required LoggerPort logger,
     AuthRemoteDataSource? remoteDataSource,
   })  : _localDataSource = localDataSource,
+        _logger = logger,
         _remoteDataSource = remoteDataSource;
+
+  final LoggerPort _logger;
 
   final AuthLocalDataSource _localDataSource;
   final AuthRemoteDataSource? _remoteDataSource;
@@ -89,26 +94,59 @@ class AuthRepositoryImpl implements AuthRepository {
     }
 
     try {
+      final t0 = DateTime.now();
+      
       // Login en Supabase
+      _logger.debug('signInWithEmail: iniciando login remoto', ctx: {'step': 1});
       final session = await _remoteDataSource!.signInWithEmail(
         email: email,
         password: password,
       );
+      _logger.debug('signInWithEmail: login exitoso', ctx: {
+        'step': 2,
+        'user_id': session.userId,
+        'elapsed_ms': DateTime.now().difference(t0).inMilliseconds,
+      });
 
       // Obtener perfil y roles
+      _logger.debug('signInWithEmail: obteniendo perfil', ctx: {'step': 3});
       final profile = await _remoteDataSource!.fetchWorkerProfile(session.userId);
+      _logger.debug('signInWithEmail: perfil obtenido', ctx: {
+        'step': 4,
+        'nombre': profile?.nombre,
+        'elapsed_ms': DateTime.now().difference(t0).inMilliseconds,
+      });
       if (profile == null) {
+        _logger.warn('signInWithEmail: perfil no encontrado', ctx: {'user_id': session.userId});
         return const Result.failure(AuthFailure(message: 'Perfil no encontrado'));
       }
 
+      _logger.debug('signInWithEmail: obteniendo roles', ctx: {'step': 5});
       final roles = await _remoteDataSource!.fetchUserRoles(session.userId);
+      _logger.debug('signInWithEmail: roles obtenidos', ctx: {
+        'step': 6,
+        'count': roles.length,
+        'elapsed_ms': DateTime.now().difference(t0).inMilliseconds,
+      });
+      
+      _logger.debug('signInWithEmail: obteniendo cuentas', ctx: {'step': 7});
       final cuentas = await _remoteDataSource!.fetchUserCuentas(session.userId);
+      _logger.debug('signInWithEmail: cuentas obtenidas', ctx: {
+        'step': 8,
+        'count': cuentas.length,
+        'elapsed_ms': DateTime.now().difference(t0).inMilliseconds,
+      });
 
       // Guardar localmente
+      _logger.debug('signInWithEmail: guardando datos locales', ctx: {'step': 9});
       await _localDataSource.saveSession(session);
       await _localDataSource.saveProfile(profile);
       await _localDataSource.saveRoles(roles);
       await _localDataSource.saveCuentas(cuentas);
+      _logger.debug('signInWithEmail: datos guardados', ctx: {
+        'step': 10,
+        'elapsed_ms': DateTime.now().difference(t0).inMilliseconds,
+      });
 
       final user = AuthUser(
         id: session.userId,
