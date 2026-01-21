@@ -52,6 +52,7 @@ class ServiceLocator {
   late final Box<TaskConfigModel> _taskConfigsBox;
   late final Box<MedicionTipoModel> _medicionTiposBox;
   late final Box<PropiedadMedicionModel> _propiedadMedicionesBox;
+  late final Box<AccountModel> _accountsBox;
   late final Box<SyncStateModel> _syncStateBox;
   late final Box<dynamic> _configBox;
   late final Box<ReportDraftModel> _draftsBox;
@@ -158,6 +159,7 @@ class ServiceLocator {
     _taskConfigsBox = await Hive.openBox<TaskConfigModel>('task_configs');
     _medicionTiposBox = await Hive.openBox<MedicionTipoModel>('medicion_tipos');
     _propiedadMedicionesBox = await Hive.openBox<PropiedadMedicionModel>('propiedad_mediciones');
+    _accountsBox = await Hive.openBox<AccountModel>('accounts');
     _syncStateBox = await Hive.openBox<SyncStateModel>('sync_state');
     _draftsBox = await Hive.openBox<ReportDraftModel>('drafts');
     _queueBox = await Hive.openBox<QueueItemModel>('queue');
@@ -296,6 +298,7 @@ class ServiceLocator {
       taskConfigsBox: _taskConfigsBox,
       medicionTiposBox: _medicionTiposBox,
       propiedadMedicionesBox: _propiedadMedicionesBox,
+      accountsBox: _accountsBox,
       syncStateBox: _syncStateBox,
     );
 

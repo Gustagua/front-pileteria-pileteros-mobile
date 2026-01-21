@@ -6,6 +6,17 @@ import '../../domain/entities/medicion.dart';
 ///
 /// Maneja la comunicación con el servidor para obtener datos de catálogos.
 abstract interface class CatalogRemoteDataSource {
+  // ══════════════════════════════════════════════════════════════════════════
+  // CUENTAS (Hoteles/Clientes asignados)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Obtiene cuentas/hoteles asignados al piletero.
+  Future<List<Cuenta>> fetchCuentas(String userId);
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // PISCINAS
+  // ══════════════════════════════════════════════════════════════════════════
+
   /// Obtiene piscinas asignadas al piletero.
   Future<List<Piscina>> fetchPiscinas(String userId);
 
@@ -58,6 +69,23 @@ abstract interface class CatalogRemoteDataSource {
 ///
 /// Maneja el almacenamiento local de catálogos cacheados.
 abstract interface class CatalogLocalDataSource {
+  // ══════════════════════════════════════════════════════════════════════════
+  // CUENTAS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Guarda cuentas/hoteles en caché.
+  Future<void> saveCuentas(List<Cuenta> cuentas);
+
+  /// Obtiene cuentas del caché.
+  Future<List<Cuenta>> getCuentas();
+
+  /// Obtiene una cuenta por ID.
+  Future<Cuenta?> getCuentaById(String id);
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // PISCINAS
+  // ══════════════════════════════════════════════════════════════════════════
+
   /// Guarda piscinas en caché.
   Future<void> savePiscinas(List<Piscina> piscinas);
 
@@ -142,6 +170,12 @@ abstract interface class CatalogLocalDataSource {
 
   /// Obtiene fecha de última sincronización de un catálogo.
   Future<DateTime?> getLastSyncDate(String catalog);
+
+  /// Guarda versión local de un catálogo.
+  Future<void> setLocalVersion(String catalog, int version);
+
+  /// Obtiene versión local de un catálogo.
+  Future<int> getLocalVersion(String catalog);
 
   /// Limpia el caché de un catálogo específico.
   Future<void> clearCatalog(String catalog);

@@ -24,6 +24,12 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   /// Esto evita el error de acceder a Supabase.instance antes de inicializar.
   SupabaseClient get _supabase => _explicitClient ?? Supabase.instance.client;
 
+  // Helpers para acceder a schemas específicos
+  SupabaseQueryBuilder _pileteria(String table) => _supabase.schema('pileteria').from(table);
+  SupabaseQueryBuilder _stock(String table) => _supabase.schema('stock').from(table);
+  SupabaseQueryBuilder _worker(String table) => _supabase.schema('worker').from(table);
+  SupabaseQueryBuilder _clients(String table) => _supabase.schema('clients').from(table);
+
   // ══════════════════════════════════════════════════════════════════════════
   // PISCINAS
   // ══════════════════════════════════════════════════════════════════════════
@@ -33,9 +39,8 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
     _logger.debug('fetchPiscinas: iniciando', ctx: {'userId': userId});
 
     try {
-      // Obtener las cuentas asignadas al usuario
-      final userCuentas = await _supabase
-          .from('user_cuentas')
+      // Obtener las cuentas asignadas al usuario (schema: worker)
+      final userCuentas = await _worker('user_cuentas')
           .select('cuenta_id')
           .eq('user_id', userId);
 
@@ -52,9 +57,8 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
         'count': cuentaIds.length,
       });
 
-      // Obtener piscinas de esas cuentas
-      final response = await _supabase
-          .from('piscinas')
+      // Obtener piscinas de esas cuentas (schema: pileteria)
+      final response = await _pileteria('piscinas')
           .select()
           .inFilter('cuenta_id', cuentaIds)
           .eq('activo', true)
@@ -80,8 +84,7 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
     final intId = int.tryParse(id);
     if (intId == null) return null;
 
-    final response = await _supabase
-        .from('piscinas')
+    final response = await _pileteria('piscinas')
         .select()
         .eq('id', intId)
         .maybeSingle();
@@ -98,8 +101,7 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<Propiedad>> fetchPropiedades() async {
     _logger.debug('fetchPropiedades: iniciando');
 
-    final response = await _supabase
-        .from('propiedades')
+    final response = await _pileteria('propiedades')
         .select()
         .eq('activo', true)
         .order('nombre');
@@ -119,8 +121,7 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
     final intId = int.tryParse(piscinaId);
     if (intId == null) return [];
 
-    final response = await _supabase
-        .from('propiedades_piscina')
+    final response = await _pileteria('propiedades_piscina')
         .select()
         .eq('piscina_id', intId);
 
@@ -137,8 +138,7 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<Tarea>> fetchTareas() async {
     _logger.debug('fetchTareas: iniciando');
 
-    final response = await _supabase
-        .from('tareas')
+    final response = await _pileteria('tareas')
         .select()
         .eq('activo', true)
         .order('orden');
@@ -156,8 +156,7 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
     final intId = int.tryParse(piscinaId);
     if (intId == null) return [];
 
-    final response = await _supabase
-        .from('tareas_piscina')
+    final response = await _pileteria('tareas_piscina')
         .select()
         .eq('piscina_id', intId);
 
@@ -171,8 +170,7 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
     final intId = int.tryParse(piscinaId);
     if (intId == null) return [];
 
-    final response = await _supabase
-        .from('task_config')
+    final response = await _pileteria('task_config')
         .select()
         .or('piscina_id.eq.$intId,piscina_id.is.null')
         .eq('activo', true);
@@ -190,8 +188,7 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<Marca>> fetchMarcas() async {
     _logger.debug('fetchMarcas: iniciando');
 
-    final response = await _supabase
-        .from('marcas')
+    final response = await _stock('marcas')
         .select()
         .eq('activo', true)
         .order('nombre');
@@ -208,8 +205,7 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<Item>> fetchItems() async {
     _logger.debug('fetchItems: iniciando');
 
-    final response = await _supabase
-        .from('items')
+    final response = await _stock('items')
         .select()
         .eq('activo', true)
         .order('nombre');
@@ -230,8 +226,7 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<MedicionTipo>> fetchMedicionTipos() async {
     _logger.debug('fetchMedicionTipos: iniciando');
 
-    final response = await _supabase
-        .from('medicion_tipos')
+    final response = await _pileteria('medicion_tipos')
         .select()
         .order('orden');
 
@@ -269,8 +264,7 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<PropiedadMedicion>> fetchPropiedadMediciones() async {
     _logger.debug('fetchPropiedadMediciones: iniciando');
 
-    final response = await _supabase
-        .from('propiedad_mediciones')
+    final response = await _pileteria('propiedad_mediciones')
         .select()
         .order('orden');
 
@@ -302,8 +296,7 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
     });
 
     try {
-      final response = await _supabase
-          .from('sync_changes')
+      final response = await _pileteria('sync_changes')
           .select()
           .eq('tipo_entidad', catalog)
           .gt('created_at', since.toIso8601String())
@@ -331,8 +324,7 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   @override
   Future<CatalogVersion?> fetchCatalogVersion(String catalog) async {
     try {
-      final response = await _supabase
-          .from('catalog_versions')
+      final response = await _pileteria('catalog_versions')
           .select()
           .eq('catalog', catalog)
           .maybeSingle();
@@ -345,6 +337,55 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
         'error': e.toString(),
       });
       return null;
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // CUENTAS (Hoteles/Clientes asignados al piletero)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<List<Cuenta>> fetchCuentas(String userId) async {
+    _logger.debug('fetchCuentas: iniciando', ctx: {'userId': userId});
+
+    try {
+      // Obtener las cuentas asignadas al usuario (schema: worker)
+      final userCuentas = await _worker('user_cuentas')
+          .select('cuenta_id')
+          .eq('user_id', userId);
+
+      final cuentaIds = (userCuentas as List)
+          .map((e) => e['cuenta_id'] as String)
+          .toList();
+
+      if (cuentaIds.isEmpty) {
+        _logger.debug('fetchCuentas: sin cuentas asignadas');
+        return [];
+      }
+
+      _logger.debug('fetchCuentas: cuentas encontradas', ctx: {
+        'count': cuentaIds.length,
+      });
+
+      // Obtener datos completos de las cuentas (schema: clients)
+      final response = await _clients('cuentas')
+          .select()
+          .inFilter('id', cuentaIds)
+          .eq('activo', true)
+          .order('nombre');
+
+      final cuentas = (response as List)
+          .map((json) => Cuenta.fromJson(json as Map<String, dynamic>))
+          .toList();
+
+      _logger.info('fetchCuentas: completado', ctx: {
+        'count': cuentas.length,
+      });
+
+      return cuentas;
+    } catch (e) {
+      _logger.error('fetchCuentas: error', ctx: {'error': e.toString()});
+      rethrow;
     }
   }
 }

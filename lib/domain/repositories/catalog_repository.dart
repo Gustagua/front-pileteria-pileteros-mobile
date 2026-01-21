@@ -8,6 +8,16 @@ import '../entities/medicion.dart';
 /// Los catálogos se sincronizan con delta sync y se cachean localmente.
 abstract interface class CatalogRepository {
   // ══════════════════════════════════════════════════════════════════════════
+  // CUENTAS (Hoteles/Clientes)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Obtiene todas las cuentas/hoteles asignados al piletero actual.
+  Future<Result<List<Cuenta>, Failure>> getCuentas();
+
+  /// Obtiene una cuenta por ID.
+  Future<Result<Cuenta, Failure>> getCuentaById(String id);
+
+  // ══════════════════════════════════════════════════════════════════════════
   // PISCINAS
   // ══════════════════════════════════════════════════════════════════════════
 
