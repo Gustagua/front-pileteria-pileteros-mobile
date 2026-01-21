@@ -2,11 +2,12 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart' show Hmac, sha256;
+import 'package:flutter/foundation.dart' show compute, kDebugMode;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// LUS (Local Unlock Session) - Desbloqueo local con passphrase.
 ///
-/// Maneja derivación PBKDF2-HMAC-SHA256 (120k iteraciones) y HKDF para cifrado local.
+/// Maneja derivación PBKDF2-HMAC-SHA256 y HKDF para cifrado local.
 /// Guarda sólo: salt, hash verificador y parámetros de derivación.
 /// 
 /// NOTA: Objetivo futuro es migrar a Argon2id (m=64MB, t=2, p=1).
@@ -31,7 +32,9 @@ class LusKeyService {
   // Parámetros de derivación (PBKDF2 actual → Argon2id futuro)
   static const int _hashLen = 32; // bytes
   static const int _saltLen = 16;
-  static const int _pbkdf2Iterations = 120000;
+  // En debug: iteraciones bajas para desarrollo rápido
+  // En release: 120k iteraciones para seguridad
+  static const int _pbkdf2Iterations = kDebugMode ? 1000 : 120000;
 
   /// Verifica si LUS ya está provisionado (primer login completado).
   Future<bool> isProvisioned() async {
@@ -179,8 +182,28 @@ class LusKeyService {
 
   // ===== Implementación privada =====
 
+  /// Deriva hash usando compute() para no bloquear UI thread.
   Future<List<int>> _derive(String password, List<int> salt) async {
-    return _pbkdf2(password, salt);
+    // Ejecutar PBKDF2 en isolate para no bloquear UI
+    return compute(
+      _pbkdf2InIsolate,
+      _Pbkdf2Params(
+        password: password,
+        salt: salt,
+        iterations: _pbkdf2Iterations,
+        hashLen: _hashLen,
+      ),
+    );
+  }
+
+  /// Función top-level para compute()
+  static List<int> _pbkdf2InIsolate(_Pbkdf2Params params) {
+    return _pbkdf2Static(
+      params.password,
+      params.salt,
+      params.iterations,
+      params.hashLen,
+    );
   }
 
   List<int> _pbkdf2(String password, List<int> salt) {
@@ -270,6 +293,21 @@ class LusDerivationParams {
   const LusDerivationParams({
     required this.salt,
     required this.verifier,
+    required this.iterations,
+    required this.hashLen,
+  });
+}
+
+/// Parámetros para compute() de PBKDF2.
+class _Pbkdf2Params {
+  final String password;
+  final List<int> salt;
+  final int iterations;
+  final int hashLen;
+
+  const _Pbkdf2Params({
+    required this.password,
+    required this.salt,
     required this.iterations,
     required this.hashLen,
   });
