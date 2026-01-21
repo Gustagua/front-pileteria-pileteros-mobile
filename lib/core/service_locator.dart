@@ -317,6 +317,7 @@ class ServiceLocator {
 
     _catalogRepository = CatalogRepositoryImpl(
       localDataSource: _catalogLocalDataSource,
+      logger: _logger,
       // remoteDataSource se añadirá cuando se implemente
     );
 

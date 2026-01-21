@@ -3,6 +3,7 @@ import 'package:gustagua_core/gustagua_core.dart';
 import '../../domain/core/result.dart';
 import '../../domain/entities/medicion.dart';
 import '../../domain/repositories/catalog_repository.dart';
+import '../../infra/logging/logger_port.dart';
 import '../datasources/catalog_datasource.dart';
 
 /// Implementación de CatalogRepository.
@@ -10,11 +11,14 @@ class CatalogRepositoryImpl implements CatalogRepository {
   CatalogRepositoryImpl({
     required CatalogLocalDataSource localDataSource,
     CatalogRemoteDataSource? remoteDataSource,
+    LoggerPort? logger,
   })  : _localDataSource = localDataSource,
-        _remoteDataSource = remoteDataSource;
+        _remoteDataSource = remoteDataSource,
+        _logger = logger ?? const NullLogger();
 
   final CatalogLocalDataSource _localDataSource;
   final CatalogRemoteDataSource? _remoteDataSource;
+  final LoggerPort _logger;
 
   // ══════════════════════════════════════════════════════════════════════════
   // PISCINAS
@@ -188,25 +192,53 @@ class CatalogRepositoryImpl implements CatalogRepository {
 
   @override
   Future<Result<void, Failure>> syncAll() async {
+    _logger.debug('syncAll: iniciando sync de catálogos', ctx: {
+      'hasRemoteDataSource': _remoteDataSource != null,
+    });
+    
     final catalogs = ['piscinas', 'propiedades', 'tareas', 'items'];
+    int successCount = 0;
+    int failCount = 0;
+    
     for (final catalog in catalogs) {
       final result = await syncCatalog(catalog);
       if (result.isFailure) {
-        // Continuar con los demás aunque uno falle
-        continue;
+        failCount++;
+        _logger.warn('syncAll: fallo en catálogo', ctx: {
+          'catalog': catalog,
+          'error': result.error.toString(),
+        });
+      } else {
+        successCount++;
       }
     }
+    
+    _logger.info('syncAll: completado', ctx: {
+      'success': successCount,
+      'failed': failCount,
+    });
+    
     return const Result.success(null);
   }
 
   @override
   Future<Result<void, Failure>> syncCatalog(String catalogName) async {
+    _logger.debug('syncCatalog: iniciando', ctx: {'catalog': catalogName});
+    
     if (_remoteDataSource == null) {
+      _logger.warn('syncCatalog: sin remoteDataSource, abortando', ctx: {
+        'catalog': catalogName,
+      });
       return const Result.failure(NetworkFailure(message: 'Sin conexión'));
     }
 
     try {
       final lastSync = await _localDataSource.getLastSyncDate(catalogName);
+      _logger.debug('syncCatalog: lastSync obtenido', ctx: {
+        'catalog': catalogName,
+        'lastSync': lastSync?.toIso8601String(),
+        'syncMode': lastSync != null ? 'delta' : 'full',
+      });
 
       if (lastSync != null) {
         // Delta sync - solo cambios desde última sincronización
@@ -214,15 +246,27 @@ class CatalogRepositoryImpl implements CatalogRepository {
           catalogName,
           lastSync,
         );
+        _logger.debug('syncCatalog: cambios obtenidos', ctx: {
+          'catalog': catalogName,
+          'changesCount': changes.length,
+        });
         await _applyChanges(catalogName, changes);
       } else {
         // Full sync - descargar todo
+        _logger.debug('syncCatalog: ejecutando fullSync', ctx: {
+          'catalog': catalogName,
+        });
         await _fullSync(catalogName);
       }
 
       await _localDataSource.setLastSyncDate(catalogName, DateTime.now());
+      _logger.info('syncCatalog: completado', ctx: {'catalog': catalogName});
       return const Result.success(null);
     } catch (e) {
+      _logger.error('syncCatalog: error', ctx: {
+        'catalog': catalogName,
+        'error': e.toString(),
+      });
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
