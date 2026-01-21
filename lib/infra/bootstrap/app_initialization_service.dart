@@ -84,15 +84,16 @@ class AppInitializationService {
 
   Future<void> _doInitMinimalForLogin() async {
     final t0 = DateTime.now();
-    sl.logger.info('AppInit: start', ctx: {'event': 'app_init_start'});
 
     try {
-      // 1. Supabase (necesario para auth remoto)
-      await _initializeSupabase();
-
-      // 2. Service Locator (Hive + repos + datasources)
+      // 1. Service Locator primero (inicializa Hive + logger)
       await sl.init();
       _serviceLocatorLoaded = true;
+
+      sl.logger.info('AppInit: start', ctx: {'event': 'app_init_start'});
+
+      // 2. Supabase (necesario para auth remoto)
+      await _initializeSupabase();
 
       // 3. Check LUS provisioned
       _lusProvisioned = await LusKeyService().isProvisioned();
@@ -104,11 +105,18 @@ class AppInitializationService {
         'duration_ms': elapsed,
         'lus_provisioned': _lusProvisioned,
       });
-    } catch (e) {
-      sl.logger.error('AppInit: failed', ctx: {
-        'event': 'app_init_error',
-        'error': e.toString(),
-      });
+    } catch (e, st) {
+      // Logger might not be available if init failed early
+      if (_serviceLocatorLoaded) {
+        sl.logger.error('AppInit: failed', ctx: {
+          'event': 'app_init_error',
+          'error': e.toString(),
+        });
+      } else {
+        // Fallback to print if logger not ready
+        // ignore: avoid_print
+        print('[AppInit] FATAL: $e\n$st');
+      }
       rethrow;
     }
   }
