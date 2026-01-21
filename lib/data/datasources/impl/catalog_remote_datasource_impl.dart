@@ -1,0 +1,345 @@
+import 'package:gustagua_core/gustagua_core.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../domain/entities/medicion.dart';
+import '../../../infra/logging/logger_port.dart';
+import '../catalog_datasource.dart';
+
+/// Implementación de CatalogRemoteDataSource usando Supabase.
+///
+/// Maneja la comunicación con el servidor para obtener datos de catálogos.
+/// Utiliza los schemas correctos de Supabase (pileteria, stock, worker).
+class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
+  CatalogRemoteDataSourceImpl({
+    SupabaseClient? supabaseClient,
+    LoggerPort? logger,
+  })  : _supabase = supabaseClient ?? Supabase.instance.client,
+        _logger = logger ?? const NullLogger();
+
+  final SupabaseClient _supabase;
+  final LoggerPort _logger;
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // PISCINAS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<List<Piscina>> fetchPiscinas(String userId) async {
+    _logger.debug('fetchPiscinas: iniciando', ctx: {'userId': userId});
+
+    try {
+      // Obtener las cuentas asignadas al usuario
+      final userCuentas = await _supabase
+          .from('user_cuentas')
+          .select('cuenta_id')
+          .eq('user_id', userId);
+
+      final cuentaIds = (userCuentas as List)
+          .map((e) => e['cuenta_id'] as String)
+          .toList();
+
+      if (cuentaIds.isEmpty) {
+        _logger.debug('fetchPiscinas: sin cuentas asignadas');
+        return [];
+      }
+
+      _logger.debug('fetchPiscinas: cuentas encontradas', ctx: {
+        'count': cuentaIds.length,
+      });
+
+      // Obtener piscinas de esas cuentas
+      final response = await _supabase
+          .from('piscinas')
+          .select()
+          .inFilter('cuenta_id', cuentaIds)
+          .eq('activo', true)
+          .order('nombre');
+
+      final piscinas = (response as List)
+          .map((json) => Piscina.fromJson(json as Map<String, dynamic>))
+          .toList();
+
+      _logger.info('fetchPiscinas: completado', ctx: {
+        'count': piscinas.length,
+      });
+
+      return piscinas;
+    } catch (e) {
+      _logger.error('fetchPiscinas: error', ctx: {'error': e.toString()});
+      rethrow;
+    }
+  }
+
+  @override
+  Future<Piscina?> fetchPiscinaById(String id) async {
+    final intId = int.tryParse(id);
+    if (intId == null) return null;
+
+    final response = await _supabase
+        .from('piscinas')
+        .select()
+        .eq('id', intId)
+        .maybeSingle();
+
+    if (response == null) return null;
+    return Piscina.fromJson(response);
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // PROPIEDADES
+  // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<List<Propiedad>> fetchPropiedades() async {
+    _logger.debug('fetchPropiedades: iniciando');
+
+    final response = await _supabase
+        .from('propiedades')
+        .select()
+        .eq('activo', true)
+        .order('nombre');
+
+    final items = (response as List)
+        .map((json) => Propiedad.fromJson(json as Map<String, dynamic>))
+        .toList();
+
+    _logger.info('fetchPropiedades: completado', ctx: {'count': items.length});
+    return items;
+  }
+
+  @override
+  Future<List<PropiedadPiscina>> fetchPropiedadesByPiscina(
+    String piscinaId,
+  ) async {
+    final intId = int.tryParse(piscinaId);
+    if (intId == null) return [];
+
+    final response = await _supabase
+        .from('propiedades_piscina')
+        .select()
+        .eq('piscina_id', intId);
+
+    return (response as List)
+        .map((json) => PropiedadPiscina.fromJson(json as Map<String, dynamic>))
+        .toList();
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // TAREAS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<List<Tarea>> fetchTareas() async {
+    _logger.debug('fetchTareas: iniciando');
+
+    final response = await _supabase
+        .from('tareas')
+        .select()
+        .eq('activo', true)
+        .order('orden');
+
+    final items = (response as List)
+        .map((json) => Tarea.fromJson(json as Map<String, dynamic>))
+        .toList();
+
+    _logger.info('fetchTareas: completado', ctx: {'count': items.length});
+    return items;
+  }
+
+  @override
+  Future<List<TareaPiscina>> fetchTareasByPiscina(String piscinaId) async {
+    final intId = int.tryParse(piscinaId);
+    if (intId == null) return [];
+
+    final response = await _supabase
+        .from('tareas_piscina')
+        .select()
+        .eq('piscina_id', intId);
+
+    return (response as List)
+        .map((json) => TareaPiscina.fromJson(json as Map<String, dynamic>))
+        .toList();
+  }
+
+  @override
+  Future<List<TaskConfig>> fetchTaskConfigs(String piscinaId) async {
+    final intId = int.tryParse(piscinaId);
+    if (intId == null) return [];
+
+    final response = await _supabase
+        .from('task_config')
+        .select()
+        .or('piscina_id.eq.$intId,piscina_id.is.null')
+        .eq('activo', true);
+
+    return (response as List)
+        .map((json) => TaskConfig.fromJson(json as Map<String, dynamic>))
+        .toList();
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // STOCK (MARCAS E ITEMS)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<List<Marca>> fetchMarcas() async {
+    _logger.debug('fetchMarcas: iniciando');
+
+    final response = await _supabase
+        .from('marcas')
+        .select()
+        .eq('activo', true)
+        .order('nombre');
+
+    final items = (response as List)
+        .map((json) => Marca.fromJson(json as Map<String, dynamic>))
+        .toList();
+
+    _logger.info('fetchMarcas: completado', ctx: {'count': items.length});
+    return items;
+  }
+
+  @override
+  Future<List<Item>> fetchItems() async {
+    _logger.debug('fetchItems: iniciando');
+
+    final response = await _supabase
+        .from('items')
+        .select()
+        .eq('activo', true)
+        .order('nombre');
+
+    final items = (response as List)
+        .map((json) => Item.fromJson(json as Map<String, dynamic>))
+        .toList();
+
+    _logger.info('fetchItems: completado', ctx: {'count': items.length});
+    return items;
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MEDICIONES
+  // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<List<MedicionTipo>> fetchMedicionTipos() async {
+    _logger.debug('fetchMedicionTipos: iniciando');
+
+    final response = await _supabase
+        .from('medicion_tipos')
+        .select()
+        .order('orden');
+
+    final items = (response as List).map((json) {
+      final j = json as Map<String, dynamic>;
+      return MedicionTipo(
+        id: j['id'] as int,
+        codigo: j['codigo'] as String,
+        nombre: j['nombre'] as String,
+        unidad: j['unidad'] as String?,
+        tipoValor: j['tipo_dato'] as String,
+        enumValores: j['opciones_enum'] != null
+            ? (j['opciones_enum'] as List).cast<String>()
+            : null,
+        valorMin: (j['valor_min'] as num?)?.toDouble(),
+        valorMax: (j['valor_max'] as num?)?.toDouble(),
+        rangos: MedicionRangos(
+          rangoCriticoBajo: (j['rango_critico_bajo'] as num?)?.toDouble(),
+          rangoWarningBajo: (j['rango_warning_bajo'] as num?)?.toDouble(),
+          rangoIdealMin: (j['rango_ideal_min'] as num?)?.toDouble(),
+          rangoIdealMax: (j['rango_ideal_max'] as num?)?.toDouble(),
+          rangoWarningAlto: (j['rango_warning_alto'] as num?)?.toDouble(),
+          rangoCriticoAlto: (j['rango_critico_alto'] as num?)?.toDouble(),
+        ),
+        icono: j['icono'] as String?,
+        orden: j['orden'] as int? ?? 0,
+      );
+    }).toList();
+
+    _logger.info('fetchMedicionTipos: completado', ctx: {'count': items.length});
+    return items;
+  }
+
+  @override
+  Future<List<PropiedadMedicion>> fetchPropiedadMediciones() async {
+    _logger.debug('fetchPropiedadMediciones: iniciando');
+
+    final response = await _supabase
+        .from('propiedad_mediciones')
+        .select()
+        .order('orden');
+
+    final items = (response as List).map((json) {
+      final j = json as Map<String, dynamic>;
+      return PropiedadMedicion(
+        propiedadId: j['propiedad_id'] as int,
+        medicionTipoId: j['medicion_tipo_id'] as int,
+        obligatoria: j['obligatoria'] as bool? ?? false,
+        orden: j['orden'] as int? ?? 0,
+      );
+    }).toList();
+
+    _logger.info('fetchPropiedadMediciones: completado', ctx: {
+      'count': items.length,
+    });
+    return items;
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // SYNC
+  // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<List<SyncChange>> fetchChanges(String catalog, DateTime since) async {
+    _logger.debug('fetchChanges: iniciando', ctx: {
+      'catalog': catalog,
+      'since': since.toIso8601String(),
+    });
+
+    try {
+      final response = await _supabase
+          .from('sync_changes')
+          .select()
+          .eq('tipo_entidad', catalog)
+          .gt('created_at', since.toIso8601String())
+          .order('created_at');
+
+      final changes = (response as List)
+          .map((json) => SyncChange.fromJson(json as Map<String, dynamic>))
+          .toList();
+
+      _logger.info('fetchChanges: completado', ctx: {
+        'catalog': catalog,
+        'changesCount': changes.length,
+      });
+
+      return changes;
+    } catch (e) {
+      _logger.error('fetchChanges: error', ctx: {
+        'catalog': catalog,
+        'error': e.toString(),
+      });
+      return [];
+    }
+  }
+
+  @override
+  Future<CatalogVersion?> fetchCatalogVersion(String catalog) async {
+    try {
+      final response = await _supabase
+          .from('catalog_versions')
+          .select()
+          .eq('catalog', catalog)
+          .maybeSingle();
+
+      if (response == null) return null;
+      return CatalogVersion.fromJson(response);
+    } catch (e) {
+      _logger.error('fetchCatalogVersion: error', ctx: {
+        'catalog': catalog,
+        'error': e.toString(),
+      });
+      return null;
+    }
+  }
+}

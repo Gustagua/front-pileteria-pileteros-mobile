@@ -66,6 +66,7 @@ class ServiceLocator {
 
   late final AuthLocalDataSourceImpl _authLocalDataSource;
   late final CatalogLocalDataSourceImpl _catalogLocalDataSource;
+  late final CatalogRemoteDataSourceImpl _catalogRemoteDataSource;
   late final ReportLocalDataSourceImpl _reportLocalDataSource;
   late final QueueLocalDataSourceImpl _queueLocalDataSource;
 
@@ -306,6 +307,10 @@ class ServiceLocator {
     _queueLocalDataSource = QueueLocalDataSourceImpl(
       queueBox: _queueBox,
     );
+
+    _catalogRemoteDataSource = CatalogRemoteDataSourceImpl(
+      logger: _logger,
+    );
   }
 
   void _createRepositories() {
@@ -317,6 +322,7 @@ class ServiceLocator {
 
     _catalogRepository = CatalogRepositoryImpl(
       localDataSource: _catalogLocalDataSource,
+      remoteDataSource: _catalogRemoteDataSource,
       logger: _logger,
       // remoteDataSource se añadirá cuando se implemente
     );
