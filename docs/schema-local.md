@@ -53,12 +53,12 @@ Cada modelo Hive requiere un `typeId` único y estable.
 
 | Rango | Dominio |
 |-------|---------|
-| 0-9 | Catálogos principales (cuentas, piscinas, tareas, workers) |
+| 0-9 | Catálogos principales (cuentas, piscinas, tareas, workers, propiedades) |
 | 10-19 | Reportes y drafts |
-| 20-29 | Relaciones M:N |
+| 20-29 | Relaciones M:N (tarea_piscina, propiedad_piscina, user_cuenta, propiedad_medicion) |
 | 30-39 | Configuración y sesión |
 | 40-49 | Cache |
-| 50-59 | Catálogos de Stock (items, categorías, marcas, unidades) |
+| 50-59 | Catálogos de Stock y Mediciones (items, categorías, marcas, unidades, medicion_tipos) |
 
 ---
 
@@ -409,6 +409,91 @@ class PropiedadModel extends HiveObject {
 
 ---
 
+### MedicionTipoModel (typeId: 54)
+
+Tipo de medición con rangos configurables para visualización por colores.
+
+```dart
+@HiveType(typeId: 54)
+class MedicionTipoModel extends HiveObject {
+  @HiveField(0)
+  final int id;
+  
+  @HiveField(1)
+  final String codigo;  // 'ph', 'cloro_libre', 'estado_piscina'
+  
+  @HiveField(2)
+  final String nombre;
+  
+  @HiveField(3)
+  final String? unidad;  // 'ppm', '%', null para enums
+  
+  @HiveField(4)
+  final String tipoValor;  // 'numerico' | 'enum'
+  
+  @HiveField(5)
+  final List<String>? enumValores;  // ['muy_malo', 'malo', 'regular', 'bueno', 'excelente']
+  
+  @HiveField(6)
+  final double? valorMin;
+  
+  @HiveField(7)
+  final double? valorMax;
+  
+  // Rangos para cálculo de estado (6 niveles)
+  @HiveField(8)
+  final double? rangoCriticoBajo;
+  
+  @HiveField(9)
+  final double? rangoWarningBajo;
+  
+  @HiveField(10)
+  final double? rangoIdealMin;
+  
+  @HiveField(11)
+  final double? rangoIdealMax;
+  
+  @HiveField(12)
+  final double? rangoWarningAlto;
+  
+  @HiveField(13)
+  final double? rangoCriticoAlto;
+  
+  @HiveField(14)
+  final int orden;
+  
+  @HiveField(15)
+  final bool activo;
+  
+  @HiveField(16)
+  final DateTime updatedAt;
+  
+  @HiveField(17)
+  final int schemaVersion;
+}
+```
+
+**Key en box**: `medicion_tipo:{id}` → `medicion_tipo:1`
+
+**Uso con gustagua_core:**
+```dart
+import 'package:gustagua_core/gustagua_core.dart';
+
+// Calcular estado desde modelo local
+final rangos = MedicionRangos(
+  rangoCriticoBajo: model.rangoCriticoBajo,
+  rangoWarningBajo: model.rangoWarningBajo,
+  rangoIdealMin: model.rangoIdealMin,
+  rangoIdealMax: model.rangoIdealMax,
+  rangoWarningAlto: model.rangoWarningAlto,
+  rangoCriticoAlto: model.rangoCriticoAlto,
+);
+final estado = MedicionEstadoUtils.calcularEstado(7.3, rangos);
+final color = MedicionEstadoUtils.colorFromEstado(estado);
+```
+
+---
+
 ## 5. Modelos de Relaciones
 
 ### TareaPiscinaModel (typeId: 20)
@@ -522,6 +607,65 @@ class PropiedadPiscinaModel extends HiveObject {
 
 ---
 
+### PropiedadMedicionModel (typeId: 24)
+
+Qué mediciones habilita cada propiedad.
+
+```dart
+@HiveType(typeId: 24)
+class PropiedadMedicionModel extends HiveObject {
+  @HiveField(0)
+  final int propiedadId;
+  
+  @HiveField(1)
+  final int medicionTipoId;
+  
+  // Override de rangos para esta combinación (JSON serializado)
+  @HiveField(2)
+  final String? rangosOverrideJson;
+  
+  @HiveField(3)
+  final DateTime updatedAt;
+  
+  @HiveField(4)
+  final int schemaVersion;
+}
+```
+
+**Key en box**: `propiedad_medicion:{propiedadId}:{medicionTipoId}` → `propiedad_medicion:1:2`
+
+**Query helper para obtener mediciones de una piscina:**
+```dart
+List<MedicionTipoModel> getMedicionesParaPiscina(int piscinaId) {
+  // 1. Obtener propiedad "pileta" (base, siempre incluida)
+  final propiedadPileta = catalogsBox.get('propiedad:pileta');
+  
+  // 2. Obtener propiedades asignadas a esta piscina
+  final propiedadesIds = relationsBox.keys
+      .where((k) => k.startsWith('propiedad_piscina:') && k.endsWith(':$piscinaId'))
+      .map((k) => int.parse(k.split(':')[1]))
+      .toList();
+  propiedadesIds.insert(0, propiedadPileta.id);
+  
+  // 3. Obtener mediciones habilitadas por esas propiedades
+  final medicionTipoIds = <int>{};
+  for (final propId in propiedadesIds) {
+    relationsBox.keys
+        .where((k) => k.startsWith('propiedad_medicion:$propId:'))
+        .forEach((k) => medicionTipoIds.add(int.parse(k.split(':')[2])));
+  }
+  
+  // 4. Recuperar modelos de medición
+  return medicionTipoIds
+      .map((id) => catalogsBox.get('medicion_tipo:$id'))
+      .whereType<MedicionTipoModel>()
+      .toList()
+    ..sort((a, b) => a.orden.compareTo(b.orden));
+}
+```
+
+---
+
 ### UserCuentaModel (typeId: 23)
 
 Asignación de trabajador a cuenta (worker.user_cuentas).
@@ -597,22 +741,56 @@ class ReportDraftModel extends HiveObject {
   @HiveField(11)
   final int schemaVersion;
   
-  // Campos de mediciones (opcionales)
+  // ══════════════════════════════════════════════════════════
+  // MEDICIONES FLEXIBLES (v2)
+  // Reemplaza los campos hardcodeados phValor, cloroValor, etc.
+  // ══════════════════════════════════════════════════════════
+  
+  /// Mediciones del reporte: Map<medicionTipoId, valor>
+  /// Para numéricos: valor es double serializado como String
+  /// Para enums: valor es el string del enum (ej: 'bueno')
   @HiveField(12)
-  final double? phValor;
-  
-  @HiveField(13)
-  final double? cloroValor;
-  
-  @HiveField(14)
-  final double? temperaturaValor;
-  
-  @HiveField(15)
-  final String? estadoAgua;       // 'limpia', 'turbia', 'verde', etc.
+  final Map<int, String> mediciones;
 }
 ```
 
 **Key en box**: `{localId}` → `550e8400-e29b-41d4-a716-446655440000`
+
+**Ejemplo de uso con mediciones flexibles:**
+```dart
+// Guardar medición de pH
+draft.mediciones[1] = '7.4';  // medicion_tipo_id: 1 (pH)
+
+// Guardar estado piscina
+draft.mediciones[6] = 'bueno';  // medicion_tipo_id: 6 (estado_piscina)
+
+// Leer y calcular estado visual
+final phTipo = catalogsBox.get('medicion_tipo:1') as MedicionTipoModel;
+final phValor = double.tryParse(draft.mediciones[1] ?? '');
+final rangos = MedicionRangos(
+  rangoCriticoBajo: phTipo.rangoCriticoBajo,
+  rangoWarningBajo: phTipo.rangoWarningBajo,
+  rangoIdealMin: phTipo.rangoIdealMin,
+  rangoIdealMax: phTipo.rangoIdealMax,
+  rangoWarningAlto: phTipo.rangoWarningAlto,
+  rangoCriticoAlto: phTipo.rangoCriticoAlto,
+);
+final estado = MedicionEstadoUtils.calcularEstado(phValor, rangos);
+final color = MedicionEstadoUtils.colorFromEstado(estado);
+```
+
+**Migración desde modelo legacy:**
+```dart
+// Convertir draft legacy a nuevo formato
+Map<int, String> migrateFromLegacy(ReportDraftModelLegacy old) {
+  final mediciones = <int, String>{};
+  if (old.phValor != null) mediciones[1] = old.phValor.toString();
+  if (old.cloroValor != null) mediciones[2] = old.cloroValor.toString();
+  if (old.temperaturaValor != null) mediciones[4] = old.temperaturaValor.toString();
+  if (old.estadoAgua != null) mediciones[6] = old.estadoAgua;
+  return mediciones;
+}
+```
 
 ### DraftStatus Enum
 
