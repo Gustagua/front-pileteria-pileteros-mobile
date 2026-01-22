@@ -9,7 +9,10 @@ import '../viewmodels/pools_list_viewmodel.dart';
 ///
 /// Muestra las piscinas asignadas con indicadores de estado de reporte
 /// y permite navegar al formulario de reporte.
-class PoolsListView extends StatelessWidget {
+/// 
+/// Detecta cuando todos los reportes están completados y muestra
+/// una animación de éxito antes de navegar al menú principal.
+class PoolsListView extends StatefulWidget {
   const PoolsListView({
     super.key,
     required this.cuentaNombre,
@@ -18,6 +21,53 @@ class PoolsListView extends StatelessWidget {
 
   final String cuentaNombre;
   final void Function(Piscina piscina)? onPiscinaSelected;
+
+  @override
+  State<PoolsListView> createState() => PoolsListViewState();
+}
+
+/// State de PoolsListView.
+/// 
+/// Expuesto públicamente para permitir llamar a [checkAllReportsCompleted]
+/// desde el padre mediante GlobalKey.
+class PoolsListViewState extends State<PoolsListView> {
+  /// Verifica si todos los reportes están completados y muestra animación.
+  /// 
+  /// Se llama después de refrescar la lista de piscinas al volver del formulario.
+  /// Si todos están completados, muestra overlay de éxito y navega al home.
+  void checkAllReportsCompleted() {
+    final viewModel = context.read<PoolsListViewModel>();
+    final total = viewModel.piscinas.length;
+    final completed = viewModel.completedCount;
+
+    if (total > 0 && completed >= total) {
+      _showSuccessAnimationAndNavigate();
+    }
+  }
+
+  Future<void> _showSuccessAnimationAndNavigate() async {
+    // TODO: Limpiar drafts del hotel (clearHotelDrafts) cuando se implemente
+
+    if (!mounted) return;
+
+    // Mostrar overlay con animación de éxito
+    final overlay = Overlay.of(context);
+    late OverlayEntry overlayEntry;
+
+    overlayEntry = OverlayEntry(
+      builder: (context) => _SuccessAnimationOverlay(
+        onComplete: () {
+          overlayEntry.remove();
+          if (mounted) {
+            // Navegar al home (pop hasta la primera ruta)
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          }
+        },
+      ),
+    );
+
+    overlay.insert(overlayEntry);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -458,5 +508,132 @@ class PoolsListView extends StatelessWidget {
       case PiscinaReportState.completed:
         return 'Reporte completado';
     }
+  }
+}
+
+/// Widget overlay para la animación de éxito cuando todos los reportes
+/// han sido completados.
+class _SuccessAnimationOverlay extends StatefulWidget {
+  const _SuccessAnimationOverlay({required this.onComplete});
+
+  final VoidCallback onComplete;
+
+  @override
+  State<_SuccessAnimationOverlay> createState() =>
+      _SuccessAnimationOverlayState();
+}
+
+class _SuccessAnimationOverlayState extends State<_SuccessAnimationOverlay>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _scaleAnimation;
+  late Animation<double> _fadeAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      duration: const Duration(milliseconds: 1500),
+      vsync: this,
+    );
+
+    _scaleAnimation = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.0, 0.6, curve: Curves.elasticOut),
+    ));
+
+    _fadeAnimation = Tween<double>(
+      begin: 1.0,
+      end: 0.0,
+    ).animate(CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.7, 1.0, curve: Curves.easeInOut),
+    ));
+
+    _controller.forward().then((_) {
+      widget.onComplete();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Material(
+      color: Colors.black.withValues(alpha: 0.7),
+      child: Center(
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, child) {
+            return FadeTransition(
+              opacity: _fadeAnimation,
+              child: ScaleTransition(
+                scale: _scaleAnimation,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 150,
+                      height: 150,
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surface,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.3),
+                            blurRadius: 20,
+                            spreadRadius: 5,
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.check_circle,
+                        color: GustaguaColors.success,
+                        size: 80,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.2),
+                            blurRadius: 10,
+                            spreadRadius: 2,
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        '¡Todos los reportes han sido completados!',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          color: GustaguaColors.success,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 }
