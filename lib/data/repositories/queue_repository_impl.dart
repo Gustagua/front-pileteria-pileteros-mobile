@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../domain/core/result.dart';
+import '../../domain/repositories/image_upload_repository.dart';
 import '../../domain/repositories/queue_repository.dart';
 import '../datasources/queue_datasource.dart';
 import '../datasources/report_datasource.dart';
@@ -11,13 +12,16 @@ class QueueRepositoryImpl implements QueueRepository {
     required QueueLocalDataSource queueDataSource,
     required ReportRemoteDataSource reportRemoteDataSource,
     required ReportLocalDataSource reportLocalDataSource,
+    required ImageUploadRepository imageUploadRepository,
   })  : _queueDataSource = queueDataSource,
         _reportRemoteDataSource = reportRemoteDataSource,
-        _reportLocalDataSource = reportLocalDataSource;
+        _reportLocalDataSource = reportLocalDataSource,
+        _imageUploadRepository = imageUploadRepository;
 
   final QueueLocalDataSource _queueDataSource;
   final ReportRemoteDataSource _reportRemoteDataSource;
   final ReportLocalDataSource _reportLocalDataSource;
+  final ImageUploadRepository _imageUploadRepository;
 
   /// Controllers para streams reactivos.
   final _queueController = StreamController<List<QueueItem>>.broadcast();
@@ -202,20 +206,24 @@ class QueueRepositoryImpl implements QueueRepository {
       // Obtener imágenes locales del reporte
       final localImagenes = await _reportLocalDataSource.getReporteImagenes(item.reporteId);
       
-      // Subir imágenes primero (si hay)
+      // Subir imágenes primero (si hay) usando ImageUploadRepository
       final uploadedUrls = <String>[];
-      for (final imagen in localImagenes) {
-        try {
-          // imagen.url aquí es el path local
-          final remoteUrl = await _reportRemoteDataSource.uploadImage(
-            item.reporteId,
-            imagen.url,
-          );
-          uploadedUrls.add(remoteUrl);
-        } catch (e) {
-          // Log error pero continuar con otras imágenes
-          // Si falla una imagen, no abortar todo el reporte
-        }
+      for (var i = 0; i < localImagenes.length; i++) {
+        final imagen = localImagenes[i];
+        // imagen.url aquí es el path local
+        final uploadResult = await _imageUploadRepository.uploadImage(
+          localPath: imagen.url,
+          reportId: item.reporteId,
+          index: i,
+        );
+        
+        uploadResult.when(
+          success: (result) => uploadedUrls.add(result.remoteUrl),
+          failure: (_) {
+            // Log error pero continuar con otras imágenes
+            // Si falla una imagen, no abortar todo el reporte
+          },
+        );
       }
 
       // Intentar subir reporte
@@ -296,10 +304,5 @@ class QueueRepositoryImpl implements QueueRepository {
   Future<void> _notifyQueueChanged() async {
     final items = await _queueDataSource.getAllItems();
     _queueController.add(items);
-  }
-
-  /// Notifica item completado.
-  void _notifyCompleted(QueueItem item) {
-    _completedController.add(item);
   }
 }
