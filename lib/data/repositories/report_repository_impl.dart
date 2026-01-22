@@ -147,6 +147,7 @@ class ReportRepositoryImpl implements ReportRepository {
         estado: EstadoReporte.borrador,
         observaciones: data.notas,
         realizadoEn: now,
+        clientLocalId: localId, // Guardar el localId para poder recuperarlo
         createdAt: now,
         updatedAt: now,
       );
@@ -245,6 +246,18 @@ class ReportRepositoryImpl implements ReportRepository {
   // ══════════════════════════════════════════════════════════════════════════
   // TAREAS
   // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<Result<List<ReporteTarea>, Failure>> getReporteTareas(
+    String reporteId,
+  ) async {
+    try {
+      final tareas = await _localDataSource.getReporteTareas(reporteId);
+      return Result.success(tareas);
+    } catch (e) {
+      return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
+  }
 
   @override
   Future<Result<ReporteTarea, Failure>> saveReporteTarea(

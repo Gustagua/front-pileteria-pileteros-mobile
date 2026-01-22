@@ -52,6 +52,9 @@ abstract interface class ReportRepository {
   // ITEMS Y TAREAS
   // ══════════════════════════════════════════════════════════════════════════
 
+  /// Obtiene las tareas de un reporte/draft.
+  Future<Result<List<ReporteTarea>, Failure>> getReporteTareas(String reporteId);
+
   /// Agrega o actualiza un item (medición) en el reporte.
   Future<Result<ReporteItem, Failure>> saveReporteItem(
     String reporteId,
