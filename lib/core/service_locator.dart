@@ -6,8 +6,10 @@ import '../data/datasources/auth_remote_datasource_impl.dart';
 import '../data/datasources/impl/impl.dart';
 import '../data/datasources/report_datasource.dart';
 import '../data/repositories/repositories.dart';
+import '../data/services/report_draft_service.dart';
 import '../domain/repositories/auth_repository.dart';
 import '../domain/repositories/catalog_repository.dart';
+import '../domain/repositories/image_upload_repository.dart';
 import '../domain/repositories/queue_repository.dart';
 import '../domain/repositories/report_repository.dart';
 import '../infra/logging/logger_port.dart';
@@ -79,6 +81,13 @@ class ServiceLocator {
   late final CatalogRepositoryImpl _catalogRepository;
   late final ReportRepositoryImpl _reportRepository;
   late final QueueRepositoryImpl _queueRepository;
+  late final ImageUploadRepositoryImpl _imageUploadRepository;
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // SERVICES
+  // ══════════════════════════════════════════════════════════════════════════
+
+  late final ReportDraftService _reportDraftService;
 
   // ══════════════════════════════════════════════════════════════════════════
   // SYNC
@@ -98,6 +107,8 @@ class ServiceLocator {
   CatalogRepository get catalogRepository => _catalogRepository;
   ReportRepository get reportRepository => _reportRepository;
   QueueRepository get queueRepository => _queueRepository;
+  ImageUploadRepository get imageUploadRepository => _imageUploadRepository;
+  ReportDraftService get draftService => _reportDraftService;
 
   SyncEngine get syncEngine => _syncEngine;
   BackgroundSyncService get backgroundSync => _backgroundSyncService;
@@ -143,7 +154,7 @@ class ServiceLocator {
   Future<void> _initHive() async {
     await Hive.initFlutter();
 
-    // Registrar adapters
+    // Registrar adapters ANTES de abrir cualquier box
     _registerAdapters();
 
     // Abrir boxes
@@ -161,7 +172,20 @@ class ServiceLocator {
     _propiedadMedicionesBox = await Hive.openBox<PropiedadMedicionModel>('propiedad_mediciones');
     _accountsBox = await Hive.openBox<AccountModel>('accounts');
     _syncStateBox = await Hive.openBox<SyncStateModel>('sync_state');
-    _draftsBox = await Hive.openBox<ReportDraftModel>('drafts');
+    
+    // Abrir drafts con manejo de error por datos corruptos
+    try {
+      _draftsBox = await Hive.openBox<ReportDraftModel>('drafts');
+    } catch (e) {
+      // Si el box está corrupto, eliminarlo y crear uno nuevo
+      await Hive.deleteBoxFromDisk('drafts');
+      _draftsBox = await Hive.openBox<ReportDraftModel>('drafts');
+      _logger.warn('Drafts box was corrupted and has been reset', ctx: {
+        'event': 'drafts_box_reset',
+        'error': e.toString(),
+      });
+    }
+    
     _queueBox = await Hive.openBox<QueueItemModel>('queue');
     _sessionBox = await Hive.openBox<SessionModel>('session');
     _profileBox = await Hive.openBox<WorkerProfileModel>('profile');
@@ -199,30 +223,33 @@ class ServiceLocator {
       Hive.registerAdapter(UnidadMedidaModelAdapter());
     }
 
-    // Reportes/Drafts (10-19)
+    // Reportes/Drafts (10-19) - typeIds deben coincidir con @HiveType en .g.dart
     if (!Hive.isAdapterRegistered(10)) {
-      Hive.registerAdapter(ReportDraftModelAdapter());
+      Hive.registerAdapter(ReportDraftModelAdapter()); // typeId=10
     }
     if (!Hive.isAdapterRegistered(11)) {
-      Hive.registerAdapter(DraftStatusAdapter());
+      Hive.registerAdapter(DraftPropiedadItemAdapter()); // typeId=11
     }
     if (!Hive.isAdapterRegistered(12)) {
-      Hive.registerAdapter(DraftPropiedadItemAdapter());
+      Hive.registerAdapter(DraftTareaItemAdapter()); // typeId=12
     }
     if (!Hive.isAdapterRegistered(13)) {
-      Hive.registerAdapter(DraftTareaItemAdapter());
+      Hive.registerAdapter(DraftProductoItemAdapter()); // typeId=13
     }
     if (!Hive.isAdapterRegistered(14)) {
-      Hive.registerAdapter(DraftProductoItemAdapter());
+      Hive.registerAdapter(DraftMedicionItemAdapter()); // typeId=14 - ¡FALTABA!
     }
     if (!Hive.isAdapterRegistered(15)) {
-      Hive.registerAdapter(QueueItemModelAdapter());
-    }
-    if (!Hive.isAdapterRegistered(16)) {
-      Hive.registerAdapter(QueueItemStatusAdapter());
+      Hive.registerAdapter(QueueItemModelAdapter()); // typeId=15
     }
     if (!Hive.isAdapterRegistered(17)) {
-      Hive.registerAdapter(QueueItemTypeAdapter());
+      Hive.registerAdapter(QueueItemTypeAdapter()); // typeId=17
+    }
+    if (!Hive.isAdapterRegistered(18)) {
+      Hive.registerAdapter(QueueItemStatusAdapter()); // typeId=18
+    }
+    if (!Hive.isAdapterRegistered(19)) {
+      Hive.registerAdapter(DraftStatusAdapter()); // typeId=19
     }
 
     // Relaciones (20-24)
@@ -330,11 +357,15 @@ class ServiceLocator {
       // remoteDataSource se añadirá cuando se implemente
     );
 
+    // Image upload repository para Cloudflare R2
+    _imageUploadRepository = ImageUploadRepositoryImpl();
+
     // Queue repository primero (lo necesita report repository)
     _queueRepository = QueueRepositoryImpl(
       queueDataSource: _queueLocalDataSource,
       reportRemoteDataSource: _createDummyRemoteDataSource(),
       reportLocalDataSource: _reportLocalDataSource,
+      imageUploadRepository: _imageUploadRepository,
     );
 
     _reportRepository = ReportRepositoryImpl(
@@ -342,6 +373,19 @@ class ServiceLocator {
       queueRepository: _queueRepository,
       // remoteDataSource se añadirá cuando se implemente
     );
+
+    // Servicio centralizado de drafts
+    _reportDraftService = ReportDraftService(draftsBox: _draftsBox);
+    
+    // Limpiar drafts corruptos de sesiones anteriores
+    _reportDraftService.cleanupCorruptedDrafts().then((deleted) {
+      if (deleted > 0) {
+        _logger.warn('Cleaned up $deleted corrupted drafts', ctx: {
+          'event': 'draft_cleanup',
+          'deleted_count': deleted,
+        });
+      }
+    });
   }
 
   void _createSyncServices() {
