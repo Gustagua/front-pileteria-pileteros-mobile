@@ -144,9 +144,14 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<Reporte?> getDraftByPiscina(String piscinaId) async {
-    // Buscar borrador no enviado para esta piscina
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    
+    // Buscar borrador no enviado para esta piscina del día actual
     final draft = _draftsBox.values.where(
-      (m) => m.piscinaId == piscinaId && m.status != DraftStatus.submitted,
+      (m) => m.piscinaId == piscinaId && 
+             m.status != DraftStatus.submitted &&
+             m.fechaVisita.isAfter(todayStart.subtract(const Duration(seconds: 1))),
     ).firstOrNull;
     
     if (draft == null) return null;
