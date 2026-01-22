@@ -4,12 +4,37 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/service_locator.dart';
 import '../viewmodels/reports_list_viewmodel.dart';
 
 /// Vista de lista de reportes.
 class ReportsListView extends StatelessWidget {
   const ReportsListView({
     super.key,
+    this.onReportSelected,
+    this.onNewReport,
+  });
+
+  final void Function(Reporte reporte)? onReportSelected;
+  final VoidCallback? onNewReport;
+
+  @override
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider(
+      create: (_) => ReportsListViewModel(
+        reportRepository: sl.reportRepository,
+      ),
+      child: _ReportsListContent(
+        onReportSelected: onReportSelected,
+        onNewReport: onNewReport,
+      ),
+    );
+  }
+}
+
+/// Contenido interno de la lista de reportes.
+class _ReportsListContent extends StatelessWidget {
+  const _ReportsListContent({
     this.onReportSelected,
     this.onNewReport,
   });
