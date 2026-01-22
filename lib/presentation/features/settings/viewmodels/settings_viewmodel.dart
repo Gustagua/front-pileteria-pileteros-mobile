@@ -118,6 +118,26 @@ class SettingsViewModel extends ChangeNotifier {
     await _loadData();
   }
 
+  /// Fuerza resincronización completa de todos los catálogos.
+  /// Útil cuando hay problemas con datos faltantes.
+  Future<void> forceResync() async {
+    if (_isSyncing) return;
+
+    _isSyncing = true;
+    notifyListeners();
+
+    // Invalidar todos los catálogos para forzar fullSync
+    for (final catalog in ['piscinas', 'propiedades', 'tareas', 'items']) {
+      await _catalogRepository.invalidateCatalog(catalog);
+    }
+
+    // Ejecutar sync completo
+    await _syncEngine.syncCatalogsOnly();
+
+    _isSyncing = false;
+    await _loadData();
+  }
+
   /// Cierra sesión.
   Future<void> signOut() async {
     await _authRepository.signOut();

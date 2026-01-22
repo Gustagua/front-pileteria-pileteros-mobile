@@ -171,6 +171,13 @@ class SettingsView extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: viewModel.isSyncing ? null : viewModel.syncCatalogs,
           ),
+          ListTile(
+            leading: const Icon(Icons.refresh),
+            title: const Text('Forzar resincronización'),
+            subtitle: const Text('Borrar caché y recargar todo'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: viewModel.isSyncing ? null : viewModel.forceResync,
+          ),
         ],
       ),
     );
