@@ -457,6 +457,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     switch (catalog) {
       case 'piscinas':
         await _piscinasBox.clear();
+        // También limpiar relaciones piscina-propiedad y piscina-tarea
+        await _propiedadesPiscinaBox.clear();
+        await _tareasPiscinaBox.clear();
       case 'propiedades':
         await _propiedadesBox.clear();
         await _propiedadesPiscinaBox.clear();

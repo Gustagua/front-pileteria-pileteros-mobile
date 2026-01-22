@@ -365,12 +365,33 @@ class CatalogRepositoryImpl implements CatalogRepository {
         }
         final piscinas = await _remoteDataSource!.fetchPiscinas(userId);
         await _localDataSource.savePiscinas(piscinas);
+        
+        // Sincronizar propiedades y tareas por piscina
+        for (final piscina in piscinas) {
+          final piscinaId = piscina.id.toString();
+          
+          // Propiedades de la piscina
+          final propPiscina = await _remoteDataSource!.fetchPropiedadesByPiscina(piscinaId);
+          await _localDataSource.savePropiedadesPiscina(propPiscina);
+          
+          // Tareas de la piscina
+          final tareasPiscina = await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
+          await _localDataSource.saveTareasPiscina(tareasPiscina);
+        }
       case 'propiedades':
         final propiedades = await _remoteDataSource!.fetchPropiedades();
         await _localDataSource.savePropiedades(propiedades);
       case 'tareas':
         final tareas = await _remoteDataSource!.fetchTareas();
         await _localDataSource.saveTareas(tareas);
+        
+        // También sincronizar tareas_piscina para todas las piscinas locales
+        final piscinasLocales = await _localDataSource.getPiscinas();
+        for (final piscina in piscinasLocales) {
+          final piscinaId = piscina.id.toString();
+          final tareasPiscina = await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
+          await _localDataSource.saveTareasPiscina(tareasPiscina);
+        }
       case 'items':
         final marcas = await _remoteDataSource!.fetchMarcas();
         await _localDataSource.saveMarcas(marcas);
