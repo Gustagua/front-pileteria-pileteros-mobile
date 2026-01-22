@@ -5,10 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../../data/services/report_draft_service.dart';
 import '../../../../domain/entities/photo_item.dart';
 import '../../../../domain/entities/producto_usado.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
+import '../../../../infra/storage/adapters/report_draft_model.dart';
 
 /// Estado del formulario de reporte.
 enum ReportFormState {
@@ -33,15 +35,18 @@ class ReportFormViewModel extends ChangeNotifier {
   ReportFormViewModel({
     required ReportRepository reportRepository,
     required CatalogRepository catalogRepository,
+    required ReportDraftService draftService,
     required this.piscinaId,
     this.reporteId,
   })  : _reportRepository = reportRepository,
-        _catalogRepository = catalogRepository {
+        _catalogRepository = catalogRepository,
+        _draftService = draftService {
     _init();
   }
 
   final ReportRepository _reportRepository;
   final CatalogRepository _catalogRepository;
+  final ReportDraftService _draftService;
   final ImagePicker _imagePicker = ImagePicker();
   
   final String piscinaId;
@@ -53,6 +58,7 @@ class ReportFormViewModel extends ChangeNotifier {
   Piscina? _piscina;
   Reporte? _reporte;
   List<PropiedadPiscina> _propiedades = [];
+  Map<int, Propiedad> _propiedadesLookup = {}; // Catálogo de propiedades por ID
   List<TareaPiscina> _tareas = [];
   Map<int, Tarea> _tareasLookup = {};
   List<Item> _productos = [];
@@ -206,6 +212,11 @@ class ReportFormViewModel extends ChangeNotifier {
     return _propiedadObservaciones[propiedadPiscinaId];
   }
 
+  /// Obtiene la propiedad del catálogo por su ID.
+  Propiedad? getPropiedadById(int propiedadId) {
+    return _propiedadesLookup[propiedadId];
+  }
+
   /// Verifica si una tarea está completada.
   bool isTareaCompletada(int tareaId) {
     return _tareaCompletada[tareaId.toString()] ?? false;
@@ -224,12 +235,37 @@ class ReportFormViewModel extends ChangeNotifier {
   /// Verifica si el formulario tiene cambios sin guardar.
   bool get hasChanges => _hasUnsavedChanges;
 
+  /// Verifica si el formulario tiene datos ingresados.
+  /// Similar a _confirmarCancelar del legacy.
+  bool get hasData {
+    return _propiedadValues.values.any((v) => v != null) ||
+        _tareaCompletada.values.any((v) => v) ||
+        (_observacionGeneral?.isNotEmpty ?? false) ||
+        _productosUsados.isNotEmpty ||
+        _fotos.isNotEmpty ||
+        _estadoPiscina != null;
+  }
+
   /// Verifica si el formulario es válido para enviar.
+  /// Requisitos:
+  /// - Estado de piscina seleccionado (obligatorio)
+  /// - Al menos una medición, tarea completada o foto
   bool get canSubmit {
+    // Estado de piscina es obligatorio
+    if (_estadoPiscina == null) return false;
+    
     // Debe tener al menos una medición, tarea completada o foto
     return _propiedadValues.values.any((v) => v != null) ||
         _tareaCompletada.values.any((v) => v) ||
         _fotos.isNotEmpty;
+  }
+
+  /// Elimina el borrador actual.
+  Future<void> deleteDraft() async {
+    if (_currentDraftKey != null) {
+      await _draftService.deleteDraft(_currentDraftKey!);
+      _currentDraftKey = null;
+    }
   }
 
   Future<void> _init() async {
@@ -247,13 +283,21 @@ class ReportFormViewModel extends ChangeNotifier {
       }
       _piscina = piscinaResult.value;
 
-      // Cargar propiedades
+      // Cargar propiedades de la piscina
       final propResult = await _catalogRepository.getPropiedadesByPiscina(piscinaId);
       if (propResult.isSuccess) {
         _propiedades = propResult.value;
       }
 
-      // Cargar tareas
+      // Cargar catálogo de propiedades para lookup de nombres
+      final propiedadesLookupResult = await _catalogRepository.getPropiedades();
+      if (propiedadesLookupResult.isSuccess) {
+        _propiedadesLookup = {
+          for (final p in propiedadesLookupResult.value) p.id: p,
+        };
+      }
+
+      // Cargar tareas de la piscina
       final tareasResult = await _catalogRepository.getTareasByPiscina(piscinaId);
       if (tareasResult.isSuccess) {
         _tareas = tareasResult.value;
@@ -285,14 +329,14 @@ class ReportFormViewModel extends ChangeNotifier {
         if (reporteResult.isSuccess) {
           _reporte = reporteResult.value;
           _loadFromReporte(_reporte!);
+          await _loadTareasFromDraft(reporteId!);
         }
       } else {
-        // Si es nuevo, buscar si hay un borrador existente para esta piscina
-        final draftResult = await _reportRepository.getDraftByPiscina(piscinaId);
-        if (draftResult.isSuccess && draftResult.value != null) {
-          _reporte = draftResult.value;
-          _loadFromReporte(_reporte!);
-        }
+        // Usar DraftService para obtener o crear el draft de hoy
+        // Key pattern: piscinaId_YYYYMMDD - siempre el mismo draft por día
+        final draft = _draftService.getOrCreateDraft(piscinaId);
+        _currentDraftKey = draft.localId;
+        _loadFromDraftModel(draft);
       }
 
       _state = ReportFormState.ready;
@@ -304,12 +348,106 @@ class ReportFormViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Key del draft actual para guardados
+  String? _currentDraftKey;
+
   void _loadFromReporte(Reporte reporte) {
-    // El modelo Reporte no tiene items/tareas embebidos directamente.
-    // Las mediciones están en campos directos: reactivoPh, reactivoCloro, etc.
-    // Por ahora dejamos el estado vacío y las mediciones se cargarían por separado
-    // si se implementa el endpoint correspondiente.
+    // Restaurar mediciones directas del reporte
+    // Nota: Los IDs de propiedad son los mismos que usa el form
+    if (reporte.reactivoPh != null) {
+      _propiedadValues['ph'] = reporte.reactivoPh;
+    }
+    if (reporte.reactivoCloro != null) {
+      _propiedadValues['cloro'] = reporte.reactivoCloro;
+    }
+    if (reporte.temperatura != null) {
+      _propiedadValues['temperatura'] = reporte.temperatura;
+    }
+    if (reporte.salPpm != null) {
+      _propiedadValues['sal'] = reporte.salPpm?.toDouble();
+    }
+    if (reporte.porcentajeProduccion != null) {
+      _propiedadValues['produccion'] = reporte.porcentajeProduccion?.toDouble();
+    }
+    
+    // Restaurar observaciones
     _observacionGeneral = reporte.observaciones;
+  }
+
+  /// Carga los datos desde el ReportDraftModel del DraftService.
+  void _loadFromDraftModel(ReportDraftModel draft) {
+    // Restaurar mediciones (nuevo sistema v2)
+    for (final medicion in draft.mediciones) {
+      final key = medicion.medicionTipoId.toString();
+      _propiedadValues[key] = medicion.valorNumerico;
+      if (medicion.observacion != null) {
+        _propiedadObservaciones[key] = medicion.observacion;
+      }
+    }
+    
+    // Restaurar mediciones legacy (propiedades)
+    for (final propiedad in draft.propiedades) {
+      _propiedadValues[propiedad.propiedadId] = propiedad.valor;
+      if (propiedad.observacion != null) {
+        _propiedadObservaciones[propiedad.propiedadId] = propiedad.observacion;
+      }
+    }
+    
+    // Restaurar tareas
+    for (final tarea in draft.tareas) {
+      _tareaCompletada[tarea.tareaId] = tarea.completada;
+      if (tarea.observacion != null) {
+        _tareaObservaciones[tarea.tareaId] = tarea.observacion;
+      }
+    }
+    
+    // Restaurar observación general
+    _observacionGeneral = draft.observacionGeneral;
+    
+    // Restaurar estado de piscina
+    _estadoPiscina = draft.estadoPiscina;
+    
+    // Restaurar fotos (paths)
+    for (final path in draft.fotosPaths) {
+      final file = File(path);
+      if (file.existsSync()) {
+        _fotos.add(PhotoItem.create(
+          file: file,
+          reportId: draft.localId,
+        ));
+      }
+    }
+    
+    // Restaurar productos usados
+    // Nota: Necesitamos buscar el Item y Marca por ID en los catálogos
+    // Por ahora guardamos los IDs y cantidades para reconstruir después
+    for (final producto in draft.productos) {
+      final item = _productos.where((p) => p.id.toString() == producto.productoId).firstOrNull;
+      if (item != null) {
+        // Buscar marca (usamos la primera disponible si no tenemos la original)
+        final marca = _marcas.isNotEmpty ? _marcas.first : null;
+        if (marca != null) {
+          _productosUsados.add(ProductoUsado(
+            producto: item,
+            marca: marca,
+            cantidad: producto.cantidad,
+          ));
+        }
+      }
+    }
+  }
+
+  /// Carga las tareas guardadas en el draft.
+  Future<void> _loadTareasFromDraft(String draftId) async {
+    final tareasResult = await _reportRepository.getReporteTareas(draftId);
+    if (tareasResult.isSuccess) {
+      for (final tarea in tareasResult.value) {
+        _tareaCompletada[tarea.tareaId.toString()] = true;
+        if (tarea.observacion != null) {
+          _tareaObservaciones[tarea.tareaId.toString()] = tarea.observacion;
+        }
+      }
+    }
   }
 
   /// Actualiza el valor de una propiedad.
@@ -428,52 +566,59 @@ class ReportFormViewModel extends ChangeNotifier {
     }
   }
 
-  /// Guarda el reporte como borrador.
+  /// Guarda el reporte como borrador usando el DraftService.
   Future<bool> saveDraft() async {
-    if (!_hasUnsavedChanges && _reporte != null) return true;
+    if (!_hasUnsavedChanges && _currentDraftKey != null) return true;
 
     _state = ReportFormState.saving;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      String currentReporteId;
+      // Asegurar que tenemos el draft
+      final draftKey = _currentDraftKey ?? _draftService.generateDraftKey(piscinaId);
+      _currentDraftKey = draftKey;
       
-      if (isNew && _reporte == null) {
-        // Crear nuevo reporte
-        final result = await _reportRepository.createReporte(
-          ReporteCreate(
-            piscinaId: piscinaId,
-            notas: _observacionGeneral,
-          ),
-        );
-
-        if (result.isFailure) {
-          _errorMessage = result.error.message;
-          _state = ReportFormState.error;
-          notifyListeners();
-          return false;
-        }
-
-        _reporte = result.value;
-        currentReporteId = result.value.id.toString();
-      } else {
-        // Actualizar reporte existente
-        final targetId = reporteId ?? _reporte!.id.toString();
-        await _reportRepository.updateReporte(
-          ReporteUpdate(
-            id: targetId,
-            notas: _observacionGeneral,
-          ),
-        );
-        currentReporteId = targetId;
-      }
+      // Construir listas de items actualizados
+      final mediciones = _propiedadValues.entries
+          .where((e) => e.value != null)
+          .map((e) => DraftMedicionItem(
+                medicionTipoId: int.tryParse(e.key) ?? 0,
+                valorNumerico: e.value,
+                observacion: _propiedadObservaciones[e.key],
+                medidoAt: DateTime.now(),
+              ))
+          .toList();
       
-      // Guardar items
-      await _saveItems(currentReporteId);
+      final tareas = _tareaCompletada.entries
+          .map((e) => DraftTareaItem(
+                tareaId: e.key,
+                completada: e.value,
+                observacion: _tareaObservaciones[e.key],
+                realizadaAt: e.value ? DateTime.now() : null,
+              ))
+          .toList();
       
-      // Guardar fotos
-      await _savePhotos(currentReporteId);
+      // Construir lista de productos usados
+      final productos = _productosUsados
+          .map((p) => DraftProductoItem(
+                productoId: p.producto.id.toString(),
+                cantidad: p.cantidad,
+              ))
+          .toList();
+      
+      final fotosPaths = _fotos.map((f) => f.path).toList();
+      
+      // Guardar usando el servicio (siempre misma key)
+      await _draftService.saveDraft(
+        piscinaId: piscinaId,
+        mediciones: mediciones,
+        tareas: tareas,
+        productos: productos,
+        observacionGeneral: _observacionGeneral,
+        estadoPiscina: _estadoPiscina,
+        fotosPaths: fotosPaths,
+      );
 
       _hasUnsavedChanges = false;
       _state = ReportFormState.ready;
@@ -487,6 +632,9 @@ class ReportFormViewModel extends ChangeNotifier {
     }
   }
 
+  // TODO(cleanup): Estos métodos ya no se usan con el nuevo DraftService.
+  // Mantener temporalmente para posible rollback.
+  // ignore: unused_element
   Future<void> _saveItems(String reporteId) async {
     // Guardar propiedades usando saveReporteItem
     for (final entry in _propiedadValues.entries) {
@@ -514,6 +662,7 @@ class ReportFormViewModel extends ChangeNotifier {
     }
   }
   
+  // ignore: unused_element
   Future<void> _savePhotos(String reporteId) async {
     // Guardar paths de fotos al draft local
     // Las fotos reales se subirán al hacer submit
@@ -539,7 +688,9 @@ class ReportFormViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final targetId = reporteId ?? _reporte?.id.toString();
+      // Usar el key del draft actual (piscinaId_YYYYMMDD) como ID
+      // El draft ya está guardado en el mismo box que usa ReportLocalDataSource
+      final targetId = _currentDraftKey;
       if (targetId == null) {
         _errorMessage = 'Error: no se pudo determinar el ID del reporte';
         _state = ReportFormState.error;
@@ -556,6 +707,9 @@ class ReportFormViewModel extends ChangeNotifier {
         notifyListeners();
         return false;
       }
+
+      // Marcar el draft como completado para que aparezca la tilde
+      await _draftService.markCompleted(piscinaId);
 
       _state = ReportFormState.submitted;
       notifyListeners();
