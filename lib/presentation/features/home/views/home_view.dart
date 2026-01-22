@@ -27,11 +27,13 @@ class HomeView extends StatefulWidget {
 class _HomeViewState extends State<HomeView> {
   String _greetingName = 'Piletero';
   bool _isSyncing = false;
+  int _pendingDraftsCount = 0;
 
   @override
   void initState() {
     super.initState();
     _loadGreetingName();
+    _loadDraftCount();
     // Cargar catálogos necesarios para Home en background
     appInit.ensureCatalogsForHome();
   }
@@ -45,6 +47,14 @@ class _HomeViewState extends State<HomeView> {
       }
     } catch (_) {
       // Mantener saludo por defecto
+    }
+  }
+
+  void _loadDraftCount() {
+    // Obtener count de drafts en progreso
+    final stats = sl.draftService.getAllStats();
+    if (mounted) {
+      setState(() => _pendingDraftsCount = stats['inProgress'] ?? 0);
     }
   }
 
@@ -139,9 +149,10 @@ class _HomeViewState extends State<HomeView> {
                   mainAxisSpacing: 16,
                   crossAxisSpacing: 16,
                   children: [
-                    _ActionCard(
+                    _ActionCardWithBadge(
                       icon: Icons.add_circle,
                       title: 'Nuevo Reporte',
+                      badgeCount: _pendingDraftsCount,
                       onTap: () => _navigateToNewReport(context),
                     ),
                     _ActionCard(
@@ -180,7 +191,10 @@ class _HomeViewState extends State<HomeView> {
       MaterialPageRoute<void>(
         builder: (_) => const HotelsListView(),
       ),
-    );
+    ).then((_) {
+      // Al volver, refrescar el count de drafts
+      _loadDraftCount();
+    });
   }
 
   void _navigateToReports(BuildContext context) {
@@ -271,6 +285,87 @@ class _ActionCard extends StatelessWidget {
             ),
             textAlign: TextAlign.center,
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Tarjeta de acción con badge para drafts pendientes.
+class _ActionCardWithBadge extends StatelessWidget {
+  const _ActionCardWithBadge({
+    required this.icon,
+    required this.title,
+    required this.onTap,
+    this.badgeCount = 0,
+  });
+
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+  final int badgeCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return AdaptiveCard(
+      margin: EdgeInsets.zero,
+      onTap: onTap,
+      child: Stack(
+        children: [
+          Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 48,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+          // Badge de drafts pendientes
+          if (badgeCount > 0)
+            Positioned(
+              top: 8,
+              right: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: GustaguaColors.warning,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.edit,
+                      size: 12,
+                      color: Colors.white,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '$badgeCount',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );

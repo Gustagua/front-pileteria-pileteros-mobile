@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
+import '../../../../data/services/report_draft_service.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
-import '../../../../domain/repositories/report_repository.dart';
 
 /// Estado de la lista de piscinas.
 enum PoolsState {
@@ -28,15 +28,15 @@ enum PiscinaReportState {
 class PoolsListViewModel extends ChangeNotifier {
   PoolsListViewModel({
     required CatalogRepository catalogRepository,
-    required ReportRepository reportRepository,
+    required ReportDraftService draftService,
     required this.cuentaId,
   })  : _catalogRepository = catalogRepository,
-        _reportRepository = reportRepository {
+        _draftService = draftService {
     loadPools();
   }
 
   final CatalogRepository _catalogRepository;
-  final ReportRepository _reportRepository;
+  final ReportDraftService _draftService;
   final String cuentaId;
 
   PoolsState _state = PoolsState.initial;
@@ -89,8 +89,8 @@ class PoolsListViewModel extends ChangeNotifier {
           .where((p) => p.cuentaId == cuentaId)
           .toList();
       
-      // Cargar estados de reportes
-      await _loadReportStates();
+      // Cargar estados de reportes (síncrono, usa datos en memoria de Hive)
+      _loadReportStates();
       
       _state = PoolsState.loaded;
     } else {
@@ -101,41 +101,31 @@ class PoolsListViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Carga los estados de reportes para las piscinas.
-  Future<void> _loadReportStates() async {
+  /// Carga los estados de reportes para las piscinas usando DraftService.
+  void _loadReportStates() {
     _reportStates.clear();
     _completedCount = 0;
     _inProgressCount = 0;
 
-    for (final piscina in _piscinas) {
-      final piscinaId = piscina.id.toString();
+    // Obtener IDs de piscinas
+    final piscinaIds = _piscinas.map((p) => p.id.toString()).toList();
+    
+    // Obtener estados de todas las piscinas de una vez
+    final states = _draftService.getPoolStates(piscinaIds);
+    
+    for (final entry in states.entries) {
+      final reportState = entry.value;
       
-      // Buscar borrador existente para esta piscina
-      final draftResult = await _reportRepository.getDraftByPiscina(piscinaId);
-      
-      if (draftResult.isSuccess && draftResult.value != null) {
-        final draft = draftResult.value!;
-        
-        // Verificar si el draft es de hoy
-        final now = DateTime.now();
-        final draftDate = draft.realizadoEn;
-        final isToday = draftDate.year == now.year && 
-                        draftDate.month == now.month && 
-                        draftDate.day == now.day;
-        
-        if (isToday) {
-          if (draft.estado == EstadoReporte.enviado) {
-            _reportStates[piscinaId] = PiscinaReportState.completed;
-            _completedCount++;
-          } else {
-            _reportStates[piscinaId] = PiscinaReportState.inProgress;
-            _inProgressCount++;
-          }
-        } else {
-          _reportStates[piscinaId] = PiscinaReportState.notStarted;
-        }
-      } else {
-        _reportStates[piscinaId] = PiscinaReportState.notStarted;
+      // Mapear ReportState del servicio a PiscinaReportState del viewmodel
+      switch (reportState) {
+        case ReportState.notStarted:
+          _reportStates[entry.key] = PiscinaReportState.notStarted;
+        case ReportState.inProgress:
+          _reportStates[entry.key] = PiscinaReportState.inProgress;
+          _inProgressCount++;
+        case ReportState.completed:
+          _reportStates[entry.key] = PiscinaReportState.completed;
+          _completedCount++;
       }
     }
   }
