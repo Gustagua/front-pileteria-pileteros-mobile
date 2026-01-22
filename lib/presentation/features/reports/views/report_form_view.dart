@@ -32,16 +32,46 @@ class ReportFormView extends StatefulWidget {
 
 class _ReportFormViewState extends State<ReportFormView> {
   bool _hasNavigatedBack = false;
+  late TextEditingController _observacionesController;
+  bool _observacionesInitialized = false;
+  bool _listenerAdded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _observacionesController = TextEditingController();
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final viewModel = context.read<ReportFormViewModel>();
-    viewModel.addListener(_onViewModelChanged);
+    
+    // Agregar listener solo una vez
+    if (!_listenerAdded) {
+      viewModel.addListener(_onViewModelChanged);
+      _listenerAdded = true;
+    }
+    
+    // Inicializar el controller cuando el ViewModel esté listo
+    _tryInitializeObservaciones(viewModel);
+  }
+  
+  /// Intenta inicializar el controller de observaciones desde el ViewModel.
+  /// Solo se ejecuta una vez cuando hay un valor para mostrar.
+  void _tryInitializeObservaciones(ReportFormViewModel viewModel) {
+    if (!_observacionesInitialized && 
+        viewModel.isReady && 
+        viewModel.observacionGeneral != null &&
+        viewModel.observacionGeneral!.isNotEmpty) {
+      _observacionesController.text = viewModel.observacionGeneral!;
+      _observacionesInitialized = true;
+    }
   }
 
   @override
   void dispose() {
+    _observacionesController.dispose();
     // Remover listener cuando se destruye el widget
     try {
       final viewModel = context.read<ReportFormViewModel>();
@@ -54,6 +84,10 @@ class _ReportFormViewState extends State<ReportFormView> {
 
   void _onViewModelChanged() {
     final viewModel = context.read<ReportFormViewModel>();
+    
+    // Intentar inicializar observaciones cuando el ViewModel esté listo
+    _tryInitializeObservaciones(viewModel);
+    
     if (viewModel.state == ReportFormState.submitted && !_hasNavigatedBack) {
       _hasNavigatedBack = true;
       // Navegar de vuelta después de mostrar brevemente el estado de éxito
@@ -77,12 +111,17 @@ class _ReportFormViewState extends State<ReportFormView> {
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () async {
-            // Guardar antes de salir si hay cambios
-            if (viewModel.hasChanges) {
+            // Guardar antes de salir si hay cambios (como legacy)
+            final hadChanges = viewModel.hasChanges;
+            
+            if (hadChanges) {
               await viewModel.saveDraft();
             }
+            
             if (context.mounted) {
-              Navigator.of(context).pop(viewModel.hasChanges);
+              // Siempre notificar que hubo cambios si había datos o cambios
+              // para actualizar la lista de piscinas
+              Navigator.of(context).pop(hadChanges || viewModel.hasData);
             }
           },
         ),
@@ -425,9 +464,14 @@ class _ReportFormViewState extends State<ReportFormView> {
     BuildContext context,
     ThemeData theme,
     ReportFormViewModel viewModel,
-    dynamic propiedad,
+    PropiedadPiscina propiedad,
   ) {
-    final currentValue = viewModel.getPropiedadValue(propiedad.id);
+    // Usar propiedadId como key ya que PropiedadPiscina no tiene 'id'
+    final propId = propiedad.propiedadId.toString();
+    final currentValue = viewModel.getPropiedadValue(propId);
+
+    // Obtener información de la propiedad desde el catálogo
+    final propInfo = viewModel.getPropiedadById(propiedad.propiedadId);
 
     return TextFormField(
       initialValue: currentValue?.toString(),
@@ -436,14 +480,13 @@ class _ReportFormViewState extends State<ReportFormView> {
         FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
       ],
       decoration: InputDecoration(
-        labelText: propiedad.propiedad?.nombre ?? 'Medición',
-        prefixIcon: Icon(Icons.straighten),
-        suffixText: propiedad.propiedad?.unidad,
+        labelText: propInfo?.nombre ?? 'Medición',
+        prefixIcon: const Icon(Icons.straighten),
         border: const OutlineInputBorder(),
       ),
       onChanged: (text) {
         final parsed = double.tryParse(text);
-        viewModel.setPropiedadValue(propiedad.id, parsed);
+        viewModel.setPropiedadValue(propId, parsed);
       },
     );
   }
@@ -958,6 +1001,7 @@ class _ReportFormViewState extends State<ReportFormView> {
             ),
             const SizedBox(height: GustaguaSpacing.md),
             TextField(
+              controller: _observacionesController,
               maxLines: 4,
               decoration: const InputDecoration(
                 hintText: 'Observaciones generales del servicio...',
@@ -1031,25 +1075,20 @@ class _ReportFormViewState extends State<ReportFormView> {
       ),
       child: Row(
         children: [
+          // Botón Descartar (como en legacy)
           Expanded(
             child: OutlinedButton(
               onPressed: viewModel.isSaving || viewModel.isSubmitting
                   ? null
-                  : () => _saveDraft(context, viewModel),
-              child: viewModel.isSaving
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Guardar'),
+                  : () => _confirmarDescartar(context, viewModel),
+              child: const Text('Descartar'),
             ),
           ),
           const SizedBox(width: GustaguaSpacing.md),
+          // Botón Guardar Reporte (enviar)
           Expanded(
-            flex: 2,
             child: AdaptiveButton(
-              text: 'Enviar',
+              text: 'Guardar Reporte',
               onPressed: viewModel.canSubmit && !viewModel.isSubmitting
                   ? () => _submit(context, viewModel)
                   : null,
@@ -1059,6 +1098,46 @@ class _ReportFormViewState extends State<ReportFormView> {
         ],
       ),
     );
+  }
+
+  /// Confirma y descarta el borrador (como en legacy).
+  Future<void> _confirmarDescartar(
+    BuildContext context,
+    ReportFormViewModel viewModel,
+  ) async {
+    // Verificar si hay datos ingresados
+    if (viewModel.hasData) {
+      final confirmado = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Confirmar Descarte'),
+          content: const Text(
+            '¿Estás seguro de que quieres descartar? '
+            'Se perderán todos los datos ingresados.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('No'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Sí, descartar'),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmado == true && context.mounted) {
+        // Eliminar el draft
+        await viewModel.deleteDraft();
+        if (context.mounted) {
+          Navigator.of(context).pop(true); // Notificar que hubo cambios
+        }
+      }
+    } else {
+      Navigator.of(context).pop();
+    }
   }
 
   String _formatDateTime(DateTime dateTime) {
@@ -1085,33 +1164,22 @@ class _ReportFormViewState extends State<ReportFormView> {
     }
   }
 
+  /// Envía el reporte directamente (como en legacy, sin confirmación).
   Future<void> _submit(
     BuildContext context,
     ReportFormViewModel viewModel,
   ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Enviar reporte'),
-        content: const Text(
-          '¿Estás seguro de enviar este reporte? '
-          'Una vez enviado no podrás modificarlo.',
+    final success = await viewModel.submit();
+    
+    if (!success && context.mounted) {
+      // Mostrar error si falló
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(viewModel.errorMessage ?? 'Error al enviar'),
+          backgroundColor: Colors.red,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Enviar'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true) {
-      await viewModel.submit();
+      );
     }
+    // La navegación se maneja en _onViewModelChanged cuando state == submitted
   }
 }
