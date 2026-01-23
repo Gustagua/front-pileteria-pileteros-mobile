@@ -43,3 +43,5 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+/apps/pileteria/gpg-mobile/test_hive_e2e
