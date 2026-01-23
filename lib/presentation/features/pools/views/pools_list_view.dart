@@ -90,7 +90,7 @@ class PoolsListViewState extends State<PoolsListView> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Piscinas - $cuentaNombre',
+                'Piscinas - ${widget.cuentaNombre}',
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -295,7 +295,7 @@ class PoolsListViewState extends State<PoolsListView> {
       margin: const EdgeInsets.only(bottom: GustaguaSpacing.md),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => onPiscinaSelected?.call(piscina),
+        onTap: () => widget.onPiscinaSelected?.call(piscina),
         child: Stack(
           children: [
             Column(
