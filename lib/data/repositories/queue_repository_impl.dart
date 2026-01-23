@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:hive/hive.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/core/result.dart';
@@ -8,6 +9,7 @@ import '../../domain/core/retry_policy.dart';
 import '../../domain/repositories/image_upload_repository.dart';
 import '../../domain/repositories/queue_repository.dart';
 import '../../infra/logging/logger_port.dart';
+import '../../infra/storage/adapters/report_draft_model.dart';
 import '../../infra/sync/sync_events.dart';
 import '../../infra/sync/sync_state_bus.dart';
 import '../datasources/queue_datasource.dart';
@@ -20,12 +22,14 @@ class QueueRepositoryImpl implements QueueRepository {
     required ReportRemoteDataSource reportRemoteDataSource,
     required ReportLocalDataSource reportLocalDataSource,
     required ImageUploadRepository imageUploadRepository,
+    required Box<ReportDraftModel> draftsBox,
     LoggerPort? logger,
     UploadRetryPolicy? retryPolicy,
   })  : _queueDataSource = queueDataSource,
         _reportRemoteDataSource = reportRemoteDataSource,
         _reportLocalDataSource = reportLocalDataSource,
         _imageUploadRepository = imageUploadRepository,
+        _draftsBox = draftsBox,
         _logger = logger ?? const NullLogger(),
         _retryPolicy = retryPolicy ?? const UploadRetryPolicy();
 
@@ -33,6 +37,7 @@ class QueueRepositoryImpl implements QueueRepository {
   final ReportRemoteDataSource _reportRemoteDataSource;
   final ReportLocalDataSource _reportLocalDataSource;
   final ImageUploadRepository _imageUploadRepository;
+  final Box<ReportDraftModel> _draftsBox;
   final LoggerPort _logger;
   final UploadRetryPolicy _retryPolicy;
 
@@ -102,9 +107,42 @@ class QueueRepositoryImpl implements QueueRepository {
         // No existe, continuar
       }
 
+      // IMPORTANTE: Forzar lectura fresca desde disco
+      // Hive puede tener una referencia cached al objeto viejo sin las mediciones
+      // Hacemos compact() para forzar escritura y luego leemos
+      await _draftsBox.flush();
+      
+      // Leer el draft y serializar al payload
+      final draft = _draftsBox.get(reporteId);
+      if (draft == null) {
+        return Result.failure(
+          NotFoundFailure(message: 'Draft no encontrado: $reporteId'),
+        );
+      }
+
+      // DEBUG: Log para verificar qué hay en el draft
+      // ignore: avoid_print
+      print('[QueueRepo] enqueue: draft leído key=$reporteId');
+      // ignore: avoid_print
+      print('[QueueRepo] enqueue: draft.mediciones.length=${draft.mediciones.length}');
+      // ignore: avoid_print
+      print('[QueueRepo] enqueue: draft.tareas.length=${draft.tareas.length}');
+
+      // Serializar draft a payload JSON
+      final payload = _serializeDraftToPayload(draft);
+      
+      _logger.info('Enqueuing report with payload', ctx: {
+        'reporteId': reporteId,
+        'mediciones': draft.mediciones.length,
+        'tareas': draft.tareas.length,
+        'productos': draft.productos.length,
+        'fotos': draft.fotosPaths.length,
+      });
+
       final item = QueueItem(
         id: 'queue_${DateTime.now().millisecondsSinceEpoch}',
         reporteId: reporteId,
+        payload: payload.serialize(),
         status: QueueItemStatus.pending,
         createdAt: DateTime.now(),
       );
@@ -114,6 +152,36 @@ class QueueRepositoryImpl implements QueueRepository {
     } catch (e) {
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
+  }
+
+  /// Serializa un draft a ReportUploadPayload.
+  ReportUploadPayload _serializeDraftToPayload(ReportDraftModel draft) {
+    return ReportUploadPayload(
+      localId: draft.localId,
+      piscinaId: draft.piscinaId,
+      cuentaId: draft.cuentaId,
+      fechaVisita: draft.fechaVisita,
+      mediciones: draft.mediciones.map((m) => PayloadMedicion(
+        medicionTipoId: m.medicionTipoId,
+        valorNumerico: m.valorNumerico,
+        valorEnum: m.valorEnum,
+        observacion: m.observacion,
+      )).toList(),
+      tareas: draft.tareas.map((t) => PayloadTarea(
+        tareaId: t.tareaId,
+        completada: t.completada,
+        observacion: t.observacion,
+      )).toList(),
+      productos: draft.productos.map((p) => PayloadProducto(
+        productoId: p.productoId,
+        cantidad: p.cantidad,
+        unidadMedidaId: p.unidadMedidaId,
+        observacion: p.observacion,
+      )).toList(),
+      fotosPaths: draft.fotosPaths,
+      observacionGeneral: draft.observacionGeneral,
+      estadoPiscina: draft.estadoPiscina,
+    );
   }
 
   @override
