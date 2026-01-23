@@ -226,6 +226,7 @@ void _registerHiveAdapters() {
 }
 
 /// Procesa la tarea de upload de reportes.
+/// Lee los datos del PAYLOAD serializado, NO del draftsBox.
 Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
   try {
     // ignore: avoid_print
@@ -263,43 +264,54 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
     // ignore: avoid_print
     print('[GPG/Worker] Autenticado exitosamente');
 
-    // 2. Abrir boxes adicionales (solo si hay pendientes y auth OK)
+    // 2. Abrir boxes adicionales
     final draftsBox = await Hive.openBox<ReportDraftModel>('drafts');
     final mappingsBox = await Hive.openBox<dynamic>('mappings');
 
     // 3. Crear datasource
     final queueDataSource = QueueLocalDataSourceImpl(queueBox: queueBox);
 
-    // 4. Obtener items pendientes
-    final pendingItems = await queueDataSource.getItemsByStatus(
-      domain.QueueItemStatus.pending,
-    );
+    // 4. Obtener items pendientes - estos YA tienen el payload serializado
+    final pendingModels = queueBox.values
+        .where((m) => m.status == QueueItemStatus.pending)
+        .toList();
 
     // ignore: avoid_print
-    print('[GPG/Worker] Found ${pendingItems.length} pending items');
+    print('[GPG/Worker] Found ${pendingModels.length} pending items');
 
     var successCount = 0;
     var errorCount = 0;
 
-    // 5. Procesar cada item
-    for (final item in pendingItems) {
+    // 5. Procesar cada item LEYENDO DEL PAYLOAD
+    for (final model in pendingModels) {
       try {
         // ignore: avoid_print
-        print('[GPG/Worker] Processing item: ${item.id}');
+        print('[GPG/Worker] Processing item: ${model.id}');
 
-        // Obtener el draft
-        final draft = draftsBox.get(item.reporteId);
-        if (draft == null) {
+        // LEER DEL PAYLOAD, NO DEL DRAFT
+        if (model.payload.isEmpty) {
           // ignore: avoid_print
-          print('[GPG/Worker] Draft not found, removing from queue');
-          await queueDataSource.deleteQueueItem(item.id);
+          print('[GPG/Worker] ERROR: Payload vacío para item ${model.id}');
+          await queueDataSource.deleteQueueItem(model.id);
           continue;
+        }
+
+        final payload = domain.ReportUploadPayload.deserialize(model.payload);
+        
+        // DEBUG: Log del payload
+        // ignore: avoid_print
+        print('[GPG/Worker] Payload loaded: ${payload.localId}');
+        print('[GPG/Worker] Payload mediciones: ${payload.mediciones.length}');
+        print('[GPG/Worker] Payload tareas: ${payload.tareas.length}');
+        print('[GPG/Worker] Payload productos: ${payload.productos.length}');
+        for (final m in payload.mediciones) {
+          print('[GPG/Worker]   medicion: tipo=${m.medicionTipoId}, valor=${m.valorNumerico}');
         }
 
         // Subir imágenes primero (esto es lo único que no puede ir en la transacción)
         final uploadedImageUrls = <String>[];
-        for (var i = 0; i < draft.fotosPaths.length; i++) {
-          final localPath = draft.fotosPaths[i];
+        for (var i = 0; i < payload.fotosPaths.length; i++) {
+          final localPath = payload.fotosPaths[i];
           final file = File(localPath);
           
           if (!file.existsSync()) {
@@ -311,7 +323,7 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
           try {
             final timestamp = DateTime.now().millisecondsSinceEpoch;
             final extension = localPath.split('.').last.toLowerCase();
-            final remotePath = 'reportes/${item.reporteId}/${timestamp}_$i.$extension';
+            final remotePath = 'reportes/${model.localId}/${timestamp}_$i.$extension';
 
             await supabase.storage.from('reportes').upload(
               remotePath,
@@ -334,9 +346,8 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
 
         // ====================================================================
         // SUBIDA ATÓMICA: Usar RPC para insertar todo en una transacción
-        // Si falla CUALQUIER parte, no queda NADA en la DB
         // ====================================================================
-        final rpcPayload = _buildRpcPayload(draft, uploadedImageUrls);
+        final rpcPayload = _buildRpcPayloadFromPayload(payload, uploadedImageUrls);
         
         // ignore: avoid_print
         print('[GPG/Worker] Calling submit_reporte RPC...');
@@ -367,14 +378,17 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
         }
 
         // Guardar mapeo local -> remoto
-        await mappingsBox.put('report_${item.reporteId}', remoteId.toString());
+        await mappingsBox.put('report_${model.localId}', remoteId.toString());
 
         // Marcar como completado
-        await queueDataSource.updateStatus(item.id, domain.QueueItemStatus.completed);
+        await queueDataSource.updateStatus(model.id, domain.QueueItemStatus.completed);
 
-        // Actualizar draft como submitted
-        final updatedDraft = draft.copyWith(status: DraftStatus.submitted);
-        await draftsBox.put(item.reporteId, updatedDraft);
+        // Actualizar draft como submitted (si existe)
+        final draft = draftsBox.get(model.localId);
+        if (draft != null) {
+          final updatedDraft = draft.copyWith(status: DraftStatus.submitted);
+          await draftsBox.put(model.localId, updatedDraft);
+        }
 
         successCount++;
         // ignore: avoid_print
@@ -385,12 +399,12 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
         print('[GPG/Worker] Error processing item: $e');
 
         // Incrementar contador de reintentos
-        await queueDataSource.incrementAttemptCount(item.id);
+        await queueDataSource.incrementAttemptCount(model.id);
 
         // Si excedió reintentos, marcar como fallido
-        if (item.attemptCount >= 5) {
+        if (model.retryCount >= 5) {
           await queueDataSource.updateStatus(
-            item.id,
+            model.id,
             domain.QueueItemStatus.failed,
             errorMessage: e.toString(),
           );
@@ -416,53 +430,28 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
   }
 }
 
-/// Construye el payload para la función RPC submit_reporte.
-/// Todo se envía en una sola llamada y se inserta atómicamente.
-Map<String, dynamic> _buildRpcPayload(
-  ReportDraftModel draft,
+/// Construye el payload para la función RPC submit_reporte desde ReportUploadPayload.
+///
+/// NOTA: La RPC ya no usa campos desnormalizados (reactivo_ph, etc).
+/// Solo usa el array de mediciones que se almacena en reporte_mediciones.
+Map<String, dynamic> _buildRpcPayloadFromPayload(
+  domain.ReportUploadPayload payload,
   List<String> imageUrls,
 ) {
-  // Extraer valores desnormalizados para el reporte principal
-  double? reactivoPh;
-  double? reactivoCloro;
-  double? salPpm;
-  double? temperatura;
-  int? porcentajeProduccion;
-
-  for (final medicion in draft.mediciones) {
-    switch (medicion.medicionTipoId) {
-      case 1: // pH
-        reactivoPh = medicion.valorNumerico;
-        break;
-      case 2: // Cloro
-        reactivoCloro = medicion.valorNumerico;
-        break;
-      case 3: // Sal
-        salPpm = medicion.valorNumerico;
-        break;
-      case 4: // Temperatura
-        temperatura = medicion.valorNumerico;
-        break;
-      case 5: // Producción
-        porcentajeProduccion = medicion.valorNumerico?.toInt();
-        break;
-    }
-  }
-
   // Construir arrays para la RPC
-  final medicionesArray = draft.mediciones.map((m) => {
+  final medicionesArray = payload.mediciones.map((m) => {
     'medicion_tipo_id': m.medicionTipoId,
     'valor_decimal': m.valorNumerico,
     'valor_entero': null,
     'valor_enum': m.valorEnum,
   }).toList();
 
-  final tareasArray = draft.tareas.map((t) => {
+  final tareasArray = payload.tareas.map((t) => {
     'tarea_id': int.tryParse(t.tareaId) ?? 0,
     'observacion': t.observacion,
   }).toList();
 
-  final itemsArray = draft.productos.map((p) => {
+  final itemsArray = payload.productos.map((p) => {
     'item_id': int.tryParse(p.productoId) ?? 0,
     'cantidad': p.cantidad,
     'precio_unitario': null,
@@ -474,16 +463,11 @@ Map<String, dynamic> _buildRpcPayload(
   }).toList();
 
   return {
-    'p_piscina_id': int.tryParse(draft.piscinaId) ?? 0,
-    'p_client_local_id': draft.localId,
+    'p_piscina_id': int.tryParse(payload.piscinaId) ?? 0,
+    'p_client_local_id': payload.localId,
     'p_estado': 'enviado',
-    'p_reactivo_ph': reactivoPh,
-    'p_reactivo_cloro': reactivoCloro,
-    'p_sal_ppm': salPpm,
-    'p_temperatura': temperatura,
-    'p_porcentaje_produccion': porcentajeProduccion,
-    'p_observaciones': draft.observacionGeneral,
-    'p_realizado_en': draft.createdAt.toIso8601String(),
+    'p_observaciones': payload.observacionGeneral,
+    'p_realizado_en': payload.fechaVisita.toIso8601String(),
     'p_mediciones': medicionesArray,
     'p_tareas': tareasArray,
     'p_items': itemsArray,
