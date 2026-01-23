@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../viewmodels/settings_viewmodel.dart';
+import 'queue_debug_view.dart';
 
 /// Vista de configuración.
 class SettingsView extends StatelessWidget {
@@ -257,6 +258,17 @@ class SettingsView extends StatelessWidget {
                 ),
               ),
             ),
+          // Botón para vista de debug
+          ListTile(
+            leading: const Icon(Icons.bug_report),
+            title: const Text('Vista de debug'),
+            subtitle: const Text('Ver detalles de la cola'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const QueueDebugView()),
+            ),
+          ),
         ],
       ),
     );
