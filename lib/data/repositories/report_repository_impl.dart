@@ -458,11 +458,6 @@ class ReportRepositoryImpl implements ReportRepository {
       piscinaId: original.piscinaId,
       pileteroId: original.pileteroId,
       estado: estado ?? original.estado,
-      reactivoPh: original.reactivoPh,
-      reactivoCloro: original.reactivoCloro,
-      salPpm: original.salPpm,
-      temperatura: original.temperatura,
-      porcentajeProduccion: original.porcentajeProduccion,
       observaciones: observaciones ?? original.observaciones,
       realizadoEn: original.realizadoEn,
       revisadoEn: original.revisadoEn,
@@ -471,6 +466,13 @@ class ReportRepositoryImpl implements ReportRepository {
       metadata: original.metadata,
       createdAt: original.createdAt,
       updatedAt: DateTime.now(),
+      mediciones: original.mediciones,
+      imagenes: original.imagenes,
+      items: original.items,
+      tareas: original.tareas,
+      piscinaNombre: original.piscinaNombre,
+      cuentaNombre: original.cuentaNombre,
+      pileteroNombre: original.pileteroNombre,
     );
   }
 }
