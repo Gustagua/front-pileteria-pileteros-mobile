@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:gustagua_core/gustagua_core.dart' show EnvironmentConfig;
+
 import '../../domain/core/result.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../infra/logging/logger_port.dart';
+import '../../infra/storage/worker_auth_storage.dart';
 import '../datasources/auth_datasource.dart';
 
 /// Implementación de AuthRepository.
@@ -143,6 +146,16 @@ class AuthRepositoryImpl implements AuthRepository {
       await _localDataSource.saveProfile(profile);
       await _localDataSource.saveRoles(roles);
       await _localDataSource.saveCuentas(cuentas);
+      
+      // Guardar credenciales para workers en background
+      await WorkerAuthStorage.saveCredentials(
+        accessToken: session.accessToken,
+        refreshToken: session.refreshToken,
+        userId: session.userId,
+        expiresAt: session.expiresAt,
+        supabaseUrl: EnvironmentConfig.supabaseUrl,
+        supabaseAnonKey: EnvironmentConfig.supabaseAnonKey,
+      );
       _logger.debug('signInWithEmail: datos guardados', ctx: {
         'step': 10,
         'elapsed_ms': DateTime.now().difference(t0).inMilliseconds,
@@ -177,6 +190,7 @@ class AuthRepositoryImpl implements AuthRepository {
 
       // Limpiar datos locales
       await _localDataSource.clearAll();
+      await WorkerAuthStorage.clearCredentials();
       _authStateController.add(null);
 
       return const Result.success(null);
@@ -228,6 +242,14 @@ class AuthRepositoryImpl implements AuthRepository {
     try {
       final newSession = await _remoteDataSource!.refreshToken();
       await _localDataSource.saveSession(newSession);
+      
+      // Actualizar credenciales para workers
+      await WorkerAuthStorage.updateTokens(
+        accessToken: newSession.accessToken,
+        refreshToken: newSession.refreshToken,
+        expiresAt: newSession.expiresAt,
+      );
+      
       return const Result.success(null);
     } catch (e) {
       return Result.failure(AuthFailure(message: e.toString()));
