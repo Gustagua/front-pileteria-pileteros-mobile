@@ -31,6 +31,10 @@ class ReportRepositoryImpl implements ReportRepository {
     DateTime? desde,
     DateTime? hasta,
     EstadoReporte? estado,
+    int offset = 0,
+    int limit = 20,
+    String orderBy = 'fecha_creado',
+    bool ascending = false,
   }) async {
     // RF5: Los reportes siempre se leen del servidor (live data)
     if (_remoteDataSource == null) {
@@ -47,15 +51,25 @@ class ReportRepositoryImpl implements ReportRepository {
         desde: desde,
         hasta: hasta,
         estado: estado,
+        // TODO: Propagar parámetros de paginación al datasource remoto
+        // offset: offset,
+        // limit: limit,
+        // orderBy: orderBy,
+        // ascending: ascending,
       );
 
-      // Combinar con borradores locales no subidos
-      final locales = await _localDataSource.getLocalReportes();
-      final borradoresNoSubidos = locales.where((r) {
-        return _localDataSource.isLocalId(r.id.toString());
-      }).toList();
+      // Solo agregar borradores locales en la primera página
+      if (offset == 0) {
+        // Combinar con borradores locales no subidos
+        final locales = await _localDataSource.getLocalReportes();
+        final borradoresNoSubidos = locales.where((r) {
+          return _localDataSource.isLocalId(r.id.toString());
+        }).toList();
 
-      return Result.success([...borradoresNoSubidos, ...remotos]);
+        return Result.success([...borradoresNoSubidos, ...remotos]);
+      }
+
+      return Result.success(remotos);
     } catch (e) {
       // Fallback a locales
       final locales = await _localDataSource.getLocalReportes();

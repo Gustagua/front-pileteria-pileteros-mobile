@@ -16,10 +16,18 @@ abstract interface class ReportRepository {
   /// [desde] filtra reportes desde una fecha.
   /// [hasta] filtra reportes hasta una fecha.
   /// [estado] filtra por estado específico.
+  /// [offset] offset de paginación (default: 0).
+  /// [limit] cantidad de registros (default: 20).
+  /// [orderBy] campo por el cual ordenar (default: 'fecha_creado').
+  /// [ascending] orden ascendente o descendente (default: false).
   Future<Result<List<Reporte>, Failure>> getReportes({
     DateTime? desde,
     DateTime? hasta,
     EstadoReporte? estado,
+    int offset = 0,
+    int limit = 20,
+    String orderBy = 'fecha_creado',
+    bool ascending = false,
   });
 
   /// Obtiene un reporte por ID (local o remoto).
