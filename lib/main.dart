@@ -1,14 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 
 import 'core/service_locator.dart';
 import 'infra/bootstrap/app_initialization_service.dart';
+import 'infra/notifications/notification_service.dart';
 import 'presentation/features/features.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Inicializar datos de locale para DateFormat
+  await initializeDateFormatting('es');
+
+  // Inicializar notificaciones locales
+  await NotificationService.instance.initialize();
 
   // Configurar entorno (cambiar para staging/production)
   EnvironmentConfig.setEnvironment(GustaguaEnvironment.local);
@@ -64,6 +72,7 @@ class _AppRootState extends State<_AppRoot> {
   void initState() {
     super.initState();
     _checkAuth();
+    _requestNotificationPermissions();
   }
 
   Future<void> _checkAuth() async {
@@ -73,6 +82,15 @@ class _AppRootState extends State<_AppRoot> {
         _isAuthenticated = isAuth;
         _isLoading = false;
       });
+    }
+  }
+  
+  /// Solicita permisos de notificación si no están concedidos.
+  /// Android 13+ requiere solicitar explícitamente.
+  Future<void> _requestNotificationPermissions() async {
+    final hasPermission = await NotificationService.instance.hasPermission();
+    if (!hasPermission) {
+      await NotificationService.instance.requestPermissions();
     }
   }
 
