@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/core/result.dart';
+import '../../domain/core/retry_policy.dart';
 import '../../domain/repositories/image_upload_repository.dart';
 import '../../domain/repositories/queue_repository.dart';
+import '../../infra/logging/logger_port.dart';
 import '../datasources/queue_datasource.dart';
 import '../datasources/report_datasource.dart';
 
@@ -13,25 +18,29 @@ class QueueRepositoryImpl implements QueueRepository {
     required ReportRemoteDataSource reportRemoteDataSource,
     required ReportLocalDataSource reportLocalDataSource,
     required ImageUploadRepository imageUploadRepository,
+    LoggerPort? logger,
+    UploadRetryPolicy? retryPolicy,
   })  : _queueDataSource = queueDataSource,
         _reportRemoteDataSource = reportRemoteDataSource,
         _reportLocalDataSource = reportLocalDataSource,
-        _imageUploadRepository = imageUploadRepository;
+        _imageUploadRepository = imageUploadRepository,
+        _logger = logger ?? NullLogger(),
+        _retryPolicy = retryPolicy ?? const UploadRetryPolicy();
 
   final QueueLocalDataSource _queueDataSource;
   final ReportRemoteDataSource _reportRemoteDataSource;
   final ReportLocalDataSource _reportLocalDataSource;
   final ImageUploadRepository _imageUploadRepository;
+  final LoggerPort _logger;
+  final UploadRetryPolicy _retryPolicy;
 
   /// Controllers para streams reactivos.
   final _queueController = StreamController<List<QueueItem>>.broadcast();
   final _completedController = StreamController<QueueItem>.broadcast();
 
-  /// Máximo de reintentos antes de marcar como fallido permanente.
-  static const int maxRetries = 5;
-
-  /// Base del backoff exponencial (en segundos).
-  static const int backoffBaseSeconds = 30;
+  /// Máximo de reintentos para errores que SÍ tienen límite (errores desconocidos).
+  /// NOTA: Errores de red/servidor NO tienen límite (reintentan indefinidamente).
+  static const int maxRetriesForUnknownErrors = 10;
 
   @override
   Future<Result<List<QueueItem>, Failure>> getQueueItems() async {
@@ -123,24 +132,70 @@ class QueueRepositoryImpl implements QueueRepository {
   Future<Result<int, Failure>> processAll() async {
     try {
       var successCount = 0;
+      var processedIds = <String>{};
 
-      while (true) {
-        final next = await _queueDataSource.getNextPending();
-        if (next == null) break;
+      // Obtener todos los items pending una sola vez
+      final pendingItems = await _queueDataSource.getItemsByStatus(
+        QueueItemStatus.pending,
+      );
+      
+      _logger.info('Processing queue', ctx: {
+        'pending_count': pendingItems.length,
+      });
+      
+      if (pendingItems.isEmpty) {
+        _logger.debug('Queue is empty, nothing to process');
+        return const Result.success(0);
+      }
+
+      // Ordenar por fecha de creación (FIFO)
+      pendingItems.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+      for (final item in pendingItems) {
+        // Evitar procesar el mismo item dos veces
+        if (processedIds.contains(item.id)) continue;
+        processedIds.add(item.id);
 
         // Verificar si debe esperar por backoff
-        if (_shouldWaitForBackoff(next)) {
+        if (_shouldWaitForBackoff(item)) {
+          _logger.debug('Skipping item due to backoff', ctx: {
+            'item_id': item.id,
+            'reporte_id': item.reporteId,
+            'attempt_count': item.attemptCount,
+          });
           continue;
         }
 
-        final result = await _processItem(next);
+        _logger.info('Processing queue item', ctx: {
+          'item_id': item.id,
+          'reporte_id': item.reporteId,
+          'attempt_count': item.attemptCount,
+        });
+
+        final result = await _processItem(item);
         if (result.isSuccess && result.value == true) {
           successCount++;
+          _logger.info('Queue item processed successfully', ctx: {
+            'item_id': item.id,
+            'reporte_id': item.reporteId,
+          });
+        } else if (result.isFailure) {
+          _logger.warn('Queue item failed', ctx: {
+            'item_id': item.id,
+            'reporte_id': item.reporteId,
+            'error': result.error.message,
+          });
         }
       }
 
+      _logger.info('Queue processing completed', ctx: {
+        'success_count': successCount,
+        'total_processed': processedIds.length,
+      });
+
       return Result.success(successCount);
-    } catch (e) {
+    } catch (e, st) {
+      _logger.error('Queue processing failed', exception: e, stackTrace: st);
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -191,40 +246,84 @@ class QueueRepositoryImpl implements QueueRepository {
   // ══════════════════════════════════════════════════════════════════════════
 
   Future<Result<bool, Failure>> _processItem(QueueItem item) async {
+    final stopwatch = Stopwatch()..start();
+    
     try {
+      _logger.debug('Starting item processing', ctx: {
+        'item_id': item.id,
+        'reporte_id': item.reporteId,
+        'attempt': item.attemptCount + 1,
+      });
+      
       // Marcar como uploading
       await _queueDataSource.updateStatus(item.id, QueueItemStatus.uploading);
 
       // Obtener el reporte local
       final reporte = await _reportLocalDataSource.getReporteById(item.reporteId);
       if (reporte == null) {
+        _logger.warn('Report not found, removing from queue', ctx: {
+          'item_id': item.id,
+          'reporte_id': item.reporteId,
+        });
         // Si el reporte no existe, eliminar de cola
         await _queueDataSource.deleteQueueItem(item.id);
         return const Result.success(false);
       }
       
-      // Obtener imágenes locales del reporte
+      // ═══════════════════════════════════════════════════════════════════════
+      // PASO 1: Subir TODAS las imágenes primero (pseudo-transaccional)
+      // Si falla cualquier imagen, NO subimos el reporte.
+      // ═══════════════════════════════════════════════════════════════════════
       final localImagenes = await _reportLocalDataSource.getReporteImagenes(item.reporteId);
+      _logger.debug('Found local images', ctx: {
+        'count': localImagenes.length,
+        'reporte_id': item.reporteId,
+      });
       
-      // Subir imágenes primero (si hay) usando ImageUploadRepository
       final uploadedUrls = <String>[];
       for (var i = 0; i < localImagenes.length; i++) {
         final imagen = localImagenes[i];
-        // imagen.url aquí es el path local
+        _logger.debug('Uploading image', ctx: {
+          'index': i + 1,
+          'total': localImagenes.length,
+          'reporte_id': item.reporteId,
+        });
+        
         final uploadResult = await _imageUploadRepository.uploadImage(
           localPath: imagen.url,
           reportId: item.reporteId,
           index: i,
         );
         
-        uploadResult.when(
-          success: (result) => uploadedUrls.add(result.remoteUrl),
-          failure: (_) {
-            // Log error pero continuar con otras imágenes
-            // Si falla una imagen, no abortar todo el reporte
-          },
-        );
+        // Si falla una imagen, abortar TODO el upload del reporte
+        if (uploadResult.isFailure) {
+          final failure = uploadResult.error;
+          _logger.warn('Image upload failed, aborting report upload', ctx: {
+            'index': i,
+            'error': failure.message,
+            'reporte_id': item.reporteId,
+            'is_transient': failure.isTransient,
+          });
+          
+          return await _handleFailure(item, failure, stopwatch);
+        }
+        
+        final uploadedUrl = uploadResult.value.remoteUrl;
+        uploadedUrls.add(uploadedUrl);
+        _logger.debug('Image uploaded', ctx: {
+          'index': i + 1,
+          'url': uploadedUrl,
+        });
       }
+
+      // ═══════════════════════════════════════════════════════════════════════
+      // PASO 2: Subir el reporte y tablas relacionadas (transacción en servidor)
+      // Solo llegamos aquí si TODAS las imágenes se subieron exitosamente.
+      // ═══════════════════════════════════════════════════════════════════════
+      _logger.debug('Uploading report to server', ctx: {
+        'reporte_id': item.reporteId,
+        'images_uploaded': uploadedUrls.length,
+      });
 
       // Intentar subir reporte
       final serverReporte = await _reportRemoteDataSource.uploadReporte(
@@ -232,13 +331,14 @@ class QueueRepositoryImpl implements QueueRepository {
         item.reporteId,
       );
 
-      // Guardar mapeo de IDs
+      // ═══════════════════════════════════════════════════════════════════════
+      // ÉXITO: Guardar mapeo y marcar completado
+      // ═══════════════════════════════════════════════════════════════════════
       await _reportLocalDataSource.saveIdMapping(
         item.reporteId,
         serverReporte.id.toString(),
       );
 
-      // Marcar como completado
       await _queueDataSource.updateStatus(item.id, QueueItemStatus.completed);
       
       // Notificar completado
@@ -253,41 +353,353 @@ class QueueRepositoryImpl implements QueueRepository {
       _completedController.add(completedItem);
       await _notifyQueueChanged();
 
-      // Actualizar reporte local con ID del servidor
-      // (opcional: se puede eliminar el local)
+      stopwatch.stop();
+      _logger.info('Report uploaded successfully', ctx: {
+        'item_id': item.id,
+        'reporte_id': item.reporteId,
+        'server_id': serverReporte.id,
+        'duration_ms': stopwatch.elapsedMilliseconds,
+        'images_count': uploadedUrls.length,
+      });
 
       return const Result.success(true);
-    } catch (e) {
-      // Incrementar contador de intentos
-      await _queueDataSource.incrementAttemptCount(item.id);
-
-      final newAttemptCount = item.attemptCount + 1;
-      final newStatus = newAttemptCount >= maxRetries
-          ? QueueItemStatus.failed
-          : QueueItemStatus.pending;
-
-      await _queueDataSource.updateStatus(
-        item.id,
-        newStatus,
-        errorMessage: e.toString(),
-      );
-
-      return const Result.success(false);
+    } catch (e, st) {
+      // Clasificar el error y decidir qué hacer
+      final failure = _classifyException(e, st);
+      return await _handleFailure(item, failure, stopwatch);
     }
   }
 
+  /// Clasifica una excepción en el Failure apropiado.
+  Failure _classifyException(Object error, StackTrace st) {
+    _logger.debug('Classifying exception', ctx: {
+      'type': error.runtimeType.toString(),
+      'message': error.toString(),
+    });
+
+    // 1. Errores de red (sin conexión, timeout)
+    if (error is SocketException) {
+      return NetworkFailure(
+        message: 'Sin conexión a internet',
+        details: error,
+      );
+    }
+    
+    if (error is TimeoutException) {
+      return NetworkFailure(
+        message: 'Tiempo de espera agotado',
+        isTimeout: true,
+        details: error,
+      );
+    }
+
+    // 2. Errores de Supabase (incluye HTTP status codes)
+    if (error is PostgrestException) {
+      final code = error.code;
+      final message = error.message;
+      
+      // 409 Conflict (PGRST116 = unique violation en PostgREST)
+      if (code == 'PGRST116' || code == '23505' || message.contains('duplicate') || message.contains('already exists')) {
+        return ConflictFailure(
+          message: 'El reporte ya existe en el servidor',
+          details: error,
+        );
+      }
+      
+      // 401/403 Auth errors
+      if (code == 'PGRST301' || code == '42501') {
+        return AuthFailure(
+          message: 'Error de autenticación: $message',
+          isExpiredToken: true,
+          details: error,
+        );
+      }
+      
+      // Otros errores de Postgres (generalmente 500)
+      return ServerFailure(
+        message: 'Error del servidor: $message',
+        statusCode: 500,
+        details: error,
+      );
+    }
+    
+    if (error is AuthException) {
+      final message = error.message.toLowerCase();
+      final isExpired = message.contains('expired') || 
+                        message.contains('invalid') ||
+                        message.contains('refresh');
+      return AuthFailure(
+        message: error.message,
+        isExpiredToken: isExpired,
+        details: error,
+      );
+    }
+    
+    if (error is StorageException) {
+      final statusCodeStr = error.statusCode;
+      final statusCode = statusCodeStr != null ? int.tryParse(statusCodeStr) : null;
+      
+      if (statusCode != null) {
+        // Storage devuelve HTTP status codes reales
+        if (statusCode == 409) {
+          return ConflictFailure(
+            message: 'El archivo ya existe',
+            details: error,
+          );
+        }
+        if (statusCode >= 500) {
+          return ServerFailure(
+            message: 'Error de almacenamiento (R2)',
+            statusCode: statusCode,
+            details: error,
+          );
+        }
+        if (statusCode == 401 || statusCode == 403) {
+          return AuthFailure(
+            message: 'Sin permisos para subir archivos',
+            details: error,
+          );
+        }
+      }
+      // Por defecto, errores de storage son transitorios (R2 caído)
+      return ServerFailure(
+        message: 'Error de almacenamiento: ${error.message}',
+        statusCode: statusCode ?? 500,
+        details: error,
+      );
+    }
+
+    // 3. Errores HTTP genéricos
+    if (error.toString().contains('SocketException') ||
+        error.toString().contains('Connection refused') ||
+        error.toString().contains('Network is unreachable') ||
+        error.toString().contains('No address associated')) {
+      return NetworkFailure(
+        message: 'Error de conexión',
+        details: error,
+      );
+    }
+
+    // 4. Error desconocido - marcar como transitorio por seguridad
+    _logger.warn('Unknown error type, treating as transient', ctx: {
+      'type': error.runtimeType.toString(),
+      'message': error.toString(),
+      'stack': st.toString().split('\n').take(5).join('\n'),
+    });
+    
+    return UnexpectedFailure(
+      message: error.toString(),
+      details: {'error': error, 'stackTrace': st},
+    );
+  }
+
+  /// Maneja un failure aplicando la política de reintentos.
+  Future<Result<bool, Failure>> _handleFailure(
+    QueueItem item,
+    Failure failure,
+    Stopwatch stopwatch,
+  ) async {
+    stopwatch.stop();
+    
+    // Incrementar contador de intentos
+    await _queueDataSource.incrementAttemptCount(item.id);
+    final newAttemptCount = item.attemptCount + 1;
+
+    // Consultar la política de reintentos
+    final decision = _retryPolicy.decide(newAttemptCount, failure);
+    
+    _logger.debug('Retry decision', ctx: {
+      'item_id': item.id,
+      'attempt': newAttemptCount,
+      'failure_type': failure.runtimeType.toString(),
+      'is_transient': failure.isTransient,
+      'decision': decision.runtimeType.toString(),
+    });
+
+    return switch (decision) {
+      TreatAsSuccess(existingId: final existingId) => 
+        await _handleConflictAsSuccess(item, existingId, stopwatch),
+      
+      AbortRetry(reason: final reason) =>
+        await _handlePermanentFailure(item, failure, reason, stopwatch),
+      
+      RefreshSession() =>
+        await _handleSessionRefresh(item, failure, stopwatch),
+      
+      RetryUntilConnected(delay: final delay) =>
+        await _handleTransientFailure(item, failure, delay, isIndefinite: true, stopwatch: stopwatch),
+      
+      RetryAfter(delay: final delay) =>
+        await _handleTransientFailure(item, failure, delay, isIndefinite: false, stopwatch: stopwatch),
+    };
+  }
+
+  /// Maneja un 409 Conflict como éxito (idempotencia).
+  Future<Result<bool, Failure>> _handleConflictAsSuccess(
+    QueueItem item,
+    String? existingId,
+    Stopwatch stopwatch,
+  ) async {
+    _logger.info('Report already exists (409), treating as success', ctx: {
+      'item_id': item.id,
+      'reporte_id': item.reporteId,
+      'existing_server_id': existingId,
+      'duration_ms': stopwatch.elapsedMilliseconds,
+    });
+
+    // Si tenemos el ID del servidor existente, guardarlo
+    if (existingId != null) {
+      await _reportLocalDataSource.saveIdMapping(item.reporteId, existingId);
+    }
+
+    await _queueDataSource.updateStatus(item.id, QueueItemStatus.completed);
+    
+    final completedItem = QueueItem(
+      id: item.id,
+      reporteId: item.reporteId,
+      status: QueueItemStatus.completed,
+      createdAt: item.createdAt,
+      lastAttemptAt: DateTime.now(),
+      attemptCount: item.attemptCount,
+    );
+    _completedController.add(completedItem);
+    await _notifyQueueChanged();
+
+    return const Result.success(true);
+  }
+
+  /// Maneja un error permanente (no reintentar).
+  Future<Result<bool, Failure>> _handlePermanentFailure(
+    QueueItem item,
+    Failure failure,
+    String reason,
+    Stopwatch stopwatch,
+  ) async {
+    _logger.error('Permanent failure, aborting', ctx: {
+      'item_id': item.id,
+      'reporte_id': item.reporteId,
+      'reason': reason,
+      'failure': failure.message,
+      'duration_ms': stopwatch.elapsedMilliseconds,
+    });
+
+    await _queueDataSource.updateStatus(
+      item.id,
+      QueueItemStatus.failed,
+      errorMessage: reason,
+    );
+    await _notifyQueueChanged();
+
+    return Result.failure(failure);
+  }
+
+  /// Maneja un error transitorio (reintentar después de backoff).
+  Future<Result<bool, Failure>> _handleTransientFailure(
+    QueueItem item,
+    Failure failure,
+    Duration delay, {
+    required bool isIndefinite,
+    required Stopwatch stopwatch,
+  }) async {
+    final newAttemptCount = item.attemptCount + 1;
+    
+    // Para errores transitorios con límite, verificar si excedimos
+    if (!isIndefinite && newAttemptCount >= maxRetriesForUnknownErrors) {
+      return _handlePermanentFailure(
+        item,
+        failure,
+        'Máximo de reintentos alcanzado ($maxRetriesForUnknownErrors)',
+        stopwatch,
+      );
+    }
+
+    _logger.warn('Transient failure, will retry', ctx: {
+      'item_id': item.id,
+      'reporte_id': item.reporteId,
+      'attempt': newAttemptCount,
+      'retry_in_seconds': delay.inSeconds,
+      'is_indefinite': isIndefinite,
+      'failure': failure.message,
+      'duration_ms': stopwatch.elapsedMilliseconds,
+    });
+
+    await _queueDataSource.updateStatus(
+      item.id,
+      QueueItemStatus.pending,
+      errorMessage: 'Reintentando en ${delay.inSeconds}s: ${failure.message}',
+    );
+    await _notifyQueueChanged();
+
+    return const Result.success(false);
+  }
+
+  /// Maneja un error de sesión expirada intentando refresh.
+  Future<Result<bool, Failure>> _handleSessionRefresh(
+    QueueItem item,
+    Failure failure,
+    Stopwatch stopwatch,
+  ) async {
+    _logger.info('Session expired, attempting refresh', ctx: {
+      'item_id': item.id,
+      'reporte_id': item.reporteId,
+    });
+
+    try {
+      // Intentar refresh de sesión
+      final supabase = Supabase.instance.client;
+      await supabase.auth.refreshSession();
+      
+      _logger.info('Session refreshed successfully', ctx: {
+        'item_id': item.id,
+      });
+      
+      // Dejar en pending para reintentar inmediatamente
+      await _queueDataSource.updateStatus(
+        item.id,
+        QueueItemStatus.pending,
+        errorMessage: 'Sesión renovada, reintentando...',
+      );
+      await _notifyQueueChanged();
+      
+      return const Result.success(false);
+    } catch (refreshError) {
+      _logger.error('Session refresh failed', ctx: {
+        'item_id': item.id,
+        'error': refreshError.toString(),
+      });
+      
+      // Si falla el refresh, tratar como error transitorio
+      return _handleTransientFailure(
+        item,
+        AuthFailure(message: 'No se pudo renovar la sesión'),
+        const Duration(seconds: 60),
+        isIndefinite: true,
+        stopwatch: stopwatch,
+      );
+    }
+  }
+
+  /// Verifica si el item debe esperar por backoff antes de reintentar.
   bool _shouldWaitForBackoff(QueueItem item) {
     if (item.lastAttemptAt == null || item.attemptCount == 0) {
       return false;
     }
 
-    // Backoff exponencial: 30s, 60s, 120s, 240s, 480s
-    final backoffSeconds = backoffBaseSeconds * (1 << (item.attemptCount - 1));
-    final nextAttempt = item.lastAttemptAt!.add(
-      Duration(seconds: backoffSeconds),
-    );
-
-    return DateTime.now().isBefore(nextAttempt);
+    // Usar la política de reintentos para calcular el delay con jitter
+    final delay = _retryPolicy.calculateDelayWithJitter(item.attemptCount - 1);
+    final nextAttempt = item.lastAttemptAt!.add(delay);
+    final shouldWait = DateTime.now().isBefore(nextAttempt);
+    
+    if (shouldWait) {
+      _logger.debug('Backoff active', ctx: {
+        'item_id': item.id,
+        'attempt': item.attemptCount,
+        'delay_seconds': delay.inSeconds,
+        'next_attempt': nextAttempt.toIso8601String(),
+      });
+    }
+    
+    return shouldWait;
   }
 
   // ══════════════════════════════════════════════════════════════════════════

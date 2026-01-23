@@ -366,6 +366,7 @@ class ServiceLocator {
       reportRemoteDataSource: _createDummyRemoteDataSource(),
       reportLocalDataSource: _reportLocalDataSource,
       imageUploadRepository: _imageUploadRepository,
+      logger: _logger,
     );
 
     _reportRepository = ReportRepositoryImpl(
