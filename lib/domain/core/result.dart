@@ -97,20 +97,23 @@ final class Success<T, E extends Failure> extends Result<T, E> {
 
 /// Resultado fallido.
 final class Fail<T, E extends Failure> extends Result<T, E> {
-  const Fail(this.error);
+  const Fail(this._error);
 
-  final E error;
+  final E _error;
+
+  @override
+  E get error => _error;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is Fail<T, E> && error == other.error;
+      other is Fail<T, E> && _error == other._error;
 
   @override
-  int get hashCode => error.hashCode;
+  int get hashCode => _error.hashCode;
 
   @override
-  String toString() => 'Failure($error)';
+  String toString() => 'Failure($_error)';
 }
 
 /// Base para todos los errores de dominio.
@@ -124,6 +127,10 @@ abstract class Failure {
   final String message;
   final String? code;
   final Object? details;
+  
+  /// Si el error es transitorio (red, servidor caído) y debe reintentarse.
+  /// Los errores permanentes (validación, 404) NO deben reintentarse.
+  bool get isTransient => false;
 
   @override
   String toString() => 'Failure(message: $message, code: $code)';
@@ -134,30 +141,71 @@ abstract class Failure {
 // ════════════════════════════════════════════════════════════════════════════
 
 /// Error de red (sin conexión, timeout, etc.)
+/// SIEMPRE debe reintentarse hasta que haya conectividad.
 class NetworkFailure extends Failure {
   const NetworkFailure({
     super.message = 'Error de conexión',
     super.code,
     super.details,
+    this.isTimeout = false,
   });
+
+  final bool isTimeout;
+  
+  @override
+  bool get isTransient => true;
 }
 
-/// Error del servidor (5xx, error en respuesta)
+/// Error del servidor (5xx, error en respuesta, Supabase caído, R2 caído)
+/// SIEMPRE debe reintentarse - el servidor puede recuperarse.
 class ServerFailure extends Failure {
   const ServerFailure({
     super.message = 'Error del servidor',
     super.code,
     super.details,
+    this.statusCode,
   });
+
+  final int? statusCode;
+  
+  @override
+  bool get isTransient => true;
 }
 
-/// Error de autenticación
+/// Error de autenticación (401)
+/// Debe intentar refresh de token y reintentar.
 class AuthFailure extends Failure {
   const AuthFailure({
     super.message = 'Error de autenticación',
     super.code,
     super.details,
+    this.isExpiredToken = false,
   });
+
+  final bool isExpiredToken;
+  
+  @override
+  bool get isTransient => isExpiredToken; // Si es token expirado, se puede recuperar
+}
+
+/// Error de conflicto (409) - El recurso ya existe.
+/// En sistema idempotente, esto es ÉXITO.
+class ConflictFailure extends Failure {
+  const ConflictFailure({
+    super.message = 'El recurso ya existe',
+    super.code,
+    super.details,
+    this.existingResourceId,
+  });
+
+  /// ID del recurso que ya existe en el servidor.
+  final String? existingResourceId;
+  
+  @override
+  bool get isTransient => false;
+  
+  /// En sistema idempotente, 409 se trata como éxito.
+  bool get treatAsSuccess => true;
 }
 
 /// Error de caché/storage local
@@ -167,9 +215,13 @@ class CacheFailure extends Failure {
     super.code,
     super.details,
   });
+  
+  @override
+  bool get isTransient => false;
 }
 
-/// Error de validación de datos
+/// Error de validación de datos (400 Bad Request)
+/// NUNCA debe reintentarse - los datos son inválidos.
 class ValidationFailure extends Failure {
   const ValidationFailure({
     required super.message,
@@ -179,22 +231,33 @@ class ValidationFailure extends Failure {
   });
 
   final String? field;
+  
+  @override
+  bool get isTransient => false;
 }
 
-/// Recurso no encontrado
+/// Recurso no encontrado (404)
+/// NO debe reintentarse - el recurso no existe.
 class NotFoundFailure extends Failure {
   const NotFoundFailure({
     super.message = 'Recurso no encontrado',
     super.code,
     super.details,
   });
+  
+  @override
+  bool get isTransient => false;
 }
 
 /// Error inesperado (catch-all)
+/// Por defecto se reintenta porque puede ser transitorio.
 class UnexpectedFailure extends Failure {
   const UnexpectedFailure({
     super.message = 'Error inesperado',
     super.code,
     super.details,
   });
+  
+  @override
+  bool get isTransient => true; // Por seguridad, reintentar
 }
