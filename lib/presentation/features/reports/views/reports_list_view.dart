@@ -497,10 +497,11 @@ class _ReportCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     // Chips de mediciones (usa MedicionChip de gustagua_ui)
+                    // Usa getters del modelo que leen de reporte.mediciones
                     MedicionesChipRow(
-                      ph: reporte.reactivoPh,
-                      cloro: reporte.reactivoCloro,
-                      sal: reporte.salPpm,
+                      ph: reporte.ph,
+                      cloro: reporte.cloroLibre,
+                      sal: reporte.salPpm?.toInt(),
                       temperatura: reporte.temperatura,
                     ),
                     const SizedBox(height: 4),

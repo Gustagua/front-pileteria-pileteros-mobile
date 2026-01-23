@@ -475,30 +475,31 @@ class _ReportDetailViewState extends State<ReportDetailView> {
             ),
             const SizedBox(height: 16),
             // Mediciones en fila compacta con colores
+            // Usa getters helper del modelo (ph, cloroLibre, salPpm, temperatura, produccionCloro)
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                if (_reporte.reactivoPh != null)
+                if (_reporte.ph != null)
                   _buildCompactMedicion(
                     theme,
                     'pH',
-                    _reporte.reactivoPh!.toStringAsFixed(1),
-                    _getPhColor(_reporte.reactivoPh!),
+                    _reporte.ph!.toStringAsFixed(1),
+                    _getPhColor(_reporte.ph!),
                   ),
-                if (_reporte.reactivoCloro != null)
+                if (_reporte.cloroLibre != null)
                   _buildCompactMedicion(
                     theme,
                     'Cloro',
-                    '${_reporte.reactivoCloro!.toStringAsFixed(1)} ppm',
-                    _getCloroColor(_reporte.reactivoCloro!),
+                    '${_reporte.cloroLibre!.toStringAsFixed(1)} ppm',
+                    _getCloroColor(_reporte.cloroLibre!),
                   ),
                 if (_reporte.salPpm != null)
                   _buildCompactMedicion(
                     theme,
                     'Sal',
-                    '${_reporte.salPpm} ppm',
-                    _getSalColor(_reporte.salPpm!.toDouble()),
+                    '${_reporte.salPpm!.toInt()} ppm',
+                    _getSalColor(_reporte.salPpm!),
                   ),
                 if (_reporte.temperatura != null)
                   _buildCompactMedicion(
@@ -507,11 +508,11 @@ class _ReportDetailViewState extends State<ReportDetailView> {
                     '${_reporte.temperatura!.toStringAsFixed(1)} °C',
                     _getTempColor(_reporte.temperatura!),
                   ),
-                if (_reporte.porcentajeProduccion != null)
+                if (_reporte.produccionCloro != null)
                   _buildCompactMedicion(
                     theme,
                     'Prod.',
-                    '${_reporte.porcentajeProduccion}%',
+                    '${_reporte.produccionCloro}%',
                     theme.colorScheme.secondary,
                   ),
               ],

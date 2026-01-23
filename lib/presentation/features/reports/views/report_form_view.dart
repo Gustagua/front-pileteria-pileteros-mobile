@@ -4,6 +4,7 @@ import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../domain/entities/medicion.dart';
 import '../viewmodels/report_form_viewmodel.dart';
 
 /// Vista de formulario de reporte.
@@ -425,12 +426,12 @@ class _ReportFormViewState extends State<ReportFormView> {
             ),
             const SizedBox(height: GustaguaSpacing.md),
 
-            // Si hay propiedades configuradas, mostrarlas
-            if (viewModel.propiedades.isNotEmpty)
-              ...viewModel.propiedades.map(
-                (p) => Padding(
+            // Si hay tipos de medición configurados, mostrarlos
+            if (viewModel.medicionTipos.isNotEmpty)
+              ...viewModel.medicionTipos.map(
+                (medicion) => Padding(
                   padding: const EdgeInsets.only(bottom: GustaguaSpacing.md),
-                  child: _buildMedicionField(context, theme, viewModel, p),
+                  child: _buildMedicionField(context, theme, viewModel, medicion),
                 ),
               )
             else
@@ -464,14 +465,9 @@ class _ReportFormViewState extends State<ReportFormView> {
     BuildContext context,
     ThemeData theme,
     ReportFormViewModel viewModel,
-    PropiedadPiscina propiedad,
+    MedicionTipo medicion,
   ) {
-    // Usar propiedadId como key ya que PropiedadPiscina no tiene 'id'
-    final propId = propiedad.propiedadId.toString();
-    final currentValue = viewModel.getPropiedadValue(propId);
-
-    // Obtener información de la propiedad desde el catálogo
-    final propInfo = viewModel.getPropiedadById(propiedad.propiedadId);
+    final currentValue = viewModel.getMedicionValue(medicion.id);
 
     return TextFormField(
       initialValue: currentValue?.toString(),
@@ -480,13 +476,15 @@ class _ReportFormViewState extends State<ReportFormView> {
         FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
       ],
       decoration: InputDecoration(
-        labelText: propInfo?.nombre ?? 'Medición',
+        labelText: medicion.nombre,
+        helperText: medicion.helperText,
+        suffixText: medicion.unidad,
         prefixIcon: const Icon(Icons.straighten),
         border: const OutlineInputBorder(),
       ),
       onChanged: (text) {
         final parsed = double.tryParse(text);
-        viewModel.setPropiedadValue(propId, parsed);
+        viewModel.setMedicionValue(medicion.id, parsed);
       },
     );
   }
