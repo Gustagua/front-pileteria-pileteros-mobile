@@ -10,6 +10,8 @@ import 'package:share_plus/share_plus.dart';
 import '../../../../core/service_locator.dart';
 import '../../../../data/services/failed_report_exporter.dart';
 import '../../../../domain/repositories/queue_repository.dart';
+import '../../../../infra/sync/sync_events.dart';
+import '../../../../infra/sync/sync_state_bus.dart';
 
 /// Vista de debug para inspeccionar la cola de subida.
 ///
@@ -31,6 +33,7 @@ class _QueueDebugViewState extends State<QueueDebugView> {
   String? _error;
   Timer? _refreshTimer;
   bool _isExporting = false;
+  StreamSubscription<SyncEvent>? _syncSub;
   
   // Filtro activo - por defecto NO muestra completados
   QueueItemStatus? _filterStatus;
@@ -40,15 +43,36 @@ class _QueueDebugViewState extends State<QueueDebugView> {
   void initState() {
     super.initState();
     _loadItems();
-    // Auto-refresh cada 3 segundos
-    _refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+    
+    // Suscribirse al bus de eventos de sync
+    _syncSub = SyncStateBus().stream.listen(_onSyncEvent);
+    
+    // Auto-refresh cada 5 segundos como fallback
+    _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _loadItems();
     });
+  }
+  
+  void _onSyncEvent(SyncEvent event) {
+    // Refrescar ante cualquier evento de item o ciclo
+    if (event is ItemStarted ||
+        event is ItemProgress ||
+        event is ItemSucceeded ||
+        event is ItemRetryScheduled ||
+        event is ItemFailed ||
+        event is SyncCycleStarted ||
+        event is SyncCycleCompleted ||
+        event is QueueItemAdded ||
+        event is QueueItemRemoved ||
+        event is QueueCleared) {
+      _loadItems();
+    }
   }
 
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _syncSub?.cancel();
     super.dispose();
   }
 

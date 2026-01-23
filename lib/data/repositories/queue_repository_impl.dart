@@ -8,6 +8,8 @@ import '../../domain/core/retry_policy.dart';
 import '../../domain/repositories/image_upload_repository.dart';
 import '../../domain/repositories/queue_repository.dart';
 import '../../infra/logging/logger_port.dart';
+import '../../infra/sync/sync_events.dart';
+import '../../infra/sync/sync_state_bus.dart';
 import '../datasources/queue_datasource.dart';
 import '../datasources/report_datasource.dart';
 
@@ -24,7 +26,7 @@ class QueueRepositoryImpl implements QueueRepository {
         _reportRemoteDataSource = reportRemoteDataSource,
         _reportLocalDataSource = reportLocalDataSource,
         _imageUploadRepository = imageUploadRepository,
-        _logger = logger ?? NullLogger(),
+        _logger = logger ?? const NullLogger(),
         _retryPolicy = retryPolicy ?? const UploadRetryPolicy();
 
   final QueueLocalDataSource _queueDataSource;
@@ -255,8 +257,9 @@ class QueueRepositoryImpl implements QueueRepository {
         'attempt': item.attemptCount + 1,
       });
       
-      // Marcar como uploading
+      // Marcar como uploading y emitir evento
       await _queueDataSource.updateStatus(item.id, QueueItemStatus.uploading);
+      SyncStateBus().emit(ItemStarted(item.reporteId));
 
       // Obtener el reporte local
       final reporte = await _reportLocalDataSource.getReporteById(item.reporteId);
@@ -275,8 +278,9 @@ class QueueRepositoryImpl implements QueueRepository {
       // Si falla cualquier imagen, NO subimos el reporte.
       // ═══════════════════════════════════════════════════════════════════════
       final localImagenes = await _reportLocalDataSource.getReporteImagenes(item.reporteId);
+      final totalImages = localImagenes.length;
       _logger.debug('Found local images', ctx: {
-        'count': localImagenes.length,
+        'count': totalImages,
         'reporte_id': item.reporteId,
       });
       
@@ -285,9 +289,12 @@ class QueueRepositoryImpl implements QueueRepository {
         final imagen = localImagenes[i];
         _logger.debug('Uploading image', ctx: {
           'index': i + 1,
-          'total': localImagenes.length,
+          'total': totalImages,
           'reporte_id': item.reporteId,
         });
+        
+        // Emitir progreso
+        SyncStateBus().emit(ItemProgress(item.reporteId, i, totalImages));
         
         final uploadResult = await _imageUploadRepository.uploadImage(
           localPath: imagen.url,
@@ -310,6 +317,10 @@ class QueueRepositoryImpl implements QueueRepository {
         
         final uploadedUrl = uploadResult.value.remoteUrl;
         uploadedUrls.add(uploadedUrl);
+        
+        // Emitir progreso (imagen subida)
+        SyncStateBus().emit(ItemProgress(item.reporteId, i + 1, totalImages));
+        
         _logger.debug('Image uploaded', ctx: {
           'index': i + 1,
           'url': uploadedUrl,
@@ -351,6 +362,10 @@ class QueueRepositoryImpl implements QueueRepository {
         attemptCount: item.attemptCount,
       );
       _completedController.add(completedItem);
+      
+      // Emitir evento al bus
+      SyncStateBus().emit(ItemSucceeded(item.reporteId, remoteId: serverReporte.id));
+      
       await _notifyQueueChanged();
 
       stopwatch.stop();
@@ -588,6 +603,10 @@ class QueueRepositoryImpl implements QueueRepository {
       QueueItemStatus.failed,
       errorMessage: reason,
     );
+    
+    // Emitir evento de fallo definitivo
+    SyncStateBus().emit(ItemFailed(item.reporteId, reason, isDefinitive: true));
+    
     await _notifyQueueChanged();
 
     return Result.failure(failure);
@@ -628,6 +647,11 @@ class QueueRepositoryImpl implements QueueRepository {
       QueueItemStatus.pending,
       errorMessage: 'Reintentando en ${delay.inSeconds}s: ${failure.message}',
     );
+    
+    // Emitir evento de reintento programado
+    final nextAttempt = DateTime.now().add(delay);
+    SyncStateBus().emit(ItemRetryScheduled(item.reporteId, nextAttempt, isTransient: true));
+    
     await _notifyQueueChanged();
 
     return const Result.success(false);
@@ -671,7 +695,7 @@ class QueueRepositoryImpl implements QueueRepository {
       // Si falla el refresh, tratar como error transitorio
       return _handleTransientFailure(
         item,
-        AuthFailure(message: 'No se pudo renovar la sesión'),
+        const AuthFailure(message: 'No se pudo renovar la sesión'),
         const Duration(seconds: 60),
         isIndefinite: true,
         stopwatch: stopwatch,
