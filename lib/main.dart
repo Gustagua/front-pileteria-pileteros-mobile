@@ -88,10 +88,15 @@ class _AuthenticatedApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Importar aquí para evitar acceso antes de inicialización
-    // ignore: depend_on_referenced_packages
     final sl = ServiceLocator.instance;
 
+    // Si no está autenticado, solo mostrar LoginView sin providers diferidos
+    // (los repos diferidos no están inicializados aún)
+    if (!isAuthenticated) {
+      return LoginView(onLoginSuccess: onLoginSuccess);
+    }
+
+    // Una vez autenticado, los repos diferidos ya están inicializados
     return MultiProvider(
       providers: [
         // Proveer repositorios
@@ -104,9 +109,7 @@ class _AuthenticatedApp extends StatelessWidget {
         Provider.value(value: sl.connectivity),
         Provider.value(value: sl.logger),
       ],
-      child: isAuthenticated
-          ? HomeView(onSignOut: onSignOut)
-          : LoginView(onLoginSuccess: onLoginSuccess),
+      child: HomeView(onSignOut: onSignOut),
     );
   }
 }
