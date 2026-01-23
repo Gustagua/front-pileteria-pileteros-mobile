@@ -8,7 +8,6 @@ import '../../core/constants/workmanager_ids.dart';
 import '../../data/datasources/impl/queue_local_datasource_impl.dart';
 import '../../domain/repositories/queue_repository.dart' as domain;
 import '../../infra/storage/adapters/adapters.dart';
-import '../../infra/storage/worker_auth_storage.dart';
 import '../../infra/storage/worker_supabase_client.dart';
 import '../logging/logger_port.dart';
 import '../network/connectivity_service.dart';
@@ -279,8 +278,8 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
 
         // Subir imágenes primero
         final uploadedImageUrls = <String>[];
-        for (var i = 0; i < draft.imagePaths.length; i++) {
-          final localPath = draft.imagePaths[i];
+        for (var i = 0; i < draft.fotosPaths.length; i++) {
+          final localPath = draft.fotosPaths[i];
           final file = File(localPath);
           
           if (!file.existsSync()) {
@@ -421,19 +420,19 @@ Map<String, dynamic> _buildReportPayload(
   for (final medicion in draft.mediciones) {
     switch (medicion.medicionTipoId) {
       case 1: // pH
-        reactivoPh = medicion.valorDecimal;
+        reactivoPh = medicion.valorNumerico;
         break;
       case 2: // Cloro
-        reactivoCloro = medicion.valorDecimal;
+        reactivoCloro = medicion.valorNumerico;
         break;
       case 3: // Sal
-        salPpm = medicion.valorDecimal;
+        salPpm = medicion.valorNumerico;
         break;
       case 4: // Temperatura
-        temperatura = medicion.valorDecimal;
+        temperatura = medicion.valorNumerico;
         break;
       case 5: // Producción
-        porcentajeProduccion = medicion.valorInt;
+        porcentajeProduccion = medicion.valorNumerico?.toInt();
         break;
       case 6: // Estado piscina
         estadoPiscina = medicion.valorString;
@@ -442,8 +441,7 @@ Map<String, dynamic> _buildReportPayload(
   }
 
   return {
-    'piscina_id': draft.piletaId,
-    'piletero_id': draft.pileteroId,
+    'piscina_id': draft.piscinaId,
     'estado': 'enviado',
     'reactivo_ph': reactivoPh,
     'reactivo_cloro': reactivoCloro,
@@ -451,7 +449,7 @@ Map<String, dynamic> _buildReportPayload(
     'temperatura': temperatura,
     'porcentaje_produccion': porcentajeProduccion,
     'estado_piscina': estadoPiscina,
-    'observaciones': draft.observaciones,
+    'observaciones': draft.observacionGeneral,
     'realizado_en': draft.createdAt.toIso8601String(),
     'client_local_id': draft.localId,
   };
@@ -468,9 +466,8 @@ Future<void> _insertMediciones(
   final medicionesPayload = draft.mediciones.map((m) => {
     'reporte_id': reporteId,
     'medicion_tipo_id': m.medicionTipoId,
-    'valor_decimal': m.valorDecimal,
-    'valor_int': m.valorInt,
-    'valor_string': m.valorString,
+    'valor_decimal': m.valorNumerico,
+    'valor_string': m.valorEnum,
   }).toList();
 
   await supabase
@@ -509,8 +506,8 @@ Future<void> _insertItems(
 
   final itemsPayload = draft.productos.map((p) => {
     'reporte_id': reporteId,
-    'item_id': p.itemId,
-    'cantidad_usada': p.cantidadUsada,
+    'item_id': p.productoId,
+    'cantidad_usada': p.cantidad,
     'observacion': p.observacion,
   }).toList();
 
