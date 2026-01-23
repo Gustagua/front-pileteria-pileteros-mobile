@@ -21,22 +21,26 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
 
   /// Columnas base a seleccionar (sin datos relacionados).
   static const String _baseCols =
-      'id,piscina_id,piletero_id,estado,reactivo_ph,reactivo_cloro,sal_ppm,'
-      'temperatura,porcentaje_produccion,observaciones,realizado_en,'
+      'id,piscina_id,piletero_id,estado,observaciones,realizado_en,'
       'created_at,revisor_id,revisado_en';
 
   /// Columnas con datos relacionados para vista de lista.
   /// Incluye piscina -> cuenta para mostrar nombres.
+  /// Incluye mediciones con su tipo para mostrar valores.
   static const String _listCols =
       '$_baseCols,'
-      'piscinas!inner(nombre,cuentas!inner(nombre))';
+      'piscinas!inner(nombre,cuentas!inner(nombre)),'
+      'reporte_mediciones(medicion_tipo_id,valor_decimal,valor_entero,valor_enum,estado,'
+      'medicion_tipos(codigo,nombre,unidad))';
 
   /// Columnas completas para vista de detalle.
-  /// Incluye imágenes, items, tareas y datos de piscina.
+  /// Incluye mediciones, imágenes, items, tareas y datos de piscina.
   /// Nota: profiles (piletero) se carga por separado debido a cross-schema.
   static const String _detailCols =
       '$_baseCols,'
       'piscinas!inner(nombre,cuentas!inner(nombre)),'
+      'reporte_mediciones(id,medicion_tipo_id,valor_decimal,valor_entero,valor_enum,estado,'
+      'medicion_tipos(codigo,nombre,unidad)),'
       'reporte_imagenes(id,reporte_id,url,created_at),'
       'reporte_items(reporte_id,item_id,cantidad_usada,nombre_snapshot,marca_snapshot),'
       'reporte_tareas(reporte_id,tarea_id,observacion)';
@@ -116,10 +120,10 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
       query = query.lte('realizado_en', params.fechaHasta!.toIso8601String());
     }
 
-    // Filtros numéricos
-    query = _applyNumericFilter(query, 'reactivo_ph', params.phFilter);
-    query = _applyNumericFilter(query, 'reactivo_cloro', params.cloroFilter);
-    query = _applyNumericFilter(query, 'sal_ppm', params.salFilter);
+    // NOTA: Los filtros numéricos de mediciones (pH, cloro, sal) ahora requieren
+    // un JOIN con reporte_mediciones. Por ahora se desactivan hasta implementar
+    // la lógica de filtrado en tabla relacionada.
+    // TODO: Implementar filtros de mediciones via reporte_mediciones
 
     // Revisión
     if (params.soloRevisados == true) {
@@ -236,16 +240,14 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
 
   @override
   Future<Reporte> uploadReporte(Reporte reporte, String localId) async {
-    // Preparar payload con client_local_id para idempotencia
+    // NOTA: Este método es legacy y no debería usarse para nuevos reportes.
+    // Los reportes nuevos deben usar la RPC submit_reporte que maneja
+    // mediciones, tareas, items e imágenes atómicamente.
+    // Se mantiene solo para compatibilidad.
     final payload = {
       'piscina_id': reporte.piscinaId,
       'piletero_id': reporte.pileteroId,
       'estado': reporte.estado.value,
-      'reactivo_ph': reporte.reactivoPh,
-      'reactivo_cloro': reporte.reactivoCloro,
-      'sal_ppm': reporte.salPpm,
-      'temperatura': reporte.temperatura,
-      'porcentaje_produccion': reporte.porcentajeProduccion,
       'observaciones': reporte.observaciones,
       'realizado_en': reporte.realizadoEn.toIso8601String(),
       'client_local_id': localId,
