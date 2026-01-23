@@ -4,6 +4,8 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../settings/viewmodels/settings_viewmodel.dart';
+import '../../settings/views/settings_view.dart';
 import '../viewmodels/reports_list_viewmodel.dart';
 import 'report_detail_view.dart';
 
@@ -66,6 +68,23 @@ class _ReportsListContentState extends State<_ReportsListContent> {
     );
   }
 
+  void _openSettings(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChangeNotifierProvider(
+          create: (_) => SettingsViewModel(
+            authRepository: sl.authRepository,
+            catalogRepository: sl.catalogRepository,
+            queueRepository: sl.queueRepository,
+            syncEngine: sl.syncEngine,
+          ),
+          child: const SettingsView(),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -74,6 +93,13 @@ class _ReportsListContentState extends State<_ReportsListContent> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Reportes'),
+        actions: [
+          IconButton(
+            tooltip: 'Configuración',
+            icon: const Icon(Icons.settings),
+            onPressed: () => _openSettings(context),
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -294,11 +320,14 @@ class _ReportsListContentState extends State<_ReportsListContent> {
             );
           }
           final reporte = reportes[index];
-          final cuentaId = viewModel.getCuentaIdForPiscina(reporte.piscinaId);
-          final hotelNombre = cuentaId != null
-              ? viewModel.getHotelNombre(cuentaId)
-              : 'Hotel desconocido';
-          final piscinaNombre = viewModel.getPiscinaNombre(reporte.piscinaId);
+          
+          // Preferir datos del JOIN si están disponibles, sino usar lookup del catálogo
+          final hotelNombre = reporte.cuentaNombre ?? 
+              (viewModel.getCuentaIdForPiscina(reporte.piscinaId) != null
+                  ? viewModel.getHotelNombre(viewModel.getCuentaIdForPiscina(reporte.piscinaId)!)
+                  : 'Hotel desconocido');
+          final piscinaNombre = reporte.piscinaNombre ?? 
+              viewModel.getPiscinaNombre(reporte.piscinaId);
           
           return _ReportCard(
             reporte: reporte,
@@ -352,6 +381,11 @@ class _ReportsListContentState extends State<_ReportsListContent> {
 // LEGACY STYLE WIDGETS
 // ══════════════════════════════════════════════════════════════════════════════
 
+/// Verifica si un ID de reporte es local (pendiente de subir).
+bool _isLocalReportId(dynamic id) {
+  return id.toString().startsWith('local_');
+}
+
 /// Card de reporte estilo legacy
 class _ReportCard extends StatelessWidget {
   const _ReportCard({
@@ -366,6 +400,9 @@ class _ReportCard extends StatelessWidget {
   final String piscinaNombre;
   final VoidCallback onTap;
 
+  /// Indica si este reporte es local (pendiente de subir a Supabase).
+  bool get isPendingUpload => _isLocalReportId(reporte.id);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -376,9 +413,11 @@ class _ReportCard extends StatelessWidget {
       child: Material(
         elevation: isHighContrast ? 8.0 : 4.0,
         borderRadius: BorderRadius.circular(12),
-        color: theme.cardColor,
+        color: isPendingUpload 
+            ? theme.cardColor.withValues(alpha: 0.7)
+            : theme.cardColor,
         child: InkWell(
-          onTap: onTap,
+          onTap: isPendingUpload ? null : onTap,
           borderRadius: BorderRadius.circular(12),
           child: Container(
             padding: const EdgeInsets.all(16.0),
@@ -402,7 +441,9 @@ class _ReportCard extends StatelessWidget {
                       children: [
                         Icon(
                           Icons.pool,
-                          color: theme.colorScheme.primary,
+                          color: isPendingUpload 
+                              ? theme.colorScheme.onSurface.withValues(alpha: 0.5)
+                              : theme.colorScheme.primary,
                           size: isHighContrast ? 28 : 24,
                         ),
                         const SizedBox(width: 8),
@@ -411,16 +452,26 @@ class _ReportCard extends StatelessWidget {
                             '$hotelNombre - $piscinaNombre',
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.bold,
+                              color: isPendingUpload 
+                                  ? theme.colorScheme.onSurface.withValues(alpha: 0.6)
+                                  : null,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        // Indicador de subida pendiente
+                        if (isPendingUpload) ...[
+                          _PendingUploadBadge(),
+                          const SizedBox(width: 8),
+                        ],
                         Text(
-                          '#${reporte.id}',
+                          isPendingUpload ? 'Pendiente' : '#${reporte.id}',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             fontWeight: FontWeight.bold,
-                            color: theme.colorScheme.onSurface.withValues(alpha: 0.8),
+                            color: isPendingUpload 
+                                ? theme.colorScheme.tertiary
+                                : theme.colorScheme.onSurface.withValues(alpha: 0.8),
                           ),
                         ),
                       ],
@@ -445,31 +496,18 @@ class _ReportCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    // Chips de mediciones
-                    Row(
-                      children: [
-                        if (reporte.reactivoPh != null) ...[
-                          _MeasurementChip(
-                            label: 'pH',
-                            value: reporte.reactivoPh!.toStringAsFixed(1),
-                            color: _getPhColor(reporte.reactivoPh!),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        if (reporte.reactivoCloro != null) ...[
-                          _MeasurementChip(
-                            label: 'Cloro',
-                            value: '${reporte.reactivoCloro!.toStringAsFixed(1)} ppm',
-                            color: _getCloroColor(reporte.reactivoCloro!),
-                          ),
-                        ],
-                      ],
+                    // Chips de mediciones (usa MedicionChip de gustagua_ui)
+                    MedicionesChipRow(
+                      ph: reporte.reactivoPh,
+                      cloro: reporte.reactivoCloro,
+                      sal: reporte.salPpm,
+                      temperatura: reporte.temperatura,
                     ),
                     const SizedBox(height: 4),
                   ],
                 ),
-                // Indicador de revisado
-                if (reporte.revisorId != null)
+                // Indicador de revisado (solo si no está pendiente)
+                if (reporte.revisorId != null && !isPendingUpload)
                   Positioned(
                     bottom: 4,
                     right: 4,
@@ -491,53 +529,81 @@ class _ReportCard extends StatelessWidget {
     return '${date.day}/${date.month}/${date.year} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
   }
 
-  Color _getPhColor(double ph) {
-    if (ph >= 7.2 && ph <= 7.6) return Colors.green;
-    if (ph >= 6.8 && ph <= 8.0) return Colors.orange;
-    return Colors.red;
-  }
-
-  Color _getCloroColor(double cloro) {
-    if (cloro >= 1.0 && cloro <= 3.0) return Colors.green;
-    if (cloro >= 0.5 && cloro <= 5.0) return Colors.orange;
-    return Colors.red;
-  }
-
   bool _isHighContrastTheme(ThemeData theme) {
     return (theme.brightness == Brightness.light && theme.primaryColor == Colors.black) ||
            (theme.brightness == Brightness.dark && theme.primaryColor == Colors.white);
   }
 }
 
-/// Chip de medición estilo legacy
-class _MeasurementChip extends StatelessWidget {
-  const _MeasurementChip({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
+/// Badge animado que indica que el reporte está pendiente de subir.
+class _PendingUploadBadge extends StatefulWidget {
+  @override
+  State<_PendingUploadBadge> createState() => _PendingUploadBadgeState();
+}
 
-  final String label;
-  final String value;
-  final Color color;
+class _PendingUploadBadgeState extends State<_PendingUploadBadge>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _animation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      duration: const Duration(milliseconds: 1500),
+      vsync: this,
+    )..repeat(reverse: true);
+    _animation = Tween<double>(begin: 0.4, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Text(
-        '$label: $value',
-        style: TextStyle(
-          color: color,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
+    final theme = Theme.of(context);
+    
+    return AnimatedBuilder(
+      animation: _animation,
+      builder: (context, child) {
+        return Opacity(
+          opacity: _animation.value,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.tertiary.withValues(alpha: 0.2),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: theme.colorScheme.tertiary.withValues(alpha: 0.5),
+                width: 1,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.cloud_upload_outlined,
+                  size: 14,
+                  color: theme.colorScheme.tertiary,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Subiendo',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.tertiary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

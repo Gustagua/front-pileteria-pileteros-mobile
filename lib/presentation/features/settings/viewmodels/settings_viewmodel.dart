@@ -64,7 +64,7 @@ class SettingsViewModel extends ChangeNotifier {
     // Cargar estadísticas de cola
     final statsResult = await _queueRepository.getQueueStats();
     if (statsResult.isSuccess) {
-      _queueStats = statsResult.value!;
+      _queueStats = statsResult.value;
     }
 
     // Cargar fechas de sincronización
