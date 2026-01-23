@@ -1,7 +1,7 @@
 // lib/presentation/widgets/upload_status_banner.dart
 //
-// Banner fijable que muestra el estado de subida de reportes.
-// Se actualiza automáticamente con el estado de la cola.
+// Banner con barra de progreso que muestra el estado de subida de reportes.
+// Diseño: barra de carga visual con contador n/m e indicador de errores permanentes.
 
 import 'dart:async';
 
@@ -27,37 +27,39 @@ class UploadStatus {
   final int completed;
   final bool isProcessing;
 
-  /// Total de items pendientes o con error.
-  int get totalPending => pending + failed;
+  /// Total de items en cola (pendientes + subiendo).
+  int get totalInQueue => pending + uploading;
+  
+  /// Total de items que necesitan acción (pendientes + subiendo + fallidos).
+  int get totalActive => pending + uploading + failed;
 
-  /// Si hay algo en cola.
+  /// Si hay algo en cola (excluyendo completados).
   bool get hasItems => pending > 0 || uploading > 0 || failed > 0;
 
-  /// Si todo está subido.
+  /// Si todo está subido y no hay errores.
   bool get allCompleted => pending == 0 && uploading == 0 && failed == 0;
+  
+  /// Progreso como fracción (0.0 - 1.0).
+  double get progress {
+    final total = completed + totalActive;
+    if (total == 0) return 0.0;
+    return completed / total;
+  }
 }
 
-/// Banner que muestra el estado de subida de reportes.
+/// Banner con barra de progreso para estado de subida de reportes.
 ///
 /// Diseño:
-/// - Oculto cuando no hay nada en cola
-/// - Azul cuando está subiendo
-/// - Verde cuando todo está subido (desaparece después de unos segundos)
-/// - Rojo/naranja cuando hay errores
-///
-/// Ejemplo de uso:
-/// ```dart
-/// UploadStatusBanner(
-///   queueRepository: sl.queueRepository,
-///   onTap: () => Navigator.push(context, QueueDetailsRoute()),
-/// )
-/// ```
+/// - Barra de progreso visual con n/m reportes
+/// - Indicador de error permanente (ícono warning) si hay fallidos
+/// - "Sin reportes por subir" cuando termina
+/// - Colores: cyan subiendo, verde completado, warning con errores
 class UploadStatusBanner extends StatefulWidget {
   const UploadStatusBanner({
     super.key,
     required this.queueRepository,
     this.onTap,
-    this.refreshInterval = const Duration(seconds: 5),
+    this.refreshInterval = const Duration(seconds: 3),
     this.showCompletedDuration = const Duration(seconds: 3),
   });
 
@@ -77,6 +79,7 @@ class _UploadStatusBannerState extends State<UploadStatusBanner>
   Timer? _hideCompletedTimer;
   bool _showCompleted = false;
   bool _wasProcessing = false;
+  int _totalWhenStarted = 0; // Para calcular progreso real
 
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
@@ -127,10 +130,14 @@ class _UploadStatusBannerState extends State<UploadStatusBanner>
           isProcessing: (stats[QueueItemStatus.uploading] ?? 0) > 0,
         );
 
-        // Detectar cuando terminó de procesar
+        // Trackear el total cuando empieza a subir para mostrar progreso correcto
+        if (!_wasProcessing && newStatus.isProcessing) {
+          _totalWhenStarted = newStatus.totalActive + newStatus.completed;
+        }
+
+        // Detectar cuando terminó de procesar todo
         if (_wasProcessing && !newStatus.isProcessing && newStatus.allCompleted) {
           _showCompletedMessage();
-          // Notificación de éxito
           NotificationService.instance.showUploadSuccess(count: _status.uploading);
         }
         _wasProcessing = newStatus.isProcessing;
@@ -152,8 +159,7 @@ class _UploadStatusBannerState extends State<UploadStatusBanner>
       },
     );
   }
-  
-  /// Actualiza la notificación del sistema con el estado actual de la cola.
+
   void _updateSystemNotification(UploadStatus status) {
     if (status.hasItems) {
       NotificationService.instance.showQueueProgress(
@@ -181,7 +187,6 @@ class _UploadStatusBannerState extends State<UploadStatusBanner>
     });
   }
 
-  /// Fuerza una recarga del estado.
   void refresh() => _loadStatus();
 
   @override
@@ -199,49 +204,32 @@ class _UploadStatusBannerState extends State<UploadStatusBanner>
   Widget _buildBanner(BuildContext context) {
     final theme = Theme.of(context);
 
-    // Determinar colores y texto según estado
-    Color backgroundColor;
-    Color textColor;
-    IconData icon;
-    String message;
-
+    // Estado: completado (temporal)
     if (_showCompleted && _status.allCompleted) {
-      // Todo subido
-      backgroundColor = GustaguaColors.success;
-      textColor = Colors.white;
-      icon = Icons.check_circle;
-      message = '¡Reportes enviados correctamente!';
-    } else if (_status.failed > 0) {
-      // Hay errores
-      backgroundColor = GustaguaColors.warning;
-      textColor = Colors.white;
-      icon = Icons.error_outline;
-      message = _status.failed == 1
-          ? '1 reporte con error - Tocá para reintentar'
-          : '${_status.failed} reportes con error - Tocá para reintentar';
-    } else if (_status.uploading > 0) {
-      // Subiendo
-      backgroundColor = GustaguaColors.primaryCyan;
-      textColor = Colors.white;
-      icon = Icons.cloud_upload;
-      message = _status.uploading == 1
-          ? 'Subiendo reporte...'
-          : 'Subiendo ${_status.uploading} reportes...';
-    } else if (_status.pending > 0) {
-      // Pendientes
-      backgroundColor = theme.colorScheme.surfaceContainerHighest;
-      textColor = theme.colorScheme.onSurface;
-      icon = Icons.schedule;
-      message = _status.pending == 1
-          ? '1 reporte pendiente de envío'
-          : '${_status.pending} reportes pendientes de envío';
-    } else {
-      // Nada que mostrar
+      return _SuccessBanner(onTap: widget.onTap);
+    }
+
+    // Estado: sin reportes
+    if (!_status.hasItems) {
       return const SizedBox.shrink();
     }
 
+    // Calcular progreso
+    final total = _totalWhenStarted > 0 ? _totalWhenStarted : _status.totalActive + _status.completed;
+    final uploaded = _status.completed;
+    final remaining = _status.totalActive;
+    final progress = total > 0 ? uploaded / total : 0.0;
+
+    // Determinar estado visual
+    final hasErrors = _status.failed > 0;
+    final isUploading = _status.uploading > 0;
+
     return Material(
-      color: backgroundColor,
+      color: hasErrors 
+          ? GustaguaColors.warning.withValues(alpha: 0.15)
+          : isUploading
+              ? GustaguaColors.primaryCyan.withValues(alpha: 0.1)
+              : theme.colorScheme.surfaceContainerHighest,
       child: InkWell(
         onTap: widget.onTap,
         child: SafeArea(
@@ -251,31 +239,233 @@ class _UploadStatusBannerState extends State<UploadStatusBanner>
               horizontal: GustaguaSpacing.md,
               vertical: GustaguaSpacing.sm,
             ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Fila superior: ícono + texto + contador
+                Row(
+                  children: [
+                    // Ícono de estado
+                    _buildStatusIcon(theme, hasErrors, isUploading),
+                    const SizedBox(width: GustaguaSpacing.sm),
+                    
+                    // Texto de estado
+                    Expanded(
+                      child: _buildStatusText(theme, hasErrors, isUploading, remaining),
+                    ),
+                    
+                    // Contador n/m
+                    _buildCounter(theme, uploaded, total),
+                    
+                    // Indicador de error permanente
+                    if (hasErrors) ...[
+                      const SizedBox(width: GustaguaSpacing.sm),
+                      _buildErrorIndicator(theme),
+                    ],
+                    
+                    // Chevron para navegar
+                    if (widget.onTap != null) ...[
+                      const SizedBox(width: GustaguaSpacing.xs),
+                      Icon(
+                        Icons.chevron_right,
+                        color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                        size: 20,
+                      ),
+                    ],
+                  ],
+                ),
+                
+                const SizedBox(height: GustaguaSpacing.xs),
+                
+                // Barra de progreso
+                _buildProgressBar(theme, progress, hasErrors, isUploading),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusIcon(ThemeData theme, bool hasErrors, bool isUploading) {
+    if (isUploading) {
+      return SizedBox(
+        width: 18,
+        height: 18,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          valueColor: AlwaysStoppedAnimation(GustaguaColors.primaryCyan),
+        ),
+      );
+    }
+    
+    if (hasErrors) {
+      return Icon(
+        Icons.cloud_off,
+        color: GustaguaColors.warning,
+        size: 18,
+      );
+    }
+    
+    return Icon(
+      Icons.cloud_queue,
+      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+      size: 18,
+    );
+  }
+
+  Widget _buildStatusText(ThemeData theme, bool hasErrors, bool isUploading, int remaining) {
+    String text;
+    Color color;
+    
+    if (isUploading) {
+      text = 'Subiendo reportes...';
+      color = GustaguaColors.primaryCyan;
+    } else if (hasErrors) {
+      text = '${_status.failed} con error • ${_status.pending} pendientes';
+      color = GustaguaColors.warning;
+    } else {
+      text = 'Pendientes de envío';
+      color = theme.colorScheme.onSurface.withValues(alpha: 0.7);
+    }
+    
+    return Text(
+      text,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: color,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+  }
+
+  Widget _buildCounter(ThemeData theme, int uploaded, int total) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: GustaguaSpacing.sm,
+        vertical: 2,
+      ),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        '$uploaded/$total',
+        style: theme.textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.bold,
+          color: theme.colorScheme.onSurface,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorIndicator(ThemeData theme) {
+    return Tooltip(
+      message: '${_status.failed} reportes con error permanente',
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: GustaguaColors.error.withValues(alpha: 0.15),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          Icons.warning_amber_rounded,
+          color: GustaguaColors.error,
+          size: 14,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProgressBar(ThemeData theme, double progress, bool hasErrors, bool isUploading) {
+    final progressColor = hasErrors 
+        ? GustaguaColors.warning
+        : GustaguaColors.primaryCyan;
+    
+    final backgroundColor = theme.colorScheme.surfaceContainerHighest;
+    
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: SizedBox(
+        height: 6,
+        child: Stack(
+          children: [
+            // Background
+            Container(color: backgroundColor),
+            
+            // Progress
+            FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: progress.clamp(0.0, 1.0),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                decoration: BoxDecoration(
+                  color: progressColor,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+            
+            // Error section (si hay errores, mostrar porción en rojo)
+            if (hasErrors && _status.failed > 0)
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                child: FractionallySizedBox(
+                  widthFactor: (_status.failed / (_status.totalActive + _status.completed)).clamp(0.0, 1.0),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: GustaguaColors.error.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Banner de éxito que se muestra brevemente al completar.
+class _SuccessBanner extends StatelessWidget {
+  const _SuccessBanner({this.onTap});
+  
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    
+    return Material(
+      color: GustaguaColors.success.withValues(alpha: 0.15),
+      child: InkWell(
+        onTap: onTap,
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: GustaguaSpacing.md,
+              vertical: GustaguaSpacing.sm,
+            ),
             child: Row(
               children: [
-                if (_status.isProcessing)
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation(textColor),
-                    ),
-                  )
-                else
-                  Icon(icon, color: textColor, size: 20),
+                Icon(
+                  Icons.check_circle,
+                  color: GustaguaColors.success,
+                  size: 18,
+                ),
                 const SizedBox(width: GustaguaSpacing.sm),
                 Expanded(
                   child: Text(
-                    message,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: textColor,
+                    'Sin reportes por subir',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: GustaguaColors.success,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
-                if (widget.onTap != null && _status.failed > 0)
-                  Icon(Icons.chevron_right, color: textColor, size: 20),
               ],
             ),
           ),
