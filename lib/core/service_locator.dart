@@ -446,6 +446,7 @@ class ServiceLocator {
       reportRemoteDataSource: _reportRemoteDataSource,
       reportLocalDataSource: _reportLocalDataSource,
       imageUploadRepository: _imageUploadRepository,
+      draftsBox: _draftsBox,
       logger: _logger,
     );
 

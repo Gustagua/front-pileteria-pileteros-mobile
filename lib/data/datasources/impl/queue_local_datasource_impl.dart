@@ -18,7 +18,7 @@ class QueueLocalDataSourceImpl implements QueueLocalDataSource {
       id: item.id,
       type: QueueItemType.report,
       localId: item.reporteId,
-      payload: '', // Se llena al serializar el reporte
+      payload: item.payload ?? '', // Payload serializado del draft
       status: _mapDomainToHiveStatus(item.status),
       retryCount: item.attemptCount,
       lastAttemptAt: item.lastAttemptAt,
@@ -169,6 +169,7 @@ class QueueLocalDataSourceImpl implements QueueLocalDataSource {
     return domain.QueueItem(
       id: model.id,
       reporteId: model.localId,
+      payload: model.payload.isNotEmpty ? model.payload : null,
       status: _mapHiveToDomainStatus(model.status),
       createdAt: model.createdAt,
       lastAttemptAt: model.lastAttemptAt,

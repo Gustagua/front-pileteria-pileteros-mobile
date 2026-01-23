@@ -51,24 +51,15 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
   List<DraftPropiedadItem> _createPropiedadesFromReporte(Reporte reporte) {
     final items = <DraftPropiedadItem>[];
     
-    // Mapear mediciones directas del reporte a items
-    if (reporte.reactivoPh != null) {
-      items.add(DraftPropiedadItem(
-        propiedadId: 'ph',
-        valor: reporte.reactivoPh,
-      ));
-    }
-    if (reporte.reactivoCloro != null) {
-      items.add(DraftPropiedadItem(
-        propiedadId: 'cloro',
-        valor: reporte.reactivoCloro,
-      ));
-    }
-    if (reporte.temperatura != null) {
-      items.add(DraftPropiedadItem(
-        propiedadId: 'temperatura',
-        valor: reporte.temperatura,
-      ));
+    // Mapear mediciones del sistema flexible a propiedades legacy del draft
+    if (reporte.mediciones != null) {
+      for (final m in reporte.mediciones!) {
+        final codigo = m.tipoCodigo ?? m.medicionTipoId.toString();
+        items.add(DraftPropiedadItem(
+          propiedadId: codigo,
+          valor: m.valorNumerico,
+        ));
+      }
     }
     
     return items;
@@ -91,17 +82,29 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
   }
 
   Reporte _draftToReporte(ReportDraftModel draft) {
-    // Extraer mediciones de las propiedades
-    double? ph, cloro, temp;
-    for (final p in draft.propiedades) {
-      switch (p.propiedadId) {
-        case 'ph':
-          ph = p.valor;
-        case 'cloro':
-          cloro = p.valor;
-        case 'temperatura':
-          temp = p.valor;
-      }
+    // Convertir mediciones del draft al formato del modelo Reporte
+    List<ReporteMedicion>? mediciones;
+    
+    if (draft.mediciones.isNotEmpty) {
+      // Nuevo sistema: usar draft.mediciones directamente
+      mediciones = draft.mediciones.map((m) => ReporteMedicion(
+        reporteId: 0, // Se asigna al subir
+        medicionTipoId: m.medicionTipoId,
+        valorDecimal: m.valorNumerico,
+        valorEnum: m.valorEnum,
+      )).toList();
+    } else if (draft.propiedades.isNotEmpty) {
+      // Legacy fallback: convertir propiedades a mediciones
+      mediciones = draft.propiedades.map((p) {
+        // Mapear código legacy a medicionTipoId
+        final tipoId = _propiedadIdToMedicionTipoId(p.propiedadId);
+        return ReporteMedicion(
+          reporteId: 0,
+          medicionTipoId: tipoId,
+          valorDecimal: p.valor,
+          tipoCodigo: p.propiedadId,
+        );
+      }).toList();
     }
 
     return Reporte(
@@ -109,15 +112,26 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
       piscinaId: int.tryParse(draft.piscinaId) ?? 0,
       pileteroId: '', // Se obtiene del auth
       estado: _mapStatusToEstado(draft.status),
-      reactivoPh: ph,
-      reactivoCloro: cloro,
-      temperatura: temp,
       observaciones: draft.observacionGeneral,
       realizadoEn: draft.fechaVisita,
       clientLocalId: draft.localId,
       createdAt: draft.createdAt,
       updatedAt: draft.updatedAt,
+      mediciones: mediciones,
     );
+  }
+
+  /// Mapea código de propiedad legacy a medicionTipoId.
+  int _propiedadIdToMedicionTipoId(String propiedadId) {
+    return switch (propiedadId) {
+      'ph' || '1' => 1,
+      'cloro' || 'cloro_libre' || '2' => 2,
+      'sal' || 'sal_ppm' || '3' => 3,
+      'produccion' || 'produccion_cloro' || '4' => 4,
+      'temperatura' || '5' => 5,
+      'estado_piscina' || '6' => 6,
+      _ => int.tryParse(propiedadId) ?? 0,
+    };
   }
 
   EstadoReporte _mapStatusToEstado(DraftStatus status) {

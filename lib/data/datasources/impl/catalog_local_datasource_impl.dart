@@ -301,11 +301,21 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     final piscinaIdInt = int.tryParse(piscinaId);
     if (piscinaIdInt == null) return [];
 
+    // DEBUG
+    // ignore: avoid_print
+    print('[CatalogDS] getMedicionesByPiscina($piscinaId)');
+    print('[CatalogDS] propiedadesPiscinaBox.length: ${_propiedadesPiscinaBox.length}');
+    print('[CatalogDS] propiedadMedicionesBox.length: ${_propiedadMedicionesBox.length}');
+    print('[CatalogDS] medicionTiposBox.length: ${_medicionTiposBox.length}');
+
     // 1. Obtener propiedades asignadas a esta piscina
     final propiedadesIds = _propiedadesPiscinaBox.values
         .where((m) => m.piscinaId == piscinaIdInt)
         .map((m) => m.propiedadId)
         .toSet();
+    
+    // ignore: avoid_print
+    print('[CatalogDS] propiedadesIds para piscina $piscinaIdInt: $propiedadesIds');
 
     // 2. Buscar la propiedad "pileta" (base) y agregarla si existe
     final piletaProp = _propiedadesBox.values.firstWhere(
@@ -313,6 +323,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       orElse: () => _propiedadesBox.values.first,
     );
     propiedadesIds.add(piletaProp.id);
+    
+    // ignore: avoid_print
+    print('[CatalogDS] propiedadesIds con pileta: $propiedadesIds');
 
     // 3. Obtener mediciones habilitadas por esas propiedades
     final medicionTipoIds = <int>{};
@@ -321,6 +334,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
           .where((pm) => pm.propiedadId == propId)
           .forEach((pm) => medicionTipoIds.add(pm.medicionTipoId));
     }
+    
+    // ignore: avoid_print
+    print('[CatalogDS] medicionTipoIds habilitados: $medicionTipoIds');
 
     // 4. Recuperar modelos de medición ordenados
     final mediciones = medicionTipoIds
@@ -330,6 +346,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         .map(_medicionTipoFromModel)
         .toList()
       ..sort((a, b) => a.orden.compareTo(b.orden));
+    
+    // ignore: avoid_print
+    print('[CatalogDS] mediciones resultado: ${mediciones.length}');
 
     return mediciones;
   }
