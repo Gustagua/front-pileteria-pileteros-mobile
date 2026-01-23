@@ -228,8 +228,19 @@ class CatalogRepositoryImpl implements CatalogRepository {
       'hasRemoteDataSource': _remoteDataSource != null,
     });
     
-    // Orden importante: cuentas primero (para mostrar nombres de hoteles)
-    final catalogs = ['cuentas', 'piscinas', 'propiedades', 'tareas', 'items'];
+    // Orden importante: 
+    // 1. cuentas primero (para mostrar nombres de hoteles)
+    // 2. propiedades antes de piscinas (piscinas sincroniza propiedades_piscina)
+    // 3. medicion_tipos y propiedad_mediciones ANTES de usar getMedicionesByPiscina
+    final catalogs = [
+      'cuentas', 
+      'propiedades', 
+      'medicion_tipos',       // Tipos de medición
+      'propiedad_mediciones', // Qué mediciones habilita cada propiedad
+      'piscinas', 
+      'tareas', 
+      'items',
+    ];
     int successCount = 0;
     int failCount = 0;
     
@@ -397,6 +408,12 @@ class CatalogRepositoryImpl implements CatalogRepository {
         await _localDataSource.saveMarcas(marcas);
         final items = await _remoteDataSource!.fetchItems();
         await _localDataSource.saveItems(items);
+      case 'medicion_tipos':
+        final medicionTipos = await _remoteDataSource!.fetchMedicionTipos();
+        await _localDataSource.saveMedicionTipos(medicionTipos);
+      case 'propiedad_mediciones':
+        final propMediciones = await _remoteDataSource!.fetchPropiedadMediciones();
+        await _localDataSource.savePropiedadMediciones(propMediciones);
     }
   }
 
