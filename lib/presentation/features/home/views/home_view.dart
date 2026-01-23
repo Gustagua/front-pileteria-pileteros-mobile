@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../../widgets/upload_status_banner.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../hotels/hotels.dart';
 import '../../reports/reports.dart';
@@ -120,54 +121,73 @@ class _HomeViewState extends State<HomeView> {
           ),
         ],
       ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Tarjeta de bienvenida
-              _WelcomeCard(name: _greetingName),
-
-              const SizedBox(height: 24),
-
-              // Título de sección
-              Text(
-                'Acciones principales',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              // Grid de acciones
-              Expanded(
-                child: GridView.count(
-                  crossAxisCount: 2,
-                  childAspectRatio: 1.0,
-                  mainAxisSpacing: 16,
-                  crossAxisSpacing: 16,
+      body: Column(
+        children: [
+          // Banner de estado de subida de reportes
+          UploadStatusBanner(
+            queueRepository: sl.queueRepository,
+            onTap: _onUploadBannerTap,
+          ),
+          
+          // Contenido principal
+          Expanded(
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _ActionCardWithBadge(
-                      icon: Icons.add_circle,
-                      title: 'Nuevo Reporte',
-                      badgeCount: _pendingDraftsCount,
-                      onTap: () => _navigateToNewReport(context),
+                    // Tarjeta de bienvenida
+                    _WelcomeCard(name: _greetingName),
+
+                    const SizedBox(height: 24),
+
+                    // Título de sección
+                    Text(
+                      'Acciones principales',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                    _ActionCard(
-                      icon: Icons.list_alt,
-                      title: 'Ver Reportes',
-                      onTap: () => _navigateToReports(context),
+
+                    const SizedBox(height: 16),
+
+                    // Grid de acciones
+                    Expanded(
+                      child: GridView.count(
+                        crossAxisCount: 2,
+                        childAspectRatio: 1.0,
+                        mainAxisSpacing: 16,
+                        crossAxisSpacing: 16,
+                        children: [
+                          _ActionCardWithBadge(
+                            icon: Icons.add_circle,
+                            title: 'Nuevo Reporte',
+                            badgeCount: _pendingDraftsCount,
+                            onTap: () => _navigateToNewReport(context),
+                          ),
+                          _ActionCard(
+                            icon: Icons.list_alt,
+                            title: 'Ver Reportes',
+                            onTap: () => _navigateToReports(context),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
+  }
+
+  void _onUploadBannerTap() {
+    // Por ahora solo forzar un intento de sync
+    _sync();
   }
 
   void _navigateToSettings(BuildContext context) {
