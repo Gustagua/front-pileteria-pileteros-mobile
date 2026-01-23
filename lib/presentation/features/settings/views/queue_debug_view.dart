@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../../../data/services/failed_report_exporter.dart';
 import '../../../../domain/repositories/queue_repository.dart';
 
 /// Vista de debug para inspeccionar la cola de subida.
@@ -27,9 +30,11 @@ class _QueueDebugViewState extends State<QueueDebugView> {
   bool _isLoading = true;
   String? _error;
   Timer? _refreshTimer;
+  bool _isExporting = false;
   
-  // Filtro activo
+  // Filtro activo - por defecto NO muestra completados
   QueueItemStatus? _filterStatus;
+  bool _hideCompleted = true;
 
   @override
   void initState() {
@@ -70,9 +75,22 @@ class _QueueDebugViewState extends State<QueueDebugView> {
   }
 
   List<QueueItem> get _filteredItems {
-    if (_filterStatus == null) return _items;
-    return _items.where((i) => i.status == _filterStatus).toList();
+    var items = _items;
+    
+    // Ocultar completados si está activo
+    if (_hideCompleted) {
+      items = items.where((i) => i.status != QueueItemStatus.completed).toList();
+    }
+    
+    // Aplicar filtro de estado específico
+    if (_filterStatus != null) {
+      items = items.where((i) => i.status == _filterStatus).toList();
+    }
+    
+    return items;
   }
+  
+  int get _failedCount => _items.where((i) => i.status == QueueItemStatus.failed).length;
 
   @override
   Widget build(BuildContext context) {
@@ -99,6 +117,12 @@ class _QueueDebugViewState extends State<QueueDebugView> {
                 case 'retry_all':
                   await _retryAllFailed();
                   break;
+                case 'export_failed':
+                  await _exportFailedReports();
+                  break;
+                case 'toggle_completed':
+                  setState(() => _hideCompleted = !_hideCompleted);
+                  break;
               }
             },
             itemBuilder: (context) => [
@@ -115,6 +139,27 @@ class _QueueDebugViewState extends State<QueueDebugView> {
                 child: ListTile(
                   leading: Icon(Icons.replay),
                   title: Text('Reintentar fallidos'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              PopupMenuItem(
+                value: 'export_failed',
+                enabled: _failedCount > 0,
+                child: ListTile(
+                  leading: Icon(
+                    Icons.file_download,
+                    color: _failedCount > 0 ? null : Colors.grey,
+                  ),
+                  title: Text('Exportar fallidos ($_failedCount)'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              const PopupMenuDivider(),
+              PopupMenuItem(
+                value: 'toggle_completed',
+                child: ListTile(
+                  leading: Icon(_hideCompleted ? Icons.visibility : Icons.visibility_off),
+                  title: Text(_hideCompleted ? 'Mostrar completados' : 'Ocultar completados'),
                   contentPadding: EdgeInsets.zero,
                 ),
               ),
@@ -228,12 +273,14 @@ class _QueueDebugViewState extends State<QueueDebugView> {
             selected: _filterStatus == QueueItemStatus.failed,
             onSelected: (_) => setState(() => _filterStatus = QueueItemStatus.failed),
           ),
-          const SizedBox(width: 8),
-          FilterChip(
-            label: const Text('Completados'),
-            selected: _filterStatus == QueueItemStatus.completed,
-            onSelected: (_) => setState(() => _filterStatus = QueueItemStatus.completed),
-          ),
+          if (!_hideCompleted) ...[
+            const SizedBox(width: 8),
+            FilterChip(
+              label: const Text('Completados'),
+              selected: _filterStatus == QueueItemStatus.completed,
+              onSelected: (_) => setState(() => _filterStatus = QueueItemStatus.completed),
+            ),
+          ],
         ],
       ),
     );
@@ -303,6 +350,93 @@ class _QueueDebugViewState extends State<QueueDebugView> {
         },
       ),
     );
+  }
+
+  Future<void> _exportFailedReports() async {
+    if (_isExporting) return;
+    
+    setState(() => _isExporting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    
+    try {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Exportando reportes fallidos...')),
+      );
+      
+      // Obtener directorio de descargas/documentos
+      final directory = await getApplicationDocumentsDirectory();
+      
+      // Crear exporter
+      final exporter = FailedReportExporter(
+        queueDataSource: sl.queueLocalDataSource,
+        reportLocalDataSource: sl.reportLocalDataSource,
+        draftsBox: sl.draftsBox,
+        exportDirectory: directory.path,
+      );
+      
+      // Exportar
+      final result = await exporter.exportAllFailed();
+      
+      messenger.hideCurrentSnackBar();
+      
+      if (!mounted) return;
+      
+      // Mostrar diálogo con resultado
+      final shouldShare = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Exportación completada'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Se exportaron ${result.exportedCount} reportes.'),
+              if (result.failedCount > 0)
+                Text(
+                  '${result.failedCount} reportes no pudieron exportarse.',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              const SizedBox(height: 12),
+              Text(
+                'Archivo: ${result.zipPath.split('/').last}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cerrar'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(context, true),
+              icon: const Icon(Icons.share),
+              label: const Text('Compartir'),
+            ),
+          ],
+        ),
+      );
+      
+      // Compartir si el usuario lo pidió
+      if (shouldShare == true) {
+        await Share.shareXFiles(
+          [XFile(result.zipPath)],
+          subject: 'Reportes fallidos GPG',
+        );
+      }
+    } catch (e) {
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Error al exportar: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isExporting = false);
+      }
+    }
   }
 
   Future<void> _processAll() async {

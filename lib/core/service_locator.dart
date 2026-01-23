@@ -110,6 +110,13 @@ class ServiceLocator {
   ImageUploadRepository get imageUploadRepository => _imageUploadRepository;
   ReportDraftService get draftService => _reportDraftService;
 
+  // Datasources (para acceso directo en exportador)
+  QueueLocalDataSourceImpl get queueLocalDataSource => _queueLocalDataSource;
+  ReportLocalDataSourceImpl get reportLocalDataSource => _reportLocalDataSource;
+  
+  // Box de drafts (para exportador)
+  Box<ReportDraftModel> get draftsBox => _draftsBox;
+
   SyncEngine get syncEngine => _syncEngine;
   BackgroundSyncService get backgroundSync => _backgroundSyncService;
 
