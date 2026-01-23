@@ -138,6 +138,14 @@ class ReportDraftService {
     final existing = _box.get(key);
     final now = DateTime.now();
     
+    // DEBUG: Log para verificar qué se está guardando
+    // ignore: avoid_print
+    print('[DraftService] saveDraft key=$key');
+    // ignore: avoid_print
+    print('[DraftService] mediciones recibidas: ${mediciones?.length ?? 0}');
+    // ignore: avoid_print
+    print('[DraftService] tareas recibidas: ${tareas?.length ?? 0}');
+    
     ReportDraftModel draft;
     
     if (existing != null) {
@@ -153,6 +161,8 @@ class ReportDraftService {
         status: DraftStatus.inProgress, // Tiene datos = in progress
         updatedAt: now,
       );
+      // ignore: avoid_print
+      print('[DraftService] UPDATED existing draft, mediciones=${draft.mediciones.length}, tareas=${draft.tareas.length}');
     } else {
       // Crear nuevo
       draft = ReportDraftModel(
@@ -170,9 +180,13 @@ class ReportDraftService {
         createdAt: now,
         updatedAt: now,
       );
+      // ignore: avoid_print
+      print('[DraftService] CREATED new draft, mediciones=${draft.mediciones.length}, tareas=${draft.tareas.length}');
     }
     
     await _box.put(key, draft);
+    // Forzar flush a disco para que el worker pueda leerlo
+    await _box.flush();
     return draft;
   }
 
