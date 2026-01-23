@@ -231,19 +231,39 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
     // ignore: avoid_print
     print('[GPG/Worker] Processing report upload task');
 
-    // 1. Inicializar auth para el worker
+    // OPTIMIZACIÓN: Verificar primero si hay items pendientes
+    // antes de inicializar auth y otros recursos pesados
+    final queueBox = await Hive.openBox<QueueItemModel>('queue');
+    final pendingCount = queueBox.values.where(
+      (item) => item.status == QueueItemStatus.pending,
+    ).length;
+    
+    // ignore: avoid_print
+    print('[GPG/Worker] Pending items count: $pendingCount');
+    
+    if (pendingCount == 0) {
+      // ignore: avoid_print
+      print('[GPG/Worker] No pending items - exiting early');
+      await queueBox.close();
+      return true;
+    }
+    
+    // ignore: avoid_print
+    print('[GPG/Worker] Found $pendingCount pending items, proceeding with upload');
+
+    // 1. Inicializar auth para el worker (solo si hay pendientes)
     final supabase = await WorkerSupabaseClient.initialize();
     if (supabase == null) {
       // ignore: avoid_print
       print('[GPG/Worker] No se pudo autenticar - saltando upload');
+      await queueBox.close();
       return true; // No es error, simplemente no hay auth
     }
 
     // ignore: avoid_print
     print('[GPG/Worker] Autenticado exitosamente');
 
-    // 2. Abrir boxes necesarios
-    final queueBox = await Hive.openBox<QueueItemModel>('queue');
+    // 2. Abrir boxes adicionales (solo si hay pendientes y auth OK)
     final draftsBox = await Hive.openBox<ReportDraftModel>('drafts');
     final mappingsBox = await Hive.openBox<dynamic>('mappings');
 
@@ -276,7 +296,7 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
           continue;
         }
 
-        // Subir imágenes primero
+        // Subir imágenes primero (esto es lo único que no puede ir en la transacción)
         final uploadedImageUrls = <String>[];
         for (var i = 0; i < draft.fotosPaths.length; i++) {
           final localPath = draft.fotosPaths[i];
@@ -308,50 +328,42 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
           } catch (e) {
             // ignore: avoid_print
             print('[GPG/Worker] Error uploading image: $e');
+            // Continuar sin la imagen - no es crítico
           }
         }
 
-        // Preparar payload del reporte
-        final payload = _buildReportPayload(draft, uploadedImageUrls);
-
-        // Verificar idempotencia primero
-        final existing = await supabase
+        // ====================================================================
+        // SUBIDA ATÓMICA: Usar RPC para insertar todo en una transacción
+        // Si falla CUALQUIER parte, no queda NADA en la DB
+        // ====================================================================
+        final rpcPayload = _buildRpcPayload(draft, uploadedImageUrls);
+        
+        // ignore: avoid_print
+        print('[GPG/Worker] Calling submit_reporte RPC...');
+        
+        final result = await supabase
             .schema('pileteria')
-            .from('reportes')
-            .select('idreporte')
-            .eq('client_local_id', item.reporteId)
-            .maybeSingle();
+            .rpc('submit_reporte', params: rpcPayload);
 
-        int remoteId;
-        if (existing != null) {
-          // Ya existe, usar ID existente
-          remoteId = existing['idreporte'] as int;
+        final response = result as Map<String, dynamic>;
+        
+        if (response['success'] != true) {
+          throw Exception('RPC returned success=false: $response');
+        }
+
+        final remoteId = response['reporte_id'] as int;
+        final alreadyExists = response['already_exists'] as bool? ?? false;
+
+        if (alreadyExists) {
           // ignore: avoid_print
           print('[GPG/Worker] Report already exists with id: $remoteId');
         } else {
-          // Insertar nuevo
-          final inserted = await supabase
-              .schema('pileteria')
-              .from('reportes')
-              .insert(payload)
-              .select('idreporte')
-              .single();
-
-          remoteId = inserted['idreporte'] as int;
           // ignore: avoid_print
           print('[GPG/Worker] Report created with id: $remoteId');
-
-          // Insertar mediciones
-          await _insertMediciones(supabase, remoteId, draft);
-
-          // Insertar tareas
-          await _insertTareas(supabase, remoteId, draft);
-
-          // Insertar items/productos
-          await _insertItems(supabase, remoteId, draft);
-
-          // Insertar imágenes
-          await _insertImagenes(supabase, remoteId, uploadedImageUrls);
+          print('[GPG/Worker] - mediciones: ${response['mediciones_count']}');
+          print('[GPG/Worker] - tareas: ${response['tareas_count']}');
+          print('[GPG/Worker] - items: ${response['items_count']}');
+          print('[GPG/Worker] - imagenes: ${response['imagenes_count']}');
         }
 
         // Guardar mapeo local -> remoto
@@ -404,18 +416,18 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
   }
 }
 
-/// Construye el payload para insertar el reporte.
-Map<String, dynamic> _buildReportPayload(
+/// Construye el payload para la función RPC submit_reporte.
+/// Todo se envía en una sola llamada y se inserta atómicamente.
+Map<String, dynamic> _buildRpcPayload(
   ReportDraftModel draft,
   List<String> imageUrls,
 ) {
-  // Buscar mediciones específicas
+  // Extraer valores desnormalizados para el reporte principal
   double? reactivoPh;
   double? reactivoCloro;
   double? salPpm;
   double? temperatura;
   int? porcentajeProduccion;
-  String? estadoPiscina;
 
   for (final medicion in draft.mediciones) {
     switch (medicion.medicionTipoId) {
@@ -434,106 +446,49 @@ Map<String, dynamic> _buildReportPayload(
       case 5: // Producción
         porcentajeProduccion = medicion.valorNumerico?.toInt();
         break;
-      case 6: // Estado piscina
-        estadoPiscina = medicion.valorString;
-        break;
     }
   }
 
-  return {
-    'piscina_id': draft.piscinaId,
-    'estado': 'enviado',
-    'reactivo_ph': reactivoPh,
-    'reactivo_cloro': reactivoCloro,
-    'sal_ppm': salPpm,
-    'temperatura': temperatura,
-    'porcentaje_produccion': porcentajeProduccion,
-    'estado_piscina': estadoPiscina,
-    'observaciones': draft.observacionGeneral,
-    'realizado_en': draft.createdAt.toIso8601String(),
-    'client_local_id': draft.localId,
-  };
-}
-
-/// Inserta las mediciones del reporte.
-Future<void> _insertMediciones(
-  dynamic supabase,
-  int reporteId,
-  ReportDraftModel draft,
-) async {
-  if (draft.mediciones.isEmpty) return;
-
-  final medicionesPayload = draft.mediciones.map((m) => {
-    'reporte_id': reporteId,
+  // Construir arrays para la RPC
+  final medicionesArray = draft.mediciones.map((m) => {
     'medicion_tipo_id': m.medicionTipoId,
     'valor_decimal': m.valorNumerico,
-    'valor_string': m.valorEnum,
+    'valor_entero': null,
+    'valor_enum': m.valorEnum,
   }).toList();
 
-  await supabase
-      .schema('pileteria')
-      .from('reporte_mediciones')
-      .insert(medicionesPayload);
-}
-
-/// Inserta las tareas del reporte.
-Future<void> _insertTareas(
-  dynamic supabase,
-  int reporteId,
-  ReportDraftModel draft,
-) async {
-  if (draft.tareas.isEmpty) return;
-
-  final tareasPayload = draft.tareas.map((t) => {
-    'reporte_id': reporteId,
-    'tarea_id': t.tareaId,
+  final tareasArray = draft.tareas.map((t) => {
+    'tarea_id': int.tryParse(t.tareaId) ?? 0,
     'observacion': t.observacion,
   }).toList();
 
-  await supabase
-      .schema('pileteria')
-      .from('reporte_tareas')
-      .insert(tareasPayload);
-}
-
-/// Inserta los items/productos del reporte.
-Future<void> _insertItems(
-  dynamic supabase,
-  int reporteId,
-  ReportDraftModel draft,
-) async {
-  if (draft.productos.isEmpty) return;
-
-  final itemsPayload = draft.productos.map((p) => {
-    'reporte_id': reporteId,
-    'item_id': p.productoId,
-    'cantidad_usada': p.cantidad,
-    'observacion': p.observacion,
+  final itemsArray = draft.productos.map((p) => {
+    'item_id': int.tryParse(p.productoId) ?? 0,
+    'cantidad': p.cantidad,
+    'precio_unitario': null,
+    'marca_snapshot': null,
   }).toList();
 
-  await supabase
-      .schema('pileteria')
-      .from('reporte_items')
-      .insert(itemsPayload);
-}
-
-/// Inserta las imágenes del reporte.
-Future<void> _insertImagenes(
-  dynamic supabase,
-  int reporteId,
-  List<String> imageUrls,
-) async {
-  if (imageUrls.isEmpty) return;
-
-  final imagenesPayload = imageUrls.map((url) => {
-    'reporte_id': reporteId,
+  final imagenesArray = imageUrls.map((url) => {
     'url': url,
   }).toList();
 
-  await supabase
-      .schema('pileteria')
-      .from('reporte_imagenes')
-      .insert(imagenesPayload);
+  return {
+    'p_piscina_id': int.tryParse(draft.piscinaId) ?? 0,
+    'p_client_local_id': draft.localId,
+    'p_estado': 'enviado',
+    'p_reactivo_ph': reactivoPh,
+    'p_reactivo_cloro': reactivoCloro,
+    'p_sal_ppm': salPpm,
+    'p_temperatura': temperatura,
+    'p_porcentaje_produccion': porcentajeProduccion,
+    'p_observaciones': draft.observacionGeneral,
+    'p_realizado_en': draft.createdAt.toIso8601String(),
+    'p_mediciones': medicionesArray,
+    'p_tareas': tareasArray,
+    'p_items': itemsArray,
+    'p_imagenes': imagenesArray,
+  };
 }
 
 /// Procesa la tarea de limpieza de drafts.
