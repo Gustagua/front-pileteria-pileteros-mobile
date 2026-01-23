@@ -6,6 +6,7 @@ import 'package:gustagua_core/gustagua_core.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../data/services/report_draft_service.dart';
+import '../../../../domain/entities/medicion.dart';
 import '../../../../domain/entities/photo_item.dart';
 import '../../../../domain/entities/producto_usado.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
@@ -57,8 +58,7 @@ class ReportFormViewModel extends ChangeNotifier {
 
   Piscina? _piscina;
   Reporte? _reporte;
-  List<PropiedadPiscina> _propiedades = [];
-  Map<int, Propiedad> _propiedadesLookup = {}; // Catálogo de propiedades por ID
+  List<MedicionTipo> _medicionTipos = []; // Mediciones habilitadas para esta piscina
   List<TareaPiscina> _tareas = [];
   Map<int, Tarea> _tareasLookup = {};
   List<Item> _productos = [];
@@ -67,9 +67,9 @@ class ReportFormViewModel extends ChangeNotifier {
   // Productos usados en el reporte
   final List<ProductoUsado> _productosUsados = [];
 
-  // Estado del formulario
-  final Map<String, double?> _propiedadValues = {};
-  final Map<String, String?> _propiedadObservaciones = {};
+  // Estado del formulario - keyed by medicionTipoId
+  final Map<String, double?> _medicionValues = {};
+  final Map<String, String?> _medicionObservaciones = {};
   final Map<String, bool> _tareaCompletada = {};
   final Map<String, String?> _tareaObservaciones = {};
   String? _observacionGeneral;
@@ -95,8 +95,8 @@ class ReportFormViewModel extends ChangeNotifier {
   /// Reporte actual (si es edición).
   Reporte? get reporte => _reporte;
 
-  /// Propiedades a medir.
-  List<PropiedadPiscina> get propiedades => _propiedades;
+  /// Tipos de medición habilitados para esta piscina.
+  List<MedicionTipo> get medicionTipos => _medicionTipos;
 
   /// Tareas a realizar.
   List<TareaPiscina> get tareas => _tareas;
@@ -199,22 +199,17 @@ class ReportFormViewModel extends ChangeNotifier {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // PROPIEDADES Y TAREAS
+  // MEDICIONES Y TAREAS
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Obtiene el valor de una propiedad.
-  double? getPropiedadValue(String propiedadPiscinaId) {
-    return _propiedadValues[propiedadPiscinaId];
+  /// Obtiene el valor de una medición por su tipo ID.
+  double? getMedicionValue(int medicionTipoId) {
+    return _medicionValues[medicionTipoId.toString()];
   }
 
-  /// Obtiene la observación de una propiedad.
-  String? getPropiedadObservacion(String propiedadPiscinaId) {
-    return _propiedadObservaciones[propiedadPiscinaId];
-  }
-
-  /// Obtiene la propiedad del catálogo por su ID.
-  Propiedad? getPropiedadById(int propiedadId) {
-    return _propiedadesLookup[propiedadId];
+  /// Obtiene la observación de una medición.
+  String? getMedicionObservacion(int medicionTipoId) {
+    return _medicionObservaciones[medicionTipoId.toString()];
   }
 
   /// Verifica si una tarea está completada.
@@ -238,7 +233,7 @@ class ReportFormViewModel extends ChangeNotifier {
   /// Verifica si el formulario tiene datos ingresados.
   /// Similar a _confirmarCancelar del legacy.
   bool get hasData {
-    return _propiedadValues.values.any((v) => v != null) ||
+    return _medicionValues.values.any((v) => v != null) ||
         _tareaCompletada.values.any((v) => v) ||
         (_observacionGeneral?.isNotEmpty ?? false) ||
         _productosUsados.isNotEmpty ||
@@ -255,7 +250,7 @@ class ReportFormViewModel extends ChangeNotifier {
     if (_estadoPiscina == null) return false;
     
     // Debe tener al menos una medición, tarea completada o foto
-    return _propiedadValues.values.any((v) => v != null) ||
+    return _medicionValues.values.any((v) => v != null) ||
         _tareaCompletada.values.any((v) => v) ||
         _fotos.isNotEmpty;
   }
@@ -283,18 +278,11 @@ class ReportFormViewModel extends ChangeNotifier {
       }
       _piscina = piscinaResult.value;
 
-      // Cargar propiedades de la piscina
-      final propResult = await _catalogRepository.getPropiedadesByPiscina(piscinaId);
-      if (propResult.isSuccess) {
-        _propiedades = propResult.value;
-      }
-
-      // Cargar catálogo de propiedades para lookup de nombres
-      final propiedadesLookupResult = await _catalogRepository.getPropiedades();
-      if (propiedadesLookupResult.isSuccess) {
-        _propiedadesLookup = {
-          for (final p in propiedadesLookupResult.value) p.id: p,
-        };
+      // Cargar tipos de medición habilitados para esta piscina
+      // (basado en las propiedades de la piscina via propiedad_mediciones)
+      final medicionesResult = await _catalogRepository.getMedicionesByPiscina(piscinaId);
+      if (medicionesResult.isSuccess) {
+        _medicionTipos = medicionesResult.value;
       }
 
       // Cargar tareas de la piscina
@@ -352,23 +340,13 @@ class ReportFormViewModel extends ChangeNotifier {
   String? _currentDraftKey;
 
   void _loadFromReporte(Reporte reporte) {
-    // Restaurar mediciones directas del reporte
-    // Nota: Los IDs de propiedad son los mismos que usa el form
-    if (reporte.reactivoPh != null) {
-      _propiedadValues['ph'] = reporte.reactivoPh;
-    }
-    if (reporte.reactivoCloro != null) {
-      _propiedadValues['cloro'] = reporte.reactivoCloro;
-    }
-    if (reporte.temperatura != null) {
-      _propiedadValues['temperatura'] = reporte.temperatura;
-    }
-    if (reporte.salPpm != null) {
-      _propiedadValues['sal'] = reporte.salPpm?.toDouble();
-    }
-    if (reporte.porcentajeProduccion != null) {
-      _propiedadValues['produccion'] = reporte.porcentajeProduccion?.toDouble();
-    }
+    // TODO: Cargar mediciones desde reporte_mediciones cuando se implemente
+    // edición de reportes existentes. Por ahora los reportes nuevos usan
+    // el sistema de medicionTipos dinámico.
+    //
+    // Para retrocompatibilidad, si el reporte tiene datos legacy flat,
+    // se podrían mapear usando el código de medicion_tipos, pero esto
+    // requeriría conocer los IDs dinámicamente desde la DB.
     
     // Restaurar observaciones
     _observacionGeneral = reporte.observaciones;
@@ -376,20 +354,12 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Carga los datos desde el ReportDraftModel del DraftService.
   void _loadFromDraftModel(ReportDraftModel draft) {
-    // Restaurar mediciones (nuevo sistema v2)
+    // Restaurar mediciones (nuevo sistema v2 - usa medicionTipoId)
     for (final medicion in draft.mediciones) {
       final key = medicion.medicionTipoId.toString();
-      _propiedadValues[key] = medicion.valorNumerico;
+      _medicionValues[key] = medicion.valorNumerico;
       if (medicion.observacion != null) {
-        _propiedadObservaciones[key] = medicion.observacion;
-      }
-    }
-    
-    // Restaurar mediciones legacy (propiedades)
-    for (final propiedad in draft.propiedades) {
-      _propiedadValues[propiedad.propiedadId] = propiedad.valor;
-      if (propiedad.observacion != null) {
-        _propiedadObservaciones[propiedad.propiedadId] = propiedad.observacion;
+        _medicionObservaciones[key] = medicion.observacion;
       }
     }
     
@@ -450,15 +420,15 @@ class ReportFormViewModel extends ChangeNotifier {
     }
   }
 
-  /// Actualiza el valor de una propiedad.
-  void setPropiedadValue(String propiedadPiscinaId, double? value) {
-    _propiedadValues[propiedadPiscinaId] = value;
+  /// Actualiza el valor de una medición.
+  void setMedicionValue(int medicionTipoId, double? value) {
+    _medicionValues[medicionTipoId.toString()] = value;
     _markChanged();
   }
 
-  /// Actualiza la observación de una propiedad.
-  void setPropiedadObservacion(String propiedadPiscinaId, String? observacion) {
-    _propiedadObservaciones[propiedadPiscinaId] = observacion;
+  /// Actualiza la observación de una medición.
+  void setMedicionObservacion(int medicionTipoId, String? observacion) {
+    _medicionObservaciones[medicionTipoId.toString()] = observacion;
     _markChanged();
   }
 
@@ -580,12 +550,12 @@ class ReportFormViewModel extends ChangeNotifier {
       _currentDraftKey = draftKey;
       
       // Construir listas de items actualizados
-      final mediciones = _propiedadValues.entries
+      final mediciones = _medicionValues.entries
           .where((e) => e.value != null)
           .map((e) => DraftMedicionItem(
                 medicionTipoId: int.tryParse(e.key) ?? 0,
                 valorNumerico: e.value,
-                observacion: _propiedadObservaciones[e.key],
+                observacion: _medicionObservaciones[e.key],
                 medidoAt: DateTime.now(),
               ))
           .toList();
@@ -636,8 +606,8 @@ class ReportFormViewModel extends ChangeNotifier {
   // Mantener temporalmente para posible rollback.
   // ignore: unused_element
   Future<void> _saveItems(String reporteId) async {
-    // Guardar propiedades usando saveReporteItem
-    for (final entry in _propiedadValues.entries) {
+    // Guardar mediciones usando saveReporteItem
+    for (final entry in _medicionValues.entries) {
       if (entry.value != null) {
         await _reportRepository.saveReporteItem(
           reporteId,
