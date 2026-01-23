@@ -7,3 +7,4 @@ export 'hotels/hotels.dart';
 export 'pools/pools.dart';
 export 'reports/reports.dart';
 export 'settings/settings.dart';
+export 'splash/splash.dart';

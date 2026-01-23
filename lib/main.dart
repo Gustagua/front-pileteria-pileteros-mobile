@@ -1,29 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
-import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 
 import 'core/service_locator.dart';
-import 'infra/bootstrap/app_initialization_service.dart';
-import 'infra/notifications/notification_service.dart';
 import 'presentation/features/features.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Inicializar datos de locale para DateFormat
-  await initializeDateFormatting('es');
-
-  // Inicializar notificaciones locales
-  await NotificationService.instance.initialize();
 
   // Configurar entorno (cambiar para staging/production)
   EnvironmentConfig.setEnvironment(GustaguaEnvironment.local);
 
-  // Bootstrap: inicializa Supabase + Hive + servicios mínimos para login
-  await appInit.initMinimalForLogin();
-
+  // Ejecutar app inmediatamente - la inicialización pesada se hace en SplashScreen
   runApp(const GpgApp());
 }
 
@@ -32,6 +21,77 @@ class GpgApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'GPG - Gestor Piletería',
+      debugShowCheckedModeBanner: false,
+      theme: GustaguaTheme.light,
+      darkTheme: GustaguaTheme.dark,
+      themeMode: ThemeMode.system,
+      home: const _AppRoot(),
+    );
+  }
+}
+
+/// Root widget que maneja el splash, auth y home.
+class _AppRoot extends StatefulWidget {
+  const _AppRoot();
+
+  @override
+  State<_AppRoot> createState() => _AppRootState();
+}
+
+class _AppRootState extends State<_AppRoot> {
+  /// null = mostrando splash, true = autenticado, false = no autenticado
+  bool? _isAuthenticated;
+
+  void _handleInitComplete(bool isAuthenticated) {
+    if (mounted) {
+      setState(() => _isAuthenticated = isAuthenticated);
+    }
+  }
+
+  void _handleLoginSuccess() {
+    setState(() => _isAuthenticated = true);
+  }
+
+  void _handleSignOut() {
+    setState(() => _isAuthenticated = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Mostrar splash mientras se inicializa
+    if (_isAuthenticated == null) {
+      return SplashScreen(onInitComplete: _handleInitComplete);
+    }
+
+    // Una vez inicializado, proveer servicios y mostrar login/home
+    return _AuthenticatedApp(
+      isAuthenticated: _isAuthenticated!,
+      onLoginSuccess: _handleLoginSuccess,
+      onSignOut: _handleSignOut,
+    );
+  }
+}
+
+/// Widget que provee servicios una vez que están inicializados.
+class _AuthenticatedApp extends StatelessWidget {
+  const _AuthenticatedApp({
+    required this.isAuthenticated,
+    required this.onLoginSuccess,
+    required this.onSignOut,
+  });
+
+  final bool isAuthenticated;
+  final VoidCallback onLoginSuccess;
+  final VoidCallback onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    // Importar aquí para evitar acceso antes de inicialización
+    // ignore: depend_on_referenced_packages
+    final sl = ServiceLocator.instance;
+
     return MultiProvider(
       providers: [
         // Proveer repositorios
@@ -44,82 +104,9 @@ class GpgApp extends StatelessWidget {
         Provider.value(value: sl.connectivity),
         Provider.value(value: sl.logger),
       ],
-      child: MaterialApp(
-        title: 'GPG - Gestor Piletería',
-        debugShowCheckedModeBanner: false,
-        theme: GustaguaTheme.light,
-        darkTheme: GustaguaTheme.dark,
-        themeMode: ThemeMode.system,
-        home: const _AppRoot(),
-      ),
+      child: isAuthenticated
+          ? HomeView(onSignOut: onSignOut)
+          : LoginView(onLoginSuccess: onLoginSuccess),
     );
-  }
-}
-
-/// Root widget que maneja la navegación auth/home.
-class _AppRoot extends StatefulWidget {
-  const _AppRoot();
-
-  @override
-  State<_AppRoot> createState() => _AppRootState();
-}
-
-class _AppRootState extends State<_AppRoot> {
-  bool _isLoading = true;
-  bool _isAuthenticated = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _checkAuth();
-    _requestNotificationPermissions();
-  }
-
-  Future<void> _checkAuth() async {
-    final isAuth = await sl.authRepository.isAuthenticated();
-    if (mounted) {
-      setState(() {
-        _isAuthenticated = isAuth;
-        _isLoading = false;
-      });
-    }
-  }
-  
-  /// Solicita permisos de notificación si no están concedidos.
-  /// Android 13+ requiere solicitar explícitamente.
-  Future<void> _requestNotificationPermissions() async {
-    final hasPermission = await NotificationService.instance.hasPermission();
-    if (!hasPermission) {
-      await NotificationService.instance.requestPermissions();
-    }
-  }
-
-  void _handleLoginSuccess() {
-    setState(() {
-      _isAuthenticated = true;
-    });
-  }
-
-  void _handleSignOut() {
-    setState(() {
-      _isAuthenticated = false;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_isLoading) {
-      return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
-    }
-
-    if (_isAuthenticated) {
-      return HomeView(onSignOut: _handleSignOut);
-    }
-
-    return LoginView(onLoginSuccess: _handleLoginSuccess);
   }
 }

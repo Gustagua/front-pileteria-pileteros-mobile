@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:gustagua_core/gustagua_core.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../../core/constants/workmanager_ids.dart';
 import '../../core/service_locator.dart';
+import '../../infra/notifications/notification_service.dart';
 import '../auth/lus_key_service.dart';
 import '../storage/encrypted_hive_service.dart';
 
@@ -91,14 +93,18 @@ class AppInitializationService {
     final t0 = DateTime.now();
 
     try {
-      // 1. Service Locator primero (inicializa Hive + logger)
+      // 1. Service Locator primero (inicializa Hive críticos + logger)
       await sl.init();
       _serviceLocatorLoaded = true;
 
       sl.logger.info('AppInit: start', ctx: {'event': 'app_init_start'});
 
-      // 2. Supabase (necesario para auth remoto)
-      await _initializeSupabase();
+      // 2. Inicializar en paralelo: Supabase + DateFormat + Notificaciones
+      await Future.wait([
+        _initializeSupabase(),
+        initializeDateFormatting('es'),
+        _initNotifications(),
+      ]);
 
       // 3. Check LUS provisioned
       _lusProvisioned = await LusKeyService().isProvisioned();
@@ -124,6 +130,49 @@ class AppInitializationService {
       }
       rethrow;
     }
+  }
+
+  /// Inicializa notificaciones locales (fire-and-forget errors).
+  Future<void> _initNotifications() async {
+    try {
+      await NotificationService.instance.initialize();
+    } catch (e) {
+      // No es crítico, continuar sin notificaciones
+      if (_serviceLocatorLoaded) {
+        sl.logger.warn('Notifications init failed', ctx: {'error': e.toString()});
+      }
+    }
+  }
+
+  /// Verifica si el usuario está autenticado.
+  ///
+  /// Llamar después de initMinimalForLogin().
+  Future<bool> checkAuthStatus() async {
+    if (!_serviceLocatorLoaded) {
+      throw StateError('ServiceLocator not initialized. Call initMinimalForLogin first.');
+    }
+    return sl.authRepository.isAuthenticated();
+  }
+
+  /// Inicializa boxes diferidos y servicios para Home.
+  ///
+  /// Llamar después del login exitoso.
+  Future<void> initForHome() async {
+    if (!_serviceLocatorLoaded) {
+      throw StateError('ServiceLocator not initialized. Call initMinimalForLogin first.');
+    }
+    
+    final t0 = DateTime.now();
+    sl.logger.debug('AppInit: preparing for Home...');
+    
+    // Inicializar boxes diferidos
+    await sl.initDeferredBoxes();
+    
+    final elapsed = DateTime.now().difference(t0).inMilliseconds;
+    sl.logger.info('AppInit: ready for Home', ctx: {
+      'event': 'app_init_home_ready',
+      'duration_ms': elapsed,
+    });
   }
 
   /// Inicializa Supabase con la configuración del entorno actual.

@@ -156,8 +156,8 @@ class _LoginViewState extends State<LoginView> {
     // Iniciar carga de catálogos en background (no bloquea)
     appInit.startCatalogSyncInBackground();
 
-    // Navegar a Home
-    _goHome();
+    // Navegar a Home (inicializa boxes diferidos)
+    await _goHome();
   }
 
   /// Login posterior: verificación local primero (offline-first).
@@ -179,8 +179,8 @@ class _LoginViewState extends State<LoginView> {
     // Iniciar carga de catálogos en background (no bloquea)
     appInit.startCatalogSyncInBackground();
 
-    // Navegar a Home inmediatamente (no bloquear al usuario)
-    _goHome();
+    // Navegar a Home (inicializa boxes diferidos)
+    await _goHome();
 
     // En background: intentar refresh de sesión Supabase si hay conexión
     _ensureRemoteSessionInBackground(email, password);
@@ -208,7 +208,25 @@ class _LoginViewState extends State<LoginView> {
     }
   }
 
-  void _goHome() {
+  /// Inicializa boxes diferidos y navega a Home.
+  Future<void> _goHome() async {
+    if (!mounted) return;
+    
+    // Mostrar indicador de "Preparando datos..."
+    setState(() {
+      _errorMessage = null;
+    });
+    
+    try {
+      // Inicializar boxes diferidos (catálogos, drafts, queue)
+      await appInit.initForHome();
+    } catch (e) {
+      // Log error pero continuar - los datos se cargarán on-demand
+      sl.logger.warn('Error initializing deferred boxes', ctx: {
+        'error': e.toString(),
+      });
+    }
+    
     if (!mounted) return;
     widget.onLoginSuccess?.call();
   }
