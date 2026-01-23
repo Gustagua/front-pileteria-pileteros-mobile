@@ -224,30 +224,30 @@ class _ReportsListContentState extends State<_ReportsListContent> {
     );
   }
 
-  List<SortOption<SortOption>> _buildSortOptions() {
+  List<SortButtonOption<SortOption>> _buildSortOptions() {
     return [
-      SortOption<SortOption>(
+      SortButtonOption<SortOption>(
         value: SortOption.fechaDesc,
         label: 'Fecha (más reciente)',
         shortLabel: 'Fecha',
         icon: Icons.arrow_downward,
         isAscending: false,
       ),
-      SortOption<SortOption>(
+      SortButtonOption<SortOption>(
         value: SortOption.fechaAsc,
         label: 'Fecha (más antigua)',
         shortLabel: 'Fecha',
         icon: Icons.arrow_upward,
         isAscending: true,
       ),
-      SortOption<SortOption>(
+      SortButtonOption<SortOption>(
         value: SortOption.idDesc,
         label: 'ID (mayor a menor)',
         shortLabel: 'ID',
         icon: Icons.arrow_downward,
         isAscending: false,
       ),
-      SortOption<SortOption>(
+      SortButtonOption<SortOption>(
         value: SortOption.idAsc,
         label: 'ID (menor a mayor)',
         shortLabel: 'ID',
@@ -257,7 +257,7 @@ class _ReportsListContentState extends State<_ReportsListContent> {
     ];
   }
 
-  SortOption<SortOption> _mapSortOption(SortOption current) {
+  SortButtonOption<SortOption> _mapSortOption(SortOption current) {
     return _buildSortOptions().firstWhere(
       (o) => o.value == current,
       orElse: () => _buildSortOptions().first,
@@ -459,7 +459,7 @@ class _ReportsListContentState extends State<_ReportsListContent> {
           ],
         ),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => onReportSelected?.call(reporte),
+        onTap: () => widget.onReportSelected?.call(reporte),
       ),
     );
   }
@@ -477,15 +477,6 @@ class _ReportsListContentState extends State<_ReportsListContent> {
       backgroundColor: color.withValues(alpha: 0.2),
       child: Icon(icon, color: color, size: 20),
     );
-  }
-
-  String _getEstadoLabel(EstadoReporte estado) {
-    return switch (estado) {
-      EstadoReporte.borrador => 'Borrador',
-      EstadoReporte.enviado => 'Enviado',
-      EstadoReporte.observado => 'Observado',
-      EstadoReporte.aprobado => 'Aprobado',
-    };
   }
 
   bool _isToday(DateTime date) {
