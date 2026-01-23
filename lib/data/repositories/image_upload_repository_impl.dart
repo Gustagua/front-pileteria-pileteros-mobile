@@ -1,42 +1,30 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as path;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/image_upload_repository.dart';
 
-/// Implementación de ImageUploadRepository para Cloudflare R2.
+/// Implementación de ImageUploadRepository usando Supabase Storage.
 ///
-/// TODO: Esta es una implementación placeholder. Implementar conexión
-/// real a Cloudflare R2 cuando se configure el bucket.
-///
-/// Configuración requerida en .env:
-/// - R2_ACCOUNT_ID
-/// - R2_ACCESS_KEY_ID
-/// - R2_SECRET_ACCESS_KEY
-/// - R2_BUCKET_NAME
-/// - R2_PUBLIC_URL
+/// Sube imágenes al bucket 'reportes' de Supabase Storage.
+/// Las imágenes se organizan por reportId en carpetas.
 class ImageUploadRepositoryImpl implements ImageUploadRepository {
   ImageUploadRepositoryImpl({
-    String? r2AccountId,
-    String? r2AccessKeyId,
-    String? r2SecretAccessKey,
-    String? r2BucketName,
-    String? r2PublicUrl,
-  })  : _r2AccountId = r2AccountId,
-        _r2AccessKeyId = r2AccessKeyId,
-        _r2SecretAccessKey = r2SecretAccessKey,
-        _r2BucketName = r2BucketName ?? 'gustagua-reportes',
-        _r2PublicUrl = r2PublicUrl ?? 'https://r2.gustagua.com';
+    SupabaseClient? supabaseClient,
+    String? bucketName,
+  })  : _supabase = supabaseClient,
+        _bucketName = bucketName ?? 'reportes';
 
-  // ignore: unused_field
-  final String? _r2AccountId;
-  // ignore: unused_field
-  final String? _r2AccessKeyId;
-  // ignore: unused_field
-  final String? _r2SecretAccessKey;
-  final String _r2BucketName;
-  final String _r2PublicUrl;
+  SupabaseClient? _supabase;
+  final String _bucketName;
+
+  /// Obtiene el cliente Supabase (lazy initialization).
+  SupabaseClient get _client {
+    _supabase ??= Supabase.instance.client;
+    return _supabase!;
+  }
 
   // Configuración
   static const int _maxImageSizeBytes = 10 * 1024 * 1024; // 10MB
@@ -93,25 +81,37 @@ class ImageUploadRepositoryImpl implements ImageUploadRepository {
         ));
       }
 
-      // TODO: Implementar upload real a R2
-      // Por ahora, simular el upload devolviendo una URL placeholder
+      // Generar path remoto único
       final timestamp = DateTime.now().millisecondsSinceEpoch;
       final filename = '${reportId}_${index ?? timestamp}$ext';
-      final remoteUrl = '$_r2PublicUrl/$_r2BucketName/reportes/$reportId/$filename';
+      final remotePath = 'reportes/$reportId/$filename';
 
-      // En producción, aquí iría:
-      // 1. Obtener pre-signed URL de Supabase Edge Function
-      // 2. Upload directo a R2 usando la pre-signed URL
-      // 3. Retornar la URL pública
-      
-      // Simular delay de red
-      await Future.delayed(const Duration(milliseconds: 100));
+      // Upload a Supabase Storage
+      await _client.storage.from(_bucketName).upload(
+        remotePath,
+        file,
+        fileOptions: FileOptions(
+          cacheControl: '3600',
+          contentType: mimeType,
+          upsert: true, // Sobrescribir si existe
+        ),
+      );
+
+      // Obtener URL pública
+      final remoteUrl = _client.storage
+          .from(_bucketName)
+          .getPublicUrl(remotePath);
 
       return Result.success(ImageUploadResult(
         localPath: localPath,
         remoteUrl: remoteUrl,
         size: fileSize,
         mimeType: mimeType,
+      ));
+    } on StorageException catch (e) {
+      return Result.failure(ImageUploadFailure(
+        message: 'Error de Storage: ${e.message}',
+        localPath: localPath,
       ));
     } catch (e) {
       return Result.failure(ImageUploadFailure(
@@ -161,16 +161,68 @@ class ImageUploadRepositoryImpl implements ImageUploadRepository {
 
   @override
   Future<Result<bool, Failure>> imageExists(String remoteUrl) async {
-    // TODO: Implementar verificación HEAD request a R2
-    // Por ahora, asumir que existe
-    return const Result.success(true);
+    try {
+      // Extraer el path del URL
+      final uri = Uri.parse(remoteUrl);
+      final pathSegments = uri.pathSegments;
+      
+      // El path después del bucket name
+      if (pathSegments.length < 2) {
+        return const Result.success(false);
+      }
+
+      // Buscar el índice del bucket en el path
+      final bucketIndex = pathSegments.indexOf(_bucketName);
+      if (bucketIndex == -1 || bucketIndex >= pathSegments.length - 1) {
+        return const Result.success(false);
+      }
+
+      final storagePath = pathSegments.sublist(bucketIndex + 1).join('/');
+      
+      // Intentar obtener info del archivo
+      final files = await _client.storage
+          .from(_bucketName)
+          .list(path: path.dirname(storagePath));
+
+      final fileName = path.basename(storagePath);
+      final exists = files.any((f) => f.name == fileName);
+      
+      return Result.success(exists);
+    } catch (e) {
+      // Si hay error, asumir que no existe
+      return const Result.success(false);
+    }
   }
 
   @override
   Future<Result<void, Failure>> deleteImage(String remoteUrl) async {
-    // TODO: Implementar DELETE a R2
-    // Por ahora, simular éxito
-    return const Result.success(null);
+    try {
+      // Extraer el path del URL
+      final uri = Uri.parse(remoteUrl);
+      final pathSegments = uri.pathSegments;
+      
+      // Buscar el índice del bucket en el path
+      final bucketIndex = pathSegments.indexOf(_bucketName);
+      if (bucketIndex == -1 || bucketIndex >= pathSegments.length - 1) {
+        return const Result.failure(
+          ImageUploadFailure(message: 'Invalid storage URL'),
+        );
+      }
+
+      final storagePath = pathSegments.sublist(bucketIndex + 1).join('/');
+      
+      await _client.storage.from(_bucketName).remove([storagePath]);
+      
+      return const Result.success(null);
+    } on StorageException catch (e) {
+      return Result.failure(
+        ImageUploadFailure(message: 'Error eliminando imagen: ${e.message}'),
+      );
+    } catch (e) {
+      return Result.failure(
+        ImageUploadFailure(message: 'Error eliminando imagen: $e'),
+      );
+    }
   }
 
   String? _getMimeType(String extension) {
