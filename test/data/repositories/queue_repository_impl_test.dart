@@ -19,7 +19,9 @@ import 'package:gpg_mobile/domain/core/retry_policy.dart';
 import 'package:gpg_mobile/domain/repositories/image_upload_repository.dart';
 import 'package:gpg_mobile/domain/repositories/queue_repository.dart';
 import 'package:gpg_mobile/infra/logging/logger_port.dart';
+import 'package:gpg_mobile/infra/storage/adapters/report_draft_model.dart';
 import 'package:gustagua_core/gustagua_core.dart';
+import 'package:hive/hive.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 
 void main() {
@@ -27,6 +29,7 @@ void main() {
   late MockReportRemoteDataSource mockReportRemoteDataSource;
   late MockReportLocalDataSource mockReportLocalDataSource;
   late MockImageUploadRepository mockImageUploadRepository;
+  late MockDraftsBox mockDraftsBox;
   late TestLogger testLogger;
   late QueueRepositoryImpl repository;
 
@@ -35,6 +38,7 @@ void main() {
     mockReportRemoteDataSource = MockReportRemoteDataSource();
     mockReportLocalDataSource = MockReportLocalDataSource();
     mockImageUploadRepository = MockImageUploadRepository();
+    mockDraftsBox = MockDraftsBox();
     testLogger = TestLogger();
 
     repository = QueueRepositoryImpl(
@@ -42,6 +46,7 @@ void main() {
       reportRemoteDataSource: mockReportRemoteDataSource,
       reportLocalDataSource: mockReportLocalDataSource,
       imageUploadRepository: mockImageUploadRepository,
+      draftsBox: mockDraftsBox,
       logger: testLogger,
     );
   });
@@ -131,6 +136,9 @@ void main() {
     test('Enqueue agrega reporte a la cola', () async {
       // Arrange
       mockQueueDataSource.setQueueItemByReporte('report_new', null);
+      
+      // Crear draft en el box mock para que enqueue lo encuentre
+      mockDraftsBox.put('report_new', _createMockDraft('report_new'));
 
       // Act
       final result = await repository.enqueue('report_new');
@@ -945,6 +953,23 @@ Reporte _createMockReporte(String localId, [int? serverId]) {
   );
 }
 
+ReportDraftModel _createMockDraft(String localId) {
+  final now = DateTime.now();
+  return ReportDraftModel(
+    localId: localId,
+    piscinaId: '1',
+    cuentaId: 'cuenta_1',
+    fechaVisita: now,
+    createdAt: now,
+    updatedAt: now,
+    status: DraftStatus.inProgress,
+    mediciones: [],
+    tareas: [],
+    productos: [],
+    fotosPaths: [],
+  );
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 // MOCKS
 // ════════════════════════════════════════════════════════════════════════════
@@ -1331,24 +1356,159 @@ class MockImageUploadRepository implements ImageUploadRepository {
   }
 
   @override
-  Future<Result<bool, Failure>> validateImage(String localPath) async {
-    return const Result.success(true);
-  }
-
-  @override
-  Future<Result<String, Failure>> compressImage(String localPath) async {
-    return Result.success(localPath);
-  }
-
-  @override
-  Future<Result<bool, Failure>> deleteImage(String remoteUrl) async {
-    return const Result.success(true);
-  }
-
-  @override
   Future<Result<bool, Failure>> imageExists(String remoteUrl) async {
     return const Result.success(false);
+  }
+
+  @override
+  Future<Result<void, Failure>> deleteImage(String remoteUrl) async {
+    return const Result.success(null);
   }
 }
 
 typedef VoidCallback = void Function();
+
+/// Mock mínimo de Box<ReportDraftModel> para tests.
+///
+/// Solo implementa los métodos usados por QueueRepositoryImpl.
+class MockDraftsBox implements Box<ReportDraftModel> {
+  final Map<dynamic, ReportDraftModel> _data = {};
+
+  @override
+  String get name => 'mock_drafts_box';
+
+  @override
+  bool get isOpen => true;
+
+  @override
+  String? get path => null;
+
+  @override
+  bool get lazy => false;
+
+  @override
+  int get length => _data.length;
+
+  @override
+  bool get isEmpty => _data.isEmpty;
+
+  @override
+  bool get isNotEmpty => _data.isNotEmpty;
+
+  @override
+  Iterable<dynamic> get keys => _data.keys;
+
+  @override
+  Iterable<ReportDraftModel> get values => _data.values;
+
+  @override
+  ReportDraftModel? get(dynamic key, {ReportDraftModel? defaultValue}) {
+    return _data[key] ?? defaultValue;
+  }
+
+  @override
+  ReportDraftModel? getAt(int index) {
+    if (index < 0 || index >= _data.length) return null;
+    return _data.values.elementAt(index);
+  }
+
+  @override
+  Future<void> put(dynamic key, ReportDraftModel value) async {
+    _data[key] = value;
+  }
+
+  @override
+  Future<void> putAt(int index, ReportDraftModel value) async {
+    if (index >= 0 && index < _data.length) {
+      final key = _data.keys.elementAt(index);
+      _data[key] = value;
+    }
+  }
+
+  @override
+  Future<void> putAll(Map<dynamic, ReportDraftModel> entries) async {
+    _data.addAll(entries);
+  }
+
+  @override
+  Future<void> delete(dynamic key) async {
+    _data.remove(key);
+  }
+
+  @override
+  Future<void> deleteAt(int index) async {
+    if (index >= 0 && index < _data.length) {
+      final key = _data.keys.elementAt(index);
+      _data.remove(key);
+    }
+  }
+
+  @override
+  Future<void> deleteAll(Iterable<dynamic> keys) async {
+    for (final key in keys) {
+      _data.remove(key);
+    }
+  }
+
+  @override
+  Future<int> clear() async {
+    final count = _data.length;
+    _data.clear();
+    return count;
+  }
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  Future<int> add(ReportDraftModel value) async {
+    final key = _data.length;
+    _data[key] = value;
+    return key;
+  }
+
+  @override
+  Future<Iterable<int>> addAll(Iterable<ReportDraftModel> values) async {
+    final keys = <int>[];
+    for (final value in values) {
+      final key = await add(value);
+      keys.add(key);
+    }
+    return keys;
+  }
+
+  @override
+  bool containsKey(dynamic key) => _data.containsKey(key);
+
+  @override
+  Future<void> compact() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  Future<void> deleteFromDisk() async {
+    _data.clear();
+  }
+
+  @override
+  dynamic keyAt(int index) {
+    if (index < 0 || index >= _data.length) return null;
+    return _data.keys.elementAt(index);
+  }
+
+  @override
+  Map<dynamic, ReportDraftModel> toMap() => Map.from(_data);
+
+  @override
+  Stream<BoxEvent> watch({dynamic key}) {
+    // No implementado para tests
+    return const Stream.empty();
+  }
+
+  @override
+  Iterable<ReportDraftModel> valuesBetween({dynamic startKey, dynamic endKey}) {
+    // Retornar todos los valores (simplificación para tests)
+    return _data.values;
+  }
+}
