@@ -1,24 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../core/service_locator.dart';
 
 /// Vista de detalle de un reporte existente (solo lectura).
 /// 
-/// Similar a ReportCheckView del legacy, muestra:
-/// - Información del reporte (fecha, piletero, hotel, pileta)
-/// - Mediciones (pH, cloro, sal, producción)
-/// - Checklist de tareas realizadas
-/// - Estado de la piscina
+/// Muestra toda la información del reporte:
+/// - Información general (fecha, piletero, hotel, pileta)
+/// - Mediciones (pH, cloro, sal, producción) con colores por estado
 /// - Productos usados
-/// - Imágenes
+/// - Imágenes con carrusel y zoom
 /// - Observaciones
+/// - Estado de revisión
 class ReportDetailView extends StatefulWidget {
   const ReportDetailView({
     super.key,
     required this.reporte,
   });
 
+  /// El reporte a mostrar. Puede tener datos relacionados parciales.
   final Reporte reporte;
 
   @override
@@ -27,62 +28,60 @@ class ReportDetailView extends StatefulWidget {
 
 class _ReportDetailViewState extends State<ReportDetailView> {
   bool _isLoading = true;
-  String? _hotelNombre;
-  String? _piscinaNombre;
-  String? _pileteroNombre;
+  String? _error;
+  late Reporte _reporte;
+  int _selectedImageIndex = 0;
 
   @override
   void initState() {
     super.initState();
-    _loadRelatedData();
+    _reporte = widget.reporte;
+    _loadFullReport();
   }
 
-  Future<void> _loadRelatedData() async {
+  /// Carga el reporte completo con todos los datos relacionados.
+  Future<void> _loadFullReport() async {
+    debugPrint('[ReportDetail] Cargando reporte id=${_reporte.id}');
+    
     try {
-      final catalogRepo = sl.catalogRepository;
+      final reportRepo = sl.reportRepository;
+      debugPrint('[ReportDetail] Llamando getReporteById(${_reporte.id})');
       
-      // Cargar piscina
-      final piscinasResult = await catalogRepo.getPiscinas();
-      piscinasResult.when(
-        success: (piscinas) {
-          final piscina = piscinas.where((p) => p.id == widget.reporte.piscinaId).firstOrNull;
-          _piscinaNombre = piscina?.nombre ?? 'Piscina #${widget.reporte.piscinaId}';
-          
-          if (piscina != null) {
-            // Cargar cuenta (hotel)
-            catalogRepo.getCuentas().then((cuentasResult) {
-              cuentasResult.when(
-                success: (cuentas) {
-                  final cuenta = cuentas.where((c) => c.id == piscina.cuentaId).firstOrNull;
-                  if (mounted) {
-                    setState(() {
-                      _hotelNombre = cuenta?.nombre ?? 'Hotel desconocido';
-                    });
-                  }
-                },
-                failure: (_) {
-                  if (mounted) {
-                    setState(() => _hotelNombre = 'Hotel desconocido');
-                  }
-                },
-              );
+      final result = await reportRepo.getReporteById(_reporte.id.toString());
+
+      debugPrint('[ReportDetail] Resultado obtenido: ${result.isSuccess ? 'SUCCESS' : 'FAILURE'}');
+
+      if (mounted) {
+        result.when(
+          success: (fullReport) {
+            debugPrint('[ReportDetail] Reporte cargado:');
+            debugPrint('  - piscinaNombre: ${fullReport.piscinaNombre}');
+            debugPrint('  - cuentaNombre: ${fullReport.cuentaNombre}');
+            debugPrint('  - imagenes: ${fullReport.imagenes?.length ?? 0}');
+            debugPrint('  - items: ${fullReport.items?.length ?? 0}');
+            debugPrint('  - tareas: ${fullReport.tareas?.length ?? 0}');
+            setState(() {
+              _reporte = fullReport;
+              _isLoading = false;
             });
-          }
-        },
-        failure: (_) {
-          _piscinaNombre = 'Piscina #${widget.reporte.piscinaId}';
-        },
-      );
-
-      // TODO: Cargar piletero cuando tengamos el endpoint
-      _pileteroNombre = 'Piletero';
-
-      if (mounted) {
-        setState(() => _isLoading = false);
+          },
+          failure: (failure) {
+            debugPrint('[ReportDetail] ERROR: ${failure.message}');
+            setState(() {
+              _error = failure.message;
+              _isLoading = false;
+            });
+          },
+        );
       }
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('[ReportDetail] EXCEPTION: $e');
+      debugPrint('[ReportDetail] StackTrace: $st');
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _error = e.toString();
+          _isLoading = false;
+        });
       }
     }
   }
@@ -90,241 +89,114 @@ class _ReportDetailViewState extends State<ReportDetailView> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final reporte = widget.reporte;
+
+    // Nombres a mostrar (de los datos relacionados o placeholder)
+    final hotelNombre = _reporte.cuentaNombre ?? 'Hotel';
+    final piscinaNombre = _reporte.piscinaNombre ?? 'Piscina #${_reporte.piscinaId}';
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isLoading 
-            ? 'Cargando...' 
-            : '${_hotelNombre ?? 'Hotel'} - ${_piscinaNombre ?? 'Piscina'}'),
+        title: Text(
+          _isLoading ? 'Cargando...' : '$hotelNombre - $piscinaNombre',
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [
+          // Badge de estado
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Center(child: _buildEstadoBadge(theme, _reporte.estado)),
+          ),
+        ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                // Encabezado con fecha y piletero
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Fecha: ${_formatFecha(reporte.realizadoEn)}',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            Text(
-                              'Hora: ${_formatHora(reporte.realizadoEn)}',
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                          ],
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              'Piletero:',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                            Text(
-                              _pileteroNombre ?? '-',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Datos químicos/mediciones
-                Text('Mediciones', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 8),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      children: [
-                        _buildMedicionRow(
-                          context,
-                          'pH',
-                          reporte.reactivoPh?.toStringAsFixed(1) ?? '-',
-                          Icons.science_outlined,
-                        ),
-                        const Divider(),
-                        _buildMedicionRow(
-                          context,
-                          'Cloro',
-                          '${reporte.reactivoCloro?.toStringAsFixed(1) ?? '-'} ppm',
-                          Icons.water_drop_outlined,
-                        ),
-                        if (reporte.salPpm != null) ...[
-                          const Divider(),
-                          _buildMedicionRow(
-                            context,
-                            'Sal',
-                            '${reporte.salPpm ?? '-'} ppm',
-                            Icons.grain_outlined,
-                          ),
-                        ],
-                        if (reporte.porcentajeProduccion != null) ...[
-                          const Divider(),
-                          _buildMedicionRow(
-                            context,
-                            'Producción',
-                            '${reporte.porcentajeProduccion ?? '-'}%',
-                            Icons.speed_outlined,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Estado del reporte
-                Text('Estado del reporte', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 8),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        _buildEstadoChip(context, reporte.estado),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Observaciones
-                if (reporte.observaciones?.isNotEmpty ?? false) ...[
-                  Text('Observaciones', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(
-                        reporte.observaciones!,
-                        style: theme.textTheme.bodyMedium,
+          : _error != null
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.error_outline, size: 64, color: theme.colorScheme.error),
+                      const SizedBox(height: 16),
+                      Text('Error al cargar el reporte', style: theme.textTheme.titleMedium),
+                      const SizedBox(height: 8),
+                      Text(_error!, style: theme.textTheme.bodySmall),
+                      const SizedBox(height: 24),
+                      FilledButton.icon(
+                        onPressed: _loadFullReport,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Reintentar'),
                       ),
-                    ),
+                    ],
                   ),
-                  const SizedBox(height: 16),
-                ],
-
-                // TODO: Agregar imágenes cuando estén disponibles
-                // TODO: Agregar productos usados cuando estén disponibles
-                // TODO: Agregar tareas cuando estén disponibles
-
-                // Info de revisión
-                _buildRevisionInfo(context, reporte),
-                
-                const SizedBox(height: 24),
-              ],
-            ),
+                )
+              : _buildContent(context),
     );
   }
 
-  Widget _buildMedicionRow(
-    BuildContext context,
-    String label,
-    String value,
-    IconData icon,
-  ) {
+  Widget _buildContent(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
+    final isWide = MediaQuery.sizeOf(context).width > 700;
+
+    if (isWide) {
+      // Layout horizontal para tablets
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: theme.colorScheme.primary),
-          const SizedBox(width: 12),
-          Text(label, style: theme.textTheme.bodyMedium),
-          const Spacer(),
-          Text(
-            value,
-            style: theme.textTheme.bodyLarge?.copyWith(
-              fontWeight: FontWeight.w600,
+          // Imágenes a la izquierda
+          Expanded(
+            flex: 5,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: _buildImageSection(theme),
+            ),
+          ),
+          // Detalles a la derecha
+          Expanded(
+            flex: 4,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: _buildDetailsSection(theme),
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildEstadoChip(BuildContext context, EstadoReporte estado) {
-    final theme = Theme.of(context);
-    
-    Color color;
-    String label;
-    IconData icon;
-    
-    switch (estado) {
-      case EstadoReporte.borrador:
-        color = Colors.grey;
-        label = 'Borrador';
-        icon = Icons.edit_outlined;
-      case EstadoReporte.enviado:
-        color = Colors.blue;
-        label = 'Enviado';
-        icon = Icons.send_outlined;
-      case EstadoReporte.observado:
-        color = Colors.orange;
-        label = 'Observado';
-        icon = Icons.visibility_outlined;
-      case EstadoReporte.aprobado:
-        color = Colors.green;
-        label = 'Aprobado';
-        icon = Icons.check_circle_outline;
+      );
     }
-    
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
+
+    // Layout vertical para móvil
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _buildImageSection(theme),
+        const SizedBox(height: 16),
+        _buildDetailsSection(theme),
+      ],
     );
   }
 
-  Widget _buildRevisionInfo(BuildContext context, Reporte reporte) {
-    final theme = Theme.of(context);
-    final revisado = reporte.revisorId != null;
+  // ══════════════════════════════════════════════════════════════════════════
+  // SECCIÓN DE IMÁGENES
+  // ══════════════════════════════════════════════════════════════════════════
 
-    if (!revisado) {
+  Widget _buildImageSection(ThemeData theme) {
+    final imagenes = _reporte.imagenes ?? [];
+
+    if (imagenes.isEmpty) {
       return Card(
-        color: theme.colorScheme.surfaceContainerLow,
-        child: const Padding(
-          padding: EdgeInsets.all(12),
-          child: Row(
+        child: Container(
+          height: 200,
+          alignment: Alignment.center,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.info_outline, size: 18),
-              SizedBox(width: 8),
-              Text('Aún no revisado'),
+              Icon(Icons.image_not_supported,
+                  size: 48, color: theme.colorScheme.onSurface.withValues(alpha: 0.4)),
+              const SizedBox(height: 12),
+              Text(
+                'Sin imágenes',
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                ),
+              ),
             ],
           ),
         ),
@@ -332,16 +204,505 @@ class _ReportDetailViewState extends State<ReportDetailView> {
     }
 
     return Card(
-      color: theme.colorScheme.surfaceContainerHigh,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          // Imagen principal con navegación
+          Stack(
+            children: [
+              GestureDetector(
+                onTap: () => _showImageZoom(imagenes),
+                child: AspectRatio(
+                  aspectRatio: 16 / 10,
+                  child: CachedNetworkImage(
+                    imageUrl: imagenes[_selectedImageIndex].url,
+                    fit: BoxFit.cover,
+                    placeholder: (_, __) => Container(
+                      color: theme.colorScheme.surfaceContainerHighest,
+                      child: const Center(child: CircularProgressIndicator()),
+                    ),
+                    errorWidget: (_, __, ___) => Container(
+                      color: theme.colorScheme.surface,
+                      child: Icon(Icons.broken_image,
+                          size: 48, color: theme.colorScheme.onSurface.withValues(alpha: 0.4)),
+                    ),
+                  ),
+                ),
+              ),
+              // Indicador de zoom
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Icon(Icons.zoom_in, color: Colors.white, size: 18),
+                ),
+              ),
+              // Contador
+              Positioned(
+                top: 8,
+                left: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${_selectedImageIndex + 1} / ${imagenes.length}',
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ),
+              ),
+              // Botones prev/next
+              if (imagenes.length > 1) ...[
+                Positioned(
+                  left: 8,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: _buildNavButton(
+                      icon: Icons.chevron_left,
+                      onTap: _selectedImageIndex > 0
+                          ? () => setState(() => _selectedImageIndex--)
+                          : null,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 8,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: _buildNavButton(
+                      icon: Icons.chevron_right,
+                      onTap: _selectedImageIndex < imagenes.length - 1
+                          ? () => setState(() => _selectedImageIndex++)
+                          : null,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          // Thumbnails
+          if (imagenes.length > 1)
+            Container(
+              padding: const EdgeInsets.all(8),
+              child: SizedBox(
+                height: 50,
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: imagenes.length,
+                  itemBuilder: (context, index) {
+                    final isSelected = index == _selectedImageIndex;
+                    return GestureDetector(
+                      onTap: () => setState(() => _selectedImageIndex = index),
+                      child: Container(
+                        width: 50,
+                        margin: const EdgeInsets.only(right: 6),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: isSelected
+                                ? theme.colorScheme.primary
+                                : Colors.transparent,
+                            width: 2,
+                          ),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: Opacity(
+                            opacity: isSelected ? 1.0 : 0.6,
+                            child: CachedNetworkImage(
+                              imageUrl: imagenes[index].url,
+                              fit: BoxFit.cover,
+                              placeholder: (_, __) =>
+                                  Container(color: theme.colorScheme.surfaceContainerHighest),
+                              errorWidget: (_, __, ___) =>
+                                  const Icon(Icons.broken_image, size: 16),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNavButton({required IconData icon, VoidCallback? onTap}) {
+    final isEnabled = onTap != null;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: isEnabled ? Colors.black54 : Colors.black26,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, color: isEnabled ? Colors.white : Colors.white38, size: 24),
+        ),
+      ),
+    );
+  }
+
+  void _showImageZoom(List<ReporteImagen> imagenes) {
+    showDialog(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (context) => _ImageZoomDialog(
+        imagenes: imagenes,
+        initialIndex: _selectedImageIndex,
+        onIndexChanged: (index) => setState(() => _selectedImageIndex = index),
+      ),
+    );
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // SECCIÓN DE DETALLES
+  // ══════════════════════════════════════════════════════════════════════════
+
+  Widget _buildDetailsSection(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildInfoCard(theme),
+        const SizedBox(height: 12),
+        _buildMedicionesCard(theme),
+        if (_reporte.observaciones?.isNotEmpty ?? false) ...[
+          const SizedBox(height: 12),
+          _buildObservacionesCard(theme),
+        ],
+        if (_reporte.tieneItems) ...[
+          const SizedBox(height: 12),
+          _buildProductosCard(theme),
+        ],
+        const SizedBox(height: 12),
+        _buildRevisionCard(theme),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  Widget _buildInfoCard(ThemeData theme) {
+    final hotelNombre = _reporte.cuentaNombre ?? 'Hotel desconocido';
+    final piscinaNombre = _reporte.piscinaNombre ?? 'Piscina #${_reporte.piscinaId}';
+    final pileteroNombre = _reporte.pileteroNombre ?? 'Piletero';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Hotel y piscina
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.hotel, color: theme.colorScheme.primary, size: 24),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        hotelNombre,
+                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        piscinaNombre,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Divider(color: theme.dividerColor),
+            const SizedBox(height: 12),
+
+            // Fecha y hora
+            _buildInfoRow(theme, Icons.calendar_today, 'Fecha', _formatFullDate(_reporte.realizadoEn)),
+            const SizedBox(height: 8),
+            _buildInfoRow(theme, Icons.access_time, 'Hora', _formatTime(_reporte.realizadoEn)),
+            const SizedBox(height: 8),
+            _buildInfoRow(theme, Icons.person, 'Piletero', pileteroNombre),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMedicionesCard(ThemeData theme) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.science, color: theme.colorScheme.primary, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  'Mediciones',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            // Mediciones en fila compacta con colores
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (_reporte.reactivoPh != null)
+                  _buildCompactMedicion(
+                    theme,
+                    'pH',
+                    _reporte.reactivoPh!.toStringAsFixed(1),
+                    _getPhColor(_reporte.reactivoPh!),
+                  ),
+                if (_reporte.reactivoCloro != null)
+                  _buildCompactMedicion(
+                    theme,
+                    'Cloro',
+                    '${_reporte.reactivoCloro!.toStringAsFixed(1)} ppm',
+                    _getCloroColor(_reporte.reactivoCloro!),
+                  ),
+                if (_reporte.salPpm != null)
+                  _buildCompactMedicion(
+                    theme,
+                    'Sal',
+                    '${_reporte.salPpm} ppm',
+                    _getSalColor(_reporte.salPpm!.toDouble()),
+                  ),
+                if (_reporte.temperatura != null)
+                  _buildCompactMedicion(
+                    theme,
+                    'Temp',
+                    '${_reporte.temperatura!.toStringAsFixed(1)} °C',
+                    _getTempColor(_reporte.temperatura!),
+                  ),
+                if (_reporte.porcentajeProduccion != null)
+                  _buildCompactMedicion(
+                    theme,
+                    'Prod.',
+                    '${_reporte.porcentajeProduccion}%',
+                    theme.colorScheme.secondary,
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompactMedicion(ThemeData theme, String label, String value, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildObservacionesCard(ThemeData theme) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.notes, color: theme.colorScheme.primary, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  'Observaciones',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: theme.dividerColor),
+              ),
+              child: Text(_reporte.observaciones!, style: theme.textTheme.bodyMedium),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProductosCard(ThemeData theme) {
+    final items = _reporte.items ?? [];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.inventory_2, color: theme.colorScheme.primary, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  'Productos utilizados',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ...items.map((item) => _buildProductoRow(theme, item)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProductoRow(ThemeData theme, ReporteItem item) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.5))),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(Icons.science, size: 18),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.nombreSnapshot ?? 'Producto #${item.itemId}',
+                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                ),
+                if (item.marcaSnapshot != null)
+                  Text(
+                    item.marcaSnapshot!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (item.cantidadUsada != null)
+            Text(
+              item.cantidadUsada!.toStringAsFixed(item.cantidadUsada! % 1 == 0 ? 0 : 1),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRevisionCard(ThemeData theme) {
+    final revisado = _reporte.revisorId != null;
+
+    if (!revisado) {
+      return Card(
+        color: Colors.orange.withValues(alpha: 0.1),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Icon(Icons.pending, color: Colors.orange.shade700),
+              const SizedBox(width: 12),
+              Text(
+                'Pendiente de revisión',
+                style: TextStyle(
+                  color: Colors.orange.shade700,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Card(
+      color: Colors.green.withValues(alpha: 0.1),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Row(
           children: [
-            const Icon(Icons.verified, color: Colors.blue),
-            const SizedBox(width: 8),
+            const Icon(Icons.verified, color: Colors.green),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Revisado${reporte.revisadoEn != null ? ' el ${_formatFecha(reporte.revisadoEn!)}' : ''}',
+                'Revisado${_reporte.revisadoEn != null ? ' el ${_formatFullDate(_reporte.revisadoEn!)}' : ''}',
+                style: const TextStyle(
+                  color: Colors.green,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
           ],
@@ -350,11 +711,236 @@ class _ReportDetailViewState extends State<ReportDetailView> {
     );
   }
 
-  String _formatFecha(DateTime fecha) {
-    return '${fecha.day.toString().padLeft(2, '0')}/${fecha.month.toString().padLeft(2, '0')}/${fecha.year}';
+  Widget _buildInfoRow(ThemeData theme, IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
+        const SizedBox(width: 10),
+        Text(
+          '$label: ',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+          ),
+        ),
+      ],
+    );
   }
 
-  String _formatHora(DateTime fecha) {
-    return '${fecha.hour.toString().padLeft(2, '0')}:${fecha.minute.toString().padLeft(2, '0')}';
+  Widget _buildEstadoBadge(ThemeData theme, EstadoReporte estado) {
+    final (color, label, icon) = switch (estado) {
+      EstadoReporte.borrador => (Colors.grey, 'Borrador', Icons.edit_outlined),
+      EstadoReporte.enviado => (Colors.blue, 'Enviado', Icons.send_outlined),
+      EstadoReporte.observado => (Colors.orange, 'Observado', Icons.visibility_outlined),
+      EstadoReporte.aprobado => (Colors.green, 'Aprobado', Icons.check_circle_outline),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // HELPERS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  Color _getPhColor(double ph) {
+    if (ph >= 7.2 && ph <= 7.6) return Colors.green;
+    if (ph >= 7.0 && ph <= 7.8) return Colors.orange;
+    return Colors.red;
+  }
+
+  Color _getCloroColor(double cloro) {
+    if (cloro >= 1.0 && cloro <= 3.0) return Colors.green;
+    if (cloro >= 0.5 && cloro <= 4.0) return Colors.orange;
+    return Colors.red;
+  }
+
+  Color _getSalColor(double sal) {
+    if (sal >= 3000 && sal <= 3500) return Colors.green;
+    if (sal >= 2800 && sal <= 4000) return Colors.orange;
+    return Colors.red;
+  }
+
+  Color _getTempColor(double temp) {
+    if (temp >= 26 && temp <= 30) return Colors.green;
+    if (temp >= 24 && temp <= 32) return Colors.orange;
+    return Colors.red;
+  }
+
+  String _formatFullDate(DateTime fecha) {
+    return '${fecha.day.toString().padLeft(2, '0')}/'
+        '${fecha.month.toString().padLeft(2, '0')}/'
+        '${fecha.year}';
+  }
+
+  String _formatTime(DateTime fecha) {
+    return '${fecha.hour.toString().padLeft(2, '0')}:'
+        '${fecha.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// DIALOG DE ZOOM DE IMÁGENES
+// ══════════════════════════════════════════════════════════════════════════════
+
+class _ImageZoomDialog extends StatefulWidget {
+  const _ImageZoomDialog({
+    required this.imagenes,
+    required this.initialIndex,
+    required this.onIndexChanged,
+  });
+
+  final List<ReporteImagen> imagenes;
+  final int initialIndex;
+  final ValueChanged<int> onIndexChanged;
+
+  @override
+  State<_ImageZoomDialog> createState() => _ImageZoomDialogState();
+}
+
+class _ImageZoomDialogState extends State<_ImageZoomDialog> {
+  late int _currentIndex;
+  late PageController _pageController;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex;
+    _pageController = PageController(initialPage: _currentIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // PageView con imágenes
+          PageView.builder(
+            controller: _pageController,
+            itemCount: widget.imagenes.length,
+            onPageChanged: (index) {
+              setState(() => _currentIndex = index);
+              widget.onIndexChanged(index);
+            },
+            itemBuilder: (context, index) {
+              return InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4.0,
+                child: Center(
+                  child: CachedNetworkImage(
+                    imageUrl: widget.imagenes[index].url,
+                    fit: BoxFit.contain,
+                    placeholder: (_, __) => const Center(child: CircularProgressIndicator()),
+                    errorWidget: (_, __, ___) => const Icon(Icons.broken_image, size: 64, color: Colors.white54),
+                  ),
+                ),
+              );
+            },
+          ),
+
+          // Botón cerrar
+          Positioned(
+            top: 16,
+            right: 16,
+            child: IconButton(
+              onPressed: () => Navigator.of(context).pop(),
+              icon: const Icon(Icons.close, color: Colors.white, size: 28),
+              style: IconButton.styleFrom(backgroundColor: Colors.black54),
+            ),
+          ),
+
+          // Contador
+          Positioned(
+            top: 16,
+            left: 16,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Text(
+                '${_currentIndex + 1} / ${widget.imagenes.length}',
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+              ),
+            ),
+          ),
+
+          // Navegación
+          if (widget.imagenes.length > 1) ...[
+            Positioned(
+              left: 16,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: IconButton(
+                  onPressed: _currentIndex > 0
+                      ? () => _pageController.previousPage(
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeInOut,
+                          )
+                      : null,
+                  icon: const Icon(Icons.chevron_left, size: 36),
+                  color: Colors.white,
+                  disabledColor: Colors.white38,
+                ),
+              ),
+            ),
+            Positioned(
+              right: 16,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: IconButton(
+                  onPressed: _currentIndex < widget.imagenes.length - 1
+                      ? () => _pageController.nextPage(
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeInOut,
+                          )
+                      : null,
+                  icon: const Icon(Icons.chevron_right, size: 36),
+                  color: Colors.white,
+                  disabledColor: Colors.white38,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }

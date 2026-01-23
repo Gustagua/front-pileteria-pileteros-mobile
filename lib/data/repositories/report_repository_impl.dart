@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
+import '../../core/service_locator.dart';
 import '../../domain/core/result.dart';
 import '../../domain/repositories/report_repository.dart';
 import '../../domain/repositories/queue_repository.dart';
@@ -85,33 +87,59 @@ class ReportRepositoryImpl implements ReportRepository {
 
   @override
   Future<Result<Reporte, Failure>> getReporteById(String id) async {
+    debugPrint('[ReportRepo] getReporteById($id)');
+    
     try {
       // Primero buscar local
+      debugPrint('[ReportRepo] Buscando en local...');
       final local = await _localDataSource.getReporteById(id);
       if (local != null) {
+        debugPrint('[ReportRepo] Encontrado en local');
         return Result.success(local);
       }
+      debugPrint('[ReportRepo] No encontrado en local');
 
       // Si tiene mapeo de ID, buscar con ID del servidor
       final serverId = await _localDataSource.getServerIdForLocal(id);
+      debugPrint('[ReportRepo] serverId mapping: $serverId');
+      
       if (serverId != null && _remoteDataSource != null) {
+        debugPrint('[ReportRepo] Buscando en remoto con serverId: $serverId');
         final remote = await _remoteDataSource!.fetchReporteById(serverId);
         if (remote != null) {
+          debugPrint('[ReportRepo] Encontrado en remoto via serverId');
           return Result.success(remote);
         }
       }
 
       // Buscar en remoto directamente
-      if (_remoteDataSource != null && !_localDataSource.isLocalId(id)) {
-        final remote = await _remoteDataSource!.fetchReporteById(id);
-        if (remote != null) {
-          return Result.success(remote);
+      final isLocalId = _localDataSource.isLocalId(id);
+      debugPrint('[ReportRepo] isLocalId: $isLocalId, hasRemote: ${_remoteDataSource != null}');
+      
+      if (_remoteDataSource != null && !isLocalId) {
+        debugPrint('[ReportRepo] Buscando en remoto con id: $id');
+        try {
+          final remote = await _remoteDataSource!.fetchReporteById(id);
+          if (remote != null) {
+            debugPrint('[ReportRepo] Encontrado en remoto');
+            debugPrint('[ReportRepo] piscinaNombre: ${remote.piscinaNombre}');
+            debugPrint('[ReportRepo] cuentaNombre: ${remote.cuentaNombre}');
+            debugPrint('[ReportRepo] imagenes: ${remote.imagenes?.length}');
+            return Result.success(remote);
+          }
+          debugPrint('[ReportRepo] No encontrado en remoto');
+        } catch (e) {
+          debugPrint('[ReportRepo] Error en remoto: $e');
+          rethrow;
         }
       }
 
+      debugPrint('[ReportRepo] Reporte no encontrado');
       return const Result.failure(
           NotFoundFailure(message: 'Reporte no encontrado'));
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('[ReportRepo] Exception: $e');
+      debugPrint('[ReportRepo] StackTrace: $st');
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -383,6 +411,10 @@ class ReportRepositoryImpl implements ReportRepository {
 
       // Encolar para upload
       await _queueRepository.enqueue(id);
+
+      // Trigger sync inmediato si hay conexión
+      // Esto inicia el upload en background sin bloquear
+      sl.backgroundSync.scheduleImmediateSync();
 
       return const Result.success(null);
     } catch (e) {

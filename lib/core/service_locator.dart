@@ -75,6 +75,7 @@ class ServiceLocator {
   late final CatalogLocalDataSourceImpl _catalogLocalDataSource;
   late final CatalogRemoteDataSourceImpl _catalogRemoteDataSource;
   late final ReportLocalDataSourceImpl _reportLocalDataSource;
+  late final ReportRemoteDataSourceImpl _reportRemoteDataSource;
   late final QueueLocalDataSourceImpl _queueLocalDataSource;
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -423,6 +424,9 @@ class ServiceLocator {
     _catalogRemoteDataSource = CatalogRemoteDataSourceImpl(
       logger: _logger,
     );
+
+    // Remote datasource para reportes (usa Supabase)
+    _reportRemoteDataSource = ReportRemoteDataSourceImpl();
   }
 
   /// Repositories diferidos para catálogos, drafts, queue.
@@ -439,7 +443,7 @@ class ServiceLocator {
     // Queue repository primero (lo necesita report repository)
     _queueRepository = QueueRepositoryImpl(
       queueDataSource: _queueLocalDataSource,
-      reportRemoteDataSource: _createDummyRemoteDataSource(),
+      reportRemoteDataSource: _reportRemoteDataSource,
       reportLocalDataSource: _reportLocalDataSource,
       imageUploadRepository: _imageUploadRepository,
       logger: _logger,
@@ -476,16 +480,12 @@ class ServiceLocator {
       logger: _logger,
       connectivityService: _connectivityService,
       config: const BackgroundSyncConfig(
-        syncIntervalMinutes: 15,
+        syncIntervalMinutes: 5,
+        initialDelaySeconds: 5,
         requiresNetwork: true,
         requiresCharging: false,
       ),
     );
-  }
-
-  /// Placeholder para remote datasource (se implementará con Supabase)
-  ReportRemoteDataSource _createDummyRemoteDataSource() {
-    return _DummyReportRemoteDataSource();
   }
 
   /// Limpia todos los datos y cierra conexiones.
@@ -516,44 +516,6 @@ class ServiceLocator {
     await _sessionBox.clear();
     await _profileBox.clear();
     await _mappingsBox.clear();
-  }
-}
-
-/// Dummy implementation para compilar
-class _DummyReportRemoteDataSource implements ReportRemoteDataSource {
-  @override
-  Future<List<Reporte>> fetchReportes({
-    required String userId,
-    DateTime? desde,
-    DateTime? hasta,
-    EstadoReporte? estado,
-  }) async {
-    throw UnimplementedError('RemoteDataSource not implemented');
-  }
-
-  @override
-  Future<Reporte?> fetchReporteById(String id) async {
-    throw UnimplementedError('RemoteDataSource not implemented');
-  }
-
-  @override
-  Future<List<Reporte>> fetchReportesByPiscina(String piscinaId) async {
-    throw UnimplementedError('RemoteDataSource not implemented');
-  }
-
-  @override
-  Future<Reporte> uploadReporte(Reporte reporte, String localId) async {
-    throw UnimplementedError('RemoteDataSource not implemented');
-  }
-
-  @override
-  Future<String> uploadImage(String reporteId, String localPath) async {
-    throw UnimplementedError('RemoteDataSource not implemented');
-  }
-
-  @override
-  Future<List<Reporte>> fetchReportesFiltered(ReporteQueryParams params) async {
-    throw UnimplementedError('RemoteDataSource not implemented');
   }
 }
 

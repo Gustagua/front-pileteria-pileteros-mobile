@@ -164,7 +164,7 @@ class SyncEngine {
 
       final queueResult = await _queueRepository.processAll();
       if (queueResult.isSuccess) {
-        reportsUploaded = queueResult.value!;
+        reportsUploaded = queueResult.value;
         _logger.info('Queue processing completed', ctx: {
           'uploaded': reportsUploaded,
         });
@@ -299,7 +299,7 @@ class SyncEngine {
 
       return SyncEngineResult(
         success: true,
-        reportsUploaded: result.value!,
+        reportsUploaded: result.value,
         duration: stopwatch.elapsed,
       );
     } catch (e, st) {

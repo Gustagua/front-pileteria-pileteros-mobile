@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -18,25 +19,42 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
 
   final SupabaseClient _supabase;
 
-  /// Columnas base a seleccionar.
+  /// Columnas base a seleccionar (sin datos relacionados).
   static const String _baseCols =
       'id,piscina_id,piletero_id,estado,reactivo_ph,reactivo_cloro,sal_ppm,'
       'temperatura,porcentaje_produccion,observaciones,realizado_en,'
       'created_at,revisor_id,revisado_en';
+
+  /// Columnas con datos relacionados para vista de lista.
+  /// Incluye piscina -> cuenta para mostrar nombres.
+  static const String _listCols =
+      '$_baseCols,'
+      'piscinas!inner(nombre,cuentas!inner(nombre))';
+
+  /// Columnas completas para vista de detalle.
+  /// Incluye imágenes, items, tareas y datos de piscina.
+  /// Nota: profiles (piletero) se carga por separado debido a cross-schema.
+  static const String _detailCols =
+      '$_baseCols,'
+      'piscinas!inner(nombre,cuentas!inner(nombre)),'
+      'reporte_imagenes(id,reporte_id,url,created_at),'
+      'reporte_items(reporte_id,item_id,cantidad_usada,nombre_snapshot,marca_snapshot),'
+      'reporte_tareas(reporte_id,tarea_id,observacion)';
 
   /// Bucket de Storage para imágenes de reportes.
   static const String _storageBucket = 'reportes';
 
   @override
   Future<List<Reporte>> fetchReportesFiltered(ReporteQueryParams params) async {
-    // Determinar si necesitamos join con productos
-    String selectCols = _baseCols;
+    // Usar _listCols para traer nombres de piscina/cuenta.
+    // Si hay filtros de productos, ajustar el join.
+    String selectCols = _listCols;
     if (params.conProductos == true && params.sinProductos != true) {
       // Solo reportes con productos: inner join
-      selectCols = '$_baseCols,reporte_items!inner(reporte_id)';
+      selectCols = '$_listCols,reporte_items!inner(reporte_id)';
     } else if (params.sinProductos == true && params.conProductos != true) {
       // Solo reportes sin productos: left join para filtrar
-      selectCols = '$_baseCols,reporte_items!left(reporte_id)';
+      selectCols = '$_listCols,reporte_items!left(reporte_id)';
     }
 
     PostgrestFilterBuilder<List<Map<String, dynamic>>> filterQuery =
@@ -161,17 +179,41 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
   @override
   Future<Reporte?> fetchReporteById(String id) async {
     final intId = int.tryParse(id);
-    if (intId == null) return null;
+    if (intId == null) {
+      debugPrint('[RemoteDS] fetchReporteById: id no es entero: $id');
+      return null;
+    }
 
-    final response = await _supabase
-        .schema('pileteria')
-        .from('reportes')
-        .select()
-        .eq('id', intId)
-        .maybeSingle();
+    debugPrint('[RemoteDS] fetchReporteById($intId)');
+    debugPrint('[RemoteDS] SELECT: $_detailCols');
+    
+    try {
+      // Usar _detailCols para traer todos los datos relacionados
+      final response = await _supabase
+          .schema('pileteria')
+          .from('reportes')
+          .select(_detailCols)
+          .eq('id', intId)
+          .maybeSingle();
 
-    if (response == null) return null;
-    return Reporte.fromJson(response);
+      debugPrint('[RemoteDS] Response: ${response != null ? 'found' : 'null'}');
+      
+      if (response == null) return null;
+      
+      debugPrint('[RemoteDS] Raw response keys: ${response.keys.toList()}');
+      debugPrint('[RemoteDS] piscinas: ${response['piscinas']}');
+      debugPrint('[RemoteDS] reporte_imagenes: ${response['reporte_imagenes']}');
+      debugPrint('[RemoteDS] reporte_items: ${response['reporte_items']}');
+      
+      final reporte = Reporte.fromJson(response);
+      debugPrint('[RemoteDS] Parsed reporte.piscinaNombre: ${reporte.piscinaNombre}');
+      
+      return reporte;
+    } catch (e, st) {
+      debugPrint('[RemoteDS] ERROR en fetchReporteById: $e');
+      debugPrint('[RemoteDS] StackTrace: $st');
+      rethrow;
+    }
   }
 
   @override
@@ -179,10 +221,11 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
     final intId = int.tryParse(piscinaId);
     if (intId == null) return [];
 
+    // Usar _listCols para traer nombres
     final response = await _supabase
         .schema('pileteria')
         .from('reportes')
-        .select()
+        .select(_listCols)
         .eq('piscina_id', intId)
         .order('realizado_en', ascending: false);
 
