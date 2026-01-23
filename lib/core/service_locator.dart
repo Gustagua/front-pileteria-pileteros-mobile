@@ -29,6 +29,10 @@ class ServiceLocator {
   static ServiceLocator get instance => _instance;
 
   bool _initialized = false;
+  bool _deferredInitialized = false;
+
+  /// Indica si los boxes diferidos están listos.
+  bool get isDeferredReady => _deferredInitialized;
 
   // ══════════════════════════════════════════════════════════════════════════
   // CORE SERVICES
@@ -124,80 +128,136 @@ class ServiceLocator {
   // INITIALIZATION
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Inicializa todos los servicios.
+  /// Inicializa servicios críticos para mostrar login.
   ///
-  /// Debe llamarse antes de runApp().
+  /// Solo abre los boxes mínimos necesarios para auth.
+  /// Los catálogos se cargan después de forma diferida.
   Future<void> init() async {
     if (_initialized) return;
 
     _logger = ConsoleLogger(tag: 'GPG');
     _logger.info('Inicializando servicios...', ctx: {'event': 'app_init_start'});
 
-    // Inicializar Hive
-    await _initHive();
+    // Registrar adapters ANTES de abrir cualquier box
+    await Hive.initFlutter();
+    _registerAdapters();
 
-    // Inicializar secure storage
+    // Inicializar en paralelo: boxes críticos + secure storage + connectivity
+    await Future.wait([
+      _initCriticalBoxes(),
+      _initSecureStorage(),
+    ]);
+
+    // Crear datasources con los boxes críticos
+    _createCriticalDataSources();
+
+    // Crear repositories críticos
+    _createCriticalRepositories();
+
+    _initialized = true;
+    _logger.info('Servicios críticos inicializados', ctx: {'event': 'app_init_critical_complete'});
+  }
+
+  /// Inicializa los boxes no críticos (catálogos, drafts, queue).
+  ///
+  /// Llamar después del login exitoso, antes de mostrar Home.
+  Future<void> initDeferredBoxes() async {
+    if (_deferredInitialized) return;
+
+    _logger.debug('Inicializando boxes diferidos...');
+    final t0 = DateTime.now();
+
+    await _initDeferredBoxes();
+
+    // Crear datasources que dependen de boxes diferidos
+    _createDeferredDataSources();
+
+    // Crear repositories que dependen de datasources diferidos
+    _createDeferredRepositories();
+
+    // Crear sync services
+    _createSyncServices();
+
+    _deferredInitialized = true;
+    
+    final elapsed = DateTime.now().difference(t0).inMilliseconds;
+    _logger.info('Boxes diferidos inicializados', ctx: {
+      'event': 'app_init_deferred_complete',
+      'duration_ms': elapsed,
+    });
+  }
+
+  Future<void> _initSecureStorage() async {
     _secureStorage = const FlutterSecureStorage(
       aOptions: AndroidOptions(encryptedSharedPreferences: true),
       iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
     );
-
-    // Inicializar connectivity
-    _connectivityService = ConnectivityService();
-
-    // Crear datasources
-    _createDataSources();
-
-    // Crear repositories
-    _createRepositories();
-
-    // Crear sync engine
-    _createSyncServices();
-
-    _initialized = true;
-    _logger.info('Servicios inicializados', ctx: {'event': 'app_init_complete'});
   }
 
-  Future<void> _initHive() async {
-    await Hive.initFlutter();
+  /// Boxes críticos para auth (session, profile, config).
+  Future<void> _initCriticalBoxes() async {
+    // Estos boxes son pequeños y necesarios para verificar auth
+    _sessionBox = await Hive.openBox<SessionModel>('session');
+    _profileBox = await Hive.openBox<WorkerProfileModel>('profile');
+    _configBox = await Hive.openBox<dynamic>('config');
+  }
 
-    // Registrar adapters ANTES de abrir cualquier box
-    _registerAdapters();
+  /// Boxes diferidos para catálogos, drafts, queue.
+  Future<void> _initDeferredBoxes() async {
+    // Abrir en paralelo para maximizar velocidad
+    final results = await Future.wait([
+      Hive.openBox<PiscinaModel>('piscinas'),
+      Hive.openBox<PropiedadModel>('propiedades'),
+      Hive.openBox<TareaModel>('tareas'),
+      Hive.openBox<ProductoModel>('productos'),
+      Hive.openBox<MarcaModel>('marcas'),
+      Hive.openBox<CategoriaModel>('categorias'),
+      Hive.openBox<UnidadMedidaModel>('unidades'),
+      Hive.openBox<PropiedadPiscinaModel>('propiedades_piscina'),
+      Hive.openBox<TareaPiscinaModel>('tareas_piscina'),
+      Hive.openBox<TaskConfigModel>('task_configs'),
+      Hive.openBox<MedicionTipoModel>('medicion_tipos'),
+      Hive.openBox<PropiedadMedicionModel>('propiedad_mediciones'),
+      Hive.openBox<AccountModel>('accounts'),
+      Hive.openBox<SyncStateModel>('sync_state'),
+      Hive.openBox<QueueItemModel>('queue'),
+      Hive.openBox<dynamic>('mappings'),
+      _openDraftsBoxSafe(),
+    ]);
 
-    // Abrir boxes
-    _piscinasBox = await Hive.openBox<PiscinaModel>('piscinas');
-    _propiedadesBox = await Hive.openBox<PropiedadModel>('propiedades');
-    _tareasBox = await Hive.openBox<TareaModel>('tareas');
-    _productosBox = await Hive.openBox<ProductoModel>('productos');
-    _marcasBox = await Hive.openBox<MarcaModel>('marcas');
-    _categoriasBox = await Hive.openBox<CategoriaModel>('categorias');
-    _unidadesBox = await Hive.openBox<UnidadMedidaModel>('unidades');
-    _propiedadesPiscinaBox = await Hive.openBox<PropiedadPiscinaModel>('propiedades_piscina');
-    _tareasPiscinaBox = await Hive.openBox<TareaPiscinaModel>('tareas_piscina');
-    _taskConfigsBox = await Hive.openBox<TaskConfigModel>('task_configs');
-    _medicionTiposBox = await Hive.openBox<MedicionTipoModel>('medicion_tipos');
-    _propiedadMedicionesBox = await Hive.openBox<PropiedadMedicionModel>('propiedad_mediciones');
-    _accountsBox = await Hive.openBox<AccountModel>('accounts');
-    _syncStateBox = await Hive.openBox<SyncStateModel>('sync_state');
-    
-    // Abrir drafts con manejo de error por datos corruptos
+    _piscinasBox = results[0] as Box<PiscinaModel>;
+    _propiedadesBox = results[1] as Box<PropiedadModel>;
+    _tareasBox = results[2] as Box<TareaModel>;
+    _productosBox = results[3] as Box<ProductoModel>;
+    _marcasBox = results[4] as Box<MarcaModel>;
+    _categoriasBox = results[5] as Box<CategoriaModel>;
+    _unidadesBox = results[6] as Box<UnidadMedidaModel>;
+    _propiedadesPiscinaBox = results[7] as Box<PropiedadPiscinaModel>;
+    _tareasPiscinaBox = results[8] as Box<TareaPiscinaModel>;
+    _taskConfigsBox = results[9] as Box<TaskConfigModel>;
+    _medicionTiposBox = results[10] as Box<MedicionTipoModel>;
+    _propiedadMedicionesBox = results[11] as Box<PropiedadMedicionModel>;
+    _accountsBox = results[12] as Box<AccountModel>;
+    _syncStateBox = results[13] as Box<SyncStateModel>;
+    _queueBox = results[14] as Box<QueueItemModel>;
+    _mappingsBox = results[15];
+    _draftsBox = results[16] as Box<ReportDraftModel>;
+  }
+
+  /// Abre el box de drafts con manejo de corrupción.
+  Future<Box<ReportDraftModel>> _openDraftsBoxSafe() async {
     try {
-      _draftsBox = await Hive.openBox<ReportDraftModel>('drafts');
+      return await Hive.openBox<ReportDraftModel>('drafts');
     } catch (e) {
       // Si el box está corrupto, eliminarlo y crear uno nuevo
       await Hive.deleteBoxFromDisk('drafts');
-      _draftsBox = await Hive.openBox<ReportDraftModel>('drafts');
+      final box = await Hive.openBox<ReportDraftModel>('drafts');
       _logger.warn('Drafts box was corrupted and has been reset', ctx: {
         'event': 'drafts_box_reset',
         'error': e.toString(),
       });
+      return box;
     }
-    
-    _queueBox = await Hive.openBox<QueueItemModel>('queue');
-    _sessionBox = await Hive.openBox<SessionModel>('session');
-    _profileBox = await Hive.openBox<WorkerProfileModel>('profile');
-    _mappingsBox = await Hive.openBox<dynamic>('mappings');
-    _configBox = await Hive.openBox<dynamic>('config');
   }
 
   void _registerAdapters() {
@@ -311,14 +371,29 @@ class ServiceLocator {
     }
   }
 
-  void _createDataSources() {
+  /// Datasources críticos para auth.
+  void _createCriticalDataSources() {
     _authLocalDataSource = AuthLocalDataSourceImpl(
       sessionBox: _sessionBox,
       profileBox: _profileBox,
       configBox: _configBox,
       secureStorage: _secureStorage,
     );
+  }
 
+  /// Repositories críticos para auth.
+  void _createCriticalRepositories() {
+    _connectivityService = ConnectivityService();
+    
+    _authRepository = AuthRepositoryImpl(
+      localDataSource: _authLocalDataSource,
+      logger: _logger,
+      remoteDataSource: AuthRemoteDataSourceImpl(),
+    );
+  }
+
+  /// Datasources diferidos para catálogos, drafts, queue.
+  void _createDeferredDataSources() {
     _catalogLocalDataSource = CatalogLocalDataSourceImpl(
       piscinasBox: _piscinasBox,
       propiedadesBox: _propiedadesBox,
@@ -350,18 +425,12 @@ class ServiceLocator {
     );
   }
 
-  void _createRepositories() {
-    _authRepository = AuthRepositoryImpl(
-      localDataSource: _authLocalDataSource,
-      logger: _logger,
-      remoteDataSource: AuthRemoteDataSourceImpl(),
-    );
-
+  /// Repositories diferidos para catálogos, drafts, queue.
+  void _createDeferredRepositories() {
     _catalogRepository = CatalogRepositoryImpl(
       localDataSource: _catalogLocalDataSource,
       remoteDataSource: _catalogRemoteDataSource,
       logger: _logger,
-      // remoteDataSource se añadirá cuando se implemente
     );
 
     // Image upload repository para Cloudflare R2
@@ -379,13 +448,12 @@ class ServiceLocator {
     _reportRepository = ReportRepositoryImpl(
       localDataSource: _reportLocalDataSource,
       queueRepository: _queueRepository,
-      // remoteDataSource se añadirá cuando se implemente
     );
 
     // Servicio centralizado de drafts
     _reportDraftService = ReportDraftService(draftsBox: _draftsBox);
     
-    // Limpiar drafts corruptos de sesiones anteriores
+    // Limpiar drafts corruptos de sesiones anteriores (fire-and-forget)
     _reportDraftService.cleanupCorruptedDrafts().then((deleted) {
       if (deleted > 0) {
         _logger.warn('Cleaned up $deleted corrupted drafts', ctx: {
@@ -480,6 +548,11 @@ class _DummyReportRemoteDataSource implements ReportRemoteDataSource {
 
   @override
   Future<String> uploadImage(String reporteId, String localPath) async {
+    throw UnimplementedError('RemoteDataSource not implemented');
+  }
+
+  @override
+  Future<List<Reporte>> fetchReportesFiltered(ReporteQueryParams params) async {
     throw UnimplementedError('RemoteDataSource not implemented');
   }
 }

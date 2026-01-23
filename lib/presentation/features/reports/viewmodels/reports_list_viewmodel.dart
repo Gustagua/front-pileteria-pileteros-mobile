@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
+import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
 
 /// Estado de la lista de reportes.
@@ -18,18 +19,26 @@ enum ReportsState {
 /// Cuando se aplica un filtro, se hace una nueva request desde cero.
 /// La paginación carga más datos incrementalmente al hacer scroll.
 class ReportsListViewModel extends ChangeNotifier {
-  ReportsListViewModel({required ReportRepository reportRepository})
-      : _reportRepository = reportRepository {
-    loadReports();
+  ReportsListViewModel({
+    required ReportRepository reportRepository,
+    required CatalogRepository catalogRepository,
+  })  : _reportRepository = reportRepository,
+        _catalogRepository = catalogRepository {
+    _loadCatalogs().then((_) => loadReports());
   }
 
   final ReportRepository _reportRepository;
+  final CatalogRepository _catalogRepository;
 
   ReportsState _state = ReportsState.initial;
   List<Reporte> _reportes = [];
   String? _errorMessage;
   FilterState _filterState = const FilterState();
   bool _hasMorePages = true;
+  
+  // Cache de catálogos para nombres y filtros
+  Map<String, Cuenta> _cuentasMap = {};
+  Map<int, Piscina> _piscinasMap = {};
   
   static const int _pageSize = 20;
 
@@ -40,7 +49,7 @@ class ReportsListViewModel extends ChangeNotifier {
   /// Estado actual.
   ReportsState get state => _state;
 
-  /// Lista de reportes.
+  /// Lista de reportes (filtrados server-side).
   List<Reporte> get reportes => _reportes;
 
   /// Mensaje de error.
@@ -63,6 +72,15 @@ class ReportsListViewModel extends ChangeNotifier {
   
   /// Opción de ordenamiento actual.
   SortOption get sortOption => _filterState.sortOption;
+  
+  /// Cuentas (hoteles) disponibles para filtros.
+  List<Cuenta> get cuentas => _cuentasMap.values.toList();
+  
+  /// Piscinas disponibles para lookup.
+  Map<int, Piscina> get piscinasMap => _piscinasMap;
+  
+  /// Cuentas map para lookup.
+  Map<String, Cuenta> get cuentasMap => _cuentasMap;
   
   /// Si hay más páginas disponibles.
   bool get hasMorePages => _hasMorePages;
@@ -96,6 +114,40 @@ class ReportsListViewModel extends ChangeNotifier {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
+  // CARGA DE CATÁLOGOS
+  // ══════════════════════════════════════════════════════════════════════════
+  
+  /// Carga catálogos para nombres y filtros.
+  Future<void> _loadCatalogs() async {
+    // Cargar cuentas (hoteles)
+    final cuentasResult = await _catalogRepository.getCuentas();
+    if (cuentasResult.isSuccess) {
+      _cuentasMap = {for (final c in cuentasResult.value) c.id: c};
+    }
+    
+    // Cargar piscinas
+    final piscinasResult = await _catalogRepository.getPiscinas();
+    if (piscinasResult.isSuccess) {
+      _piscinasMap = {for (final p in piscinasResult.value) p.id: p};
+    }
+  }
+  
+  /// Obtiene nombre de hotel para una piscina.
+  String getHotelNombre(String cuentaId) {
+    return _cuentasMap[cuentaId]?.nombre ?? 'Hotel $cuentaId';
+  }
+  
+  /// Obtiene nombre de piscina.
+  String getPiscinaNombre(int piscinaId) {
+    return _piscinasMap[piscinaId]?.nombre ?? 'Pileta $piscinaId';
+  }
+  
+  /// Obtiene cuenta ID de una piscina.
+  String? getCuentaIdForPiscina(int piscinaId) {
+    return _piscinasMap[piscinaId]?.cuentaId;
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
   // CARGA DE DATOS
   // ══════════════════════════════════════════════════════════════════════════
 
@@ -123,49 +175,14 @@ class ReportsListViewModel extends ChangeNotifier {
   }
 
   Future<void> _fetchReports({required bool isInitial}) async {
-    // Construir parámetros de query a partir del FilterState
-    final queryParams = FilterQueryBuilder.build(_filterState);
-    final filters = queryParams['filters'] as Map<String, dynamic>;
-    final (orderField, ascending) = queryParams['order'] as (String, bool);
-    final (from, to) = queryParams['range'] as (int, int);
-    
-    // Extraer filtros específicos para la API
-    EstadoReporte? estadoFilter;
-    DateTime? desde;
-    DateTime? hasta;
-    
-    // Convertir filtros genéricos a parámetros específicos del repositorio
-    for (final filter in _filterState.activeFilters) {
-      switch (filter.option.type) {
-        case FilterType.estado:
-          estadoFilter = _mapEstadoValue(filter.option.value);
-          break;
-        case FilterType.fecha:
-          final dateFilter = filters['fecha_creado'];
-          if (dateFilter != null) {
-            if (dateFilter['gte'] != null) {
-              desde = DateTime.parse(dateFilter['gte'] as String);
-            }
-            if (dateFilter['lt'] != null) {
-              hasta = DateTime.parse(dateFilter['lt'] as String);
-            }
-          }
-          break;
-        default:
-          // Otros filtros se manejan en el servidor
-          break;
-      }
-    }
-
-    final result = await _reportRepository.getReportes(
-      desde: desde,
-      hasta: hasta,
-      estado: estadoFilter,
-      offset: from,
-      limit: to - from + 1,
-      orderBy: orderField,
-      ascending: ascending,
+    // Traducir FilterState a ReporteQueryParams (desacoplado)
+    // El translator resuelve hotel → piscina_ids usando el mapa de piscinas
+    final queryParams = ReporteFilterTranslator.translate(
+      filterState: _filterState,
+      piscinasMap: _piscinasMap,
     );
+
+    final result = await _reportRepository.getReportesFiltered(queryParams);
 
     if (result.isSuccess) {
       final newReportes = result.value;
@@ -187,19 +204,6 @@ class ReportsListViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  EstadoReporte? _mapEstadoValue(dynamic value) {
-    if (value is int) {
-      return switch (value) {
-        0 => EstadoReporte.borrador,
-        1 => EstadoReporte.enviado,
-        2 => EstadoReporte.observado,
-        3 => EstadoReporte.aprobado,
-        _ => null,
-      };
-    }
-    return null;
-  }
-
   // ══════════════════════════════════════════════════════════════════════════
   // FILTROS
   // ══════════════════════════════════════════════════════════════════════════
@@ -219,6 +223,19 @@ class ReportsListViewModel extends ChangeNotifier {
   /// Limpia todos los filtros (hace nueva request desde cero).
   void clearFilters() {
     _filterState = _filterState.clearFilters();
+    loadReports();
+  }
+
+  /// Limpia filtros de un tipo específico (hace nueva request desde cero).
+  void clearFiltersOfType(FilterType type) {
+    final filtersToRemove = _filterState.getFiltersOfType(type);
+    if (filtersToRemove.isEmpty) return;
+    
+    var newState = _filterState;
+    for (final filter in filtersToRemove) {
+      newState = newState.removeFilter(filter);
+    }
+    _filterState = newState;
     loadReports();
   }
 

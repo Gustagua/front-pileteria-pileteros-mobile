@@ -11,15 +11,16 @@ abstract interface class ReportRepository {
   // LECTURA
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Obtiene reportes del piletero actual desde el servidor.
+  /// Obtiene reportes con filtros avanzados y paginación.
   ///
-  /// [desde] filtra reportes desde una fecha.
-  /// [hasta] filtra reportes hasta una fecha.
-  /// [estado] filtra por estado específico.
-  /// [offset] offset de paginación (default: 0).
-  /// [limit] cantidad de registros (default: 20).
-  /// [orderBy] campo por el cual ordenar (default: 'fecha_creado').
-  /// [ascending] orden ascendente o descendente (default: false).
+  /// [params] contiene todos los filtros ya resueltos (piscina_ids, no hotel_ids).
+  /// Los filtros se aplican en el servidor para soportar paginación correctamente.
+  Future<Result<List<Reporte>, Failure>> getReportesFiltered(
+    ReporteQueryParams params,
+  );
+
+  /// Obtiene reportes del piletero actual desde el servidor (legacy).
+  @Deprecated('Usar getReportesFiltered para filtros avanzados')
   Future<Result<List<Reporte>, Failure>> getReportes({
     DateTime? desde,
     DateTime? hasta,

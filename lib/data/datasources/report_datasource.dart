@@ -2,7 +2,14 @@ import 'package:gustagua_core/gustagua_core.dart';
 
 /// DataSource remoto para reportes (Supabase).
 abstract interface class ReportRemoteDataSource {
-  /// Obtiene reportes del piletero desde el servidor.
+  /// Obtiene reportes con filtros y paginación.
+  ///
+  /// [params] contiene todos los filtros ya resueltos (piscina_ids, no hotel_ids).
+  /// Los filtros se aplican en el servidor para soportar paginación.
+  Future<List<Reporte>> fetchReportesFiltered(ReporteQueryParams params);
+
+  /// Obtiene reportes del piletero desde el servidor (legacy, usar fetchReportesFiltered).
+  @Deprecated('Usar fetchReportesFiltered para filtros avanzados')
   Future<List<Reporte>> fetchReportes({
     required String userId,
     DateTime? desde,

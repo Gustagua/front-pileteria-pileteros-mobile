@@ -27,15 +27,9 @@ class ReportRepositoryImpl implements ReportRepository {
   // ══════════════════════════════════════════════════════════════════════════
 
   @override
-  Future<Result<List<Reporte>, Failure>> getReportes({
-    DateTime? desde,
-    DateTime? hasta,
-    EstadoReporte? estado,
-    int offset = 0,
-    int limit = 20,
-    String orderBy = 'fecha_creado',
-    bool ascending = false,
-  }) async {
+  Future<Result<List<Reporte>, Failure>> getReportesFiltered(
+    ReporteQueryParams params,
+  ) async {
     // RF5: Los reportes siempre se leen del servidor (live data)
     if (_remoteDataSource == null) {
       // Sin conexión, retornar solo los locales
@@ -44,22 +38,10 @@ class ReportRepositoryImpl implements ReportRepository {
     }
 
     try {
-      // TODO: Obtener userId del AuthRepository
-      const userId = '';
-      final remotos = await _remoteDataSource!.fetchReportes(
-        userId: userId,
-        desde: desde,
-        hasta: hasta,
-        estado: estado,
-        // TODO: Propagar parámetros de paginación al datasource remoto
-        // offset: offset,
-        // limit: limit,
-        // orderBy: orderBy,
-        // ascending: ascending,
-      );
+      final remotos = await _remoteDataSource!.fetchReportesFiltered(params);
 
-      // Solo agregar borradores locales en la primera página
-      if (offset == 0) {
+      // Solo agregar borradores locales en la primera página y sin filtros
+      if (params.offset == 0 && !params.hasFilters) {
         // Combinar con borradores locales no subidos
         final locales = await _localDataSource.getLocalReportes();
         final borradoresNoSubidos = locales.where((r) {
@@ -75,6 +57,30 @@ class ReportRepositoryImpl implements ReportRepository {
       final locales = await _localDataSource.getLocalReportes();
       return Result.success(locales);
     }
+  }
+
+  @override
+  @Deprecated('Usar getReportesFiltered para filtros avanzados')
+  Future<Result<List<Reporte>, Failure>> getReportes({
+    DateTime? desde,
+    DateTime? hasta,
+    EstadoReporte? estado,
+    int offset = 0,
+    int limit = 20,
+    String orderBy = 'fecha_creado',
+    bool ascending = false,
+  }) async {
+    // Convertir a ReporteQueryParams y delegar
+    final params = ReporteQueryParams(
+      fechaDesde: desde,
+      fechaHasta: hasta,
+      estados: estado != null ? [estado.value] : null,
+      offset: offset,
+      limit: limit,
+      orderBy: orderBy,
+      ascending: ascending,
+    );
+    return getReportesFiltered(params);
   }
 
   @override
@@ -363,7 +369,7 @@ class ReportRepositoryImpl implements ReportRepository {
       // Validar que se puede enviar
       final canSubmitResult = await canSubmit(id);
       if (canSubmitResult.isFailure) {
-        return Result.failure(canSubmitResult.error!);
+        return Result.failure(canSubmitResult.error);
       }
       if (canSubmitResult.value != true) {
         return const Result.failure(

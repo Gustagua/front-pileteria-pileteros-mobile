@@ -8,7 +8,7 @@ import '../report_datasource.dart';
 /// Implementación de ReportRemoteDataSource usando Supabase.
 ///
 /// Maneja:
-/// - Fetch de reportes del servidor
+/// - Fetch de reportes del servidor con filtros avanzados
 /// - Upload de reportes a pileteria.reportes
 /// - Upload de imágenes a Storage (R2 vía Supabase Storage)
 class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
@@ -17,37 +17,145 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
   }) : _supabase = supabaseClient ?? Supabase.instance.client;
 
   final SupabaseClient _supabase;
-  
+
+  /// Columnas base a seleccionar.
+  static const String _baseCols =
+      'id,piscina_id,piletero_id,estado,reactivo_ph,reactivo_cloro,sal_ppm,'
+      'temperatura,porcentaje_produccion,observaciones,realizado_en,'
+      'created_at,revisor_id,revisado_en';
+
   /// Bucket de Storage para imágenes de reportes.
   static const String _storageBucket = 'reportes';
 
   @override
+  Future<List<Reporte>> fetchReportesFiltered(ReporteQueryParams params) async {
+    // Determinar si necesitamos join con productos
+    String selectCols = _baseCols;
+    if (params.conProductos == true && params.sinProductos != true) {
+      // Solo reportes con productos: inner join
+      selectCols = '$_baseCols,reporte_items!inner(reporte_id)';
+    } else if (params.sinProductos == true && params.conProductos != true) {
+      // Solo reportes sin productos: left join para filtrar
+      selectCols = '$_baseCols,reporte_items!left(reporte_id)';
+    }
+
+    PostgrestFilterBuilder<List<Map<String, dynamic>>> filterQuery =
+        _supabase.schema('pileteria').from('reportes').select(selectCols);
+
+    // Aplicar filtros
+    filterQuery = _applyFilters(filterQuery, params);
+
+    // Aplicar orden y paginación
+    final from = params.offset;
+    final to = params.offset + params.limit - 1;
+
+    final List<dynamic> response = await filterQuery
+        .order(params.orderBy, ascending: params.ascending)
+        .range(from, to);
+
+    return response
+        .map((json) => Reporte.fromJson(json as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Aplica todos los filtros a la query.
+  PostgrestFilterBuilder<List<Map<String, dynamic>>> _applyFilters(
+    PostgrestFilterBuilder<List<Map<String, dynamic>>> query,
+    ReporteQueryParams params,
+  ) {
+    // Piscinas (ya traducido desde hotel/cuenta por el translator)
+    if (params.piscinaIds != null && params.piscinaIds!.isNotEmpty) {
+      if (params.piscinaIds!.length == 1) {
+        query = query.eq('piscina_id', params.piscinaIds!.first);
+      } else {
+        query = query.inFilter('piscina_id', params.piscinaIds!);
+      }
+    }
+
+    // Pileteros
+    if (params.pileteroIds != null && params.pileteroIds!.isNotEmpty) {
+      if (params.pileteroIds!.length == 1) {
+        query = query.eq('piletero_id', params.pileteroIds!.first);
+      } else {
+        query = query.inFilter('piletero_id', params.pileteroIds!);
+      }
+    }
+
+    // Estados
+    if (params.estados != null && params.estados!.isNotEmpty) {
+      if (params.estados!.length == 1) {
+        query = query.eq('estado', params.estados!.first);
+      } else {
+        query = query.inFilter('estado', params.estados!);
+      }
+    }
+
+    // Fechas
+    if (params.fechaDesde != null) {
+      query = query.gte('realizado_en', params.fechaDesde!.toIso8601String());
+    }
+    if (params.fechaHasta != null) {
+      query = query.lte('realizado_en', params.fechaHasta!.toIso8601String());
+    }
+
+    // Filtros numéricos
+    query = _applyNumericFilter(query, 'reactivo_ph', params.phFilter);
+    query = _applyNumericFilter(query, 'reactivo_cloro', params.cloroFilter);
+    query = _applyNumericFilter(query, 'sal_ppm', params.salFilter);
+
+    // Revisión
+    if (params.soloRevisados == true) {
+      query = query.not('revisor_id', 'is', null);
+    } else if (params.soloRevisados == false) {
+      query = query.isFilter('revisor_id', null);
+    }
+
+    // Observaciones
+    if (params.soloConObservaciones == true) {
+      query = query.not('observaciones', 'is', null).neq('observaciones', '');
+    }
+
+    // Productos (solo si usamos left join)
+    if (params.sinProductos == true && params.conProductos != true) {
+      query = query.isFilter('reporte_items.reporte_id', null);
+    }
+
+    return query;
+  }
+
+  /// Aplica un filtro numérico con operador.
+  PostgrestFilterBuilder<List<Map<String, dynamic>>> _applyNumericFilter(
+    PostgrestFilterBuilder<List<Map<String, dynamic>>> query,
+    String column,
+    NumericFilter? filter,
+  ) {
+    if (filter == null) return query;
+
+    return switch (filter.operator) {
+      ComparisonOperator.lessThan => query.lt(column, filter.value),
+      ComparisonOperator.lessThanOrEqual => query.lte(column, filter.value),
+      ComparisonOperator.greaterThan => query.gt(column, filter.value),
+      ComparisonOperator.greaterThanOrEqual => query.gte(column, filter.value),
+      ComparisonOperator.equal => query.eq(column, filter.value),
+    };
+  }
+
+  @override
+  @Deprecated('Usar fetchReportesFiltered para filtros avanzados')
   Future<List<Reporte>> fetchReportes({
     required String userId,
     DateTime? desde,
     DateTime? hasta,
     EstadoReporte? estado,
   }) async {
-    var query = _supabase
-        .from('reportes')
-        .select()
-        .eq('piletero_id', userId);
-
-    if (desde != null) {
-      query = query.gte('realizado_en', desde.toIso8601String());
-    }
-    if (hasta != null) {
-      query = query.lte('realizado_en', hasta.toIso8601String());
-    }
-    if (estado != null) {
-      query = query.eq('estado', estado.value);
-    }
-
-    final response = await query.order('realizado_en', ascending: false);
-    
-    return (response as List)
-        .map((json) => Reporte.fromJson(json as Map<String, dynamic>))
-        .toList();
+    // Convertir a ReporteQueryParams y delegar
+    final params = ReporteQueryParams(
+      pileteroIds: [userId],
+      fechaDesde: desde,
+      fechaHasta: hasta,
+      estados: estado != null ? [estado.value] : null,
+    );
+    return fetchReportesFiltered(params);
   }
 
   @override
@@ -56,6 +164,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
     if (intId == null) return null;
 
     final response = await _supabase
+        .schema('pileteria')
         .from('reportes')
         .select()
         .eq('id', intId)
@@ -71,6 +180,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
     if (intId == null) return [];
 
     final response = await _supabase
+        .schema('pileteria')
         .from('reportes')
         .select()
         .eq('piscina_id', intId)
@@ -100,6 +210,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
 
     // Verificar idempotencia: si ya existe con ese client_local_id, retornar existente
     final existing = await _supabase
+        .schema('pileteria')
         .from('reportes')
         .select()
         .eq('client_local_id', localId)
@@ -112,6 +223,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
 
     // Insertar nuevo
     final inserted = await _supabase
+        .schema('pileteria')
         .from('reportes')
         .insert(payload)
         .select()

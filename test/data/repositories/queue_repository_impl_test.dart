@@ -1165,6 +1165,11 @@ class MockReportRemoteDataSource implements ReportRemoteDataSource {
   Future<String> uploadImage(String reporteId, String localPath) async {
     return 'https://example.com/image.jpg';
   }
+
+  @override
+  Future<List<Reporte>> fetchReportesFiltered(ReporteQueryParams params) async {
+    return [];
+  }
 }
 
 /// Mock del ReportLocalDataSource.
