@@ -88,6 +88,11 @@ class ItemProcessor {
   // UPLOAD IMAGES
   // ══════════════════════════════════════════════════════════════════════════
 
+  /// Sube imágenes a Storage. Lanza excepción si hay error de conexión.
+  ///
+  /// Errores de conexión (SocketException, Timeout) se propagan para
+  /// que el item se reintente completo. Otros errores (archivo no existe,
+  /// error de Storage) se ignoran y la imagen se omite.
   Future<List<String>> _uploadImages(domain.ReportUploadPayload payload) async {
     final urls = <String>[];
 
@@ -95,7 +100,11 @@ class ItemProcessor {
       final localPath = payload.fotosPaths[i];
       final file = File(localPath);
 
-      if (!file.existsSync()) continue;
+      if (!file.existsSync()) {
+        // ignore: avoid_print
+        print('[ItemProcessor] Imagen no existe, omitiendo: $localPath');
+        continue;
+      }
 
       try {
         final timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -105,10 +114,16 @@ class ItemProcessor {
         await supabase.storage.from('reportes').upload(remotePath, file);
         final url = supabase.storage.from('reportes').getPublicUrl(remotePath);
         urls.add(url);
+      } on SocketException {
+        // Error de conexión: propagar para reintentar todo el item
+        rethrow;
+      } on TimeoutException {
+        // Timeout: propagar para reintentar todo el item
+        rethrow;
       } catch (e) {
+        // Otros errores (Storage, permisos, etc): omitir imagen
         // ignore: avoid_print
-        print('[ItemProcessor] Error subiendo imagen: $e');
-        // Continuar sin la imagen
+        print('[ItemProcessor] Error subiendo imagen (no es conexión): $e');
       }
     }
 
@@ -251,10 +266,10 @@ class ItemProcessor {
   }
 
   Duration _calculateBackoff(int retryCount) {
-    // 30s, 60s, 120s, 240s... max 15min
+    // 30s, 60s, 120s, 240s, 300s (max 5min)
     const baseSeconds = 30;
     final multiplier = 1 << retryCount; // 2^retryCount
-    final seconds = (baseSeconds * multiplier).clamp(30, 900);
+    final seconds = (baseSeconds * multiplier).clamp(30, 300);
     return Duration(seconds: seconds);
   }
 }
