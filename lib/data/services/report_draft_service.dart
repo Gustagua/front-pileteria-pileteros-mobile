@@ -364,14 +364,18 @@ class ReportDraftService {
     // ignore: avoid_print
     print('[DraftService] clearCuentaDrafts: cuentaId=$cuentaId, date=$date');
     final drafts = getDraftsByCuenta(cuentaId, date);
+    
+    // Filtrar: NO eliminar drafts que están en cola de subida (status submitted)
+    final toDelete = drafts.where((d) => d.status != DraftStatus.submitted).toList();
+    
     // ignore: avoid_print
-    print('[DraftService] Found ${drafts.length} drafts to clear');
-    for (final draft in drafts) {
+    print('[DraftService] Found ${drafts.length} drafts, ${toDelete.length} to clear (excluding submitted)');
+    for (final draft in toDelete) {
       // ignore: avoid_print
       print('[DraftService] Clearing draft: ${draft.localId}, status=${draft.status}');
     }
     
-    for (final draft in drafts) {
+    for (final draft in toDelete) {
       await deleteDraft(draft.localId);
     }
     

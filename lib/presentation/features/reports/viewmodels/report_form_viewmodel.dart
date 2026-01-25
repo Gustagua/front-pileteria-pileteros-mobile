@@ -707,8 +707,9 @@ class ReportFormViewModel extends ChangeNotifier {
         return false;
       }
 
-      // Marcar el draft como completado para que aparezca la tilde
-      await _draftService.markCompleted(piscinaId);
+      // NOTA: NO llamar markCompleted aquí - submitReporte ya marca como 'submitted'
+      // y ese status es necesario para que clearCuentaDrafts no lo elimine
+      // mientras está en cola de subida.
 
       _state = ReportFormState.submitted;
       notifyListeners();
