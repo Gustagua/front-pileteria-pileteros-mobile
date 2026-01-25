@@ -103,6 +103,9 @@ class ItemProcessor {
       );
       await queueBox.put(item.id, completed);
 
+      // 4. Eliminar imágenes locales ya subidas
+      await _deleteLocalImages(payload.fotosPaths);
+
       return UploadSuccess(remoteId: remoteId, alreadyExists: alreadyExists);
 
     } on SocketException catch (e) {
@@ -257,5 +260,29 @@ class ItemProcessor {
     final multiplier = 1 << retryCount; // 2^retryCount
     final seconds = (baseSeconds * multiplier).clamp(30, 300);
     return Duration(seconds: seconds);
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // CLEANUP
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Elimina las imágenes locales después de subirlas exitosamente.
+  /// 
+  /// No lanza excepciones - los errores se loguean pero no son críticos.
+  Future<void> _deleteLocalImages(List<String> localPaths) async {
+    for (final path in localPaths) {
+      try {
+        final file = File(path);
+        if (await file.exists()) {
+          await file.delete();
+          // ignore: avoid_print
+          print('[ItemProcessor] Imagen local eliminada: $path');
+        }
+      } catch (e) {
+        // No es crítico, las imágenes huérfanas se limpiarán después
+        // ignore: avoid_print
+        print('[ItemProcessor] Error eliminando imagen local: $path - $e');
+      }
+    }
   }
 }
