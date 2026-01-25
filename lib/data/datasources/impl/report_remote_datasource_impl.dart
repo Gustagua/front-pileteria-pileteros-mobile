@@ -22,23 +22,26 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
   /// Columnas base a seleccionar (sin datos relacionados).
   static const String _baseCols =
       'id,piscina_id,piletero_id,estado,observaciones,realizado_en,'
-      'created_at,revisor_id,revisado_en';
+      'created_at,updated_at,revisor_id,revisado_en,client_local_id';
 
   /// Columnas con datos relacionados para vista de lista.
-  /// Incluye piscina -> cuenta para mostrar nombres.
+  /// 
+  /// NOTA: NO se hace JOIN con piscinas->cuentas porque están en schemas
+  /// diferentes (pileteria vs clients). Los nombres se resuelven localmente
+  /// usando los catálogos cacheados en Hive.
+  /// 
   /// Incluye mediciones con su tipo para mostrar valores.
   static const String _listCols =
       '$_baseCols,'
-      'piscinas!inner(nombre,cuentas!inner(nombre)),'
       'reporte_mediciones(medicion_tipo_id,valor_decimal,valor_entero,valor_enum,estado,'
       'medicion_tipos(codigo,nombre,unidad))';
 
   /// Columnas completas para vista de detalle.
-  /// Incluye mediciones, imágenes, items, tareas y datos de piscina.
-  /// Nota: profiles (piletero) se carga por separado debido a cross-schema.
+  /// 
+  /// NOTA: Tampoco hace JOIN cross-schema. Nombres se resuelven localmente.
+  /// Incluye mediciones, imágenes, items, tareas.
   static const String _detailCols =
       '$_baseCols,'
-      'piscinas!inner(nombre,cuentas!inner(nombre)),'
       'reporte_mediciones(id,medicion_tipo_id,valor_decimal,valor_entero,valor_enum,estado,'
       'medicion_tipos(codigo,nombre,unidad)),'
       'reporte_imagenes(id,reporte_id,url,created_at),'
@@ -47,6 +50,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
 
   /// Bucket de Storage para imágenes de reportes.
   static const String _storageBucket = 'reportes';
+
 
   @override
   Future<List<Reporte>> fetchReportesFiltered(ReporteQueryParams params) async {

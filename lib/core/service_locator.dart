@@ -455,6 +455,7 @@ class ServiceLocator {
       localDataSource: _reportLocalDataSource,
       queueRepository: _queueRepository,
       remoteDataSource: _reportRemoteDataSource,
+      catalogLocalDataSource: _catalogLocalDataSource,
     );
 
     // Servicio centralizado de drafts

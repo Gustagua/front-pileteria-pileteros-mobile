@@ -27,7 +27,7 @@ abstract interface class ReportRepository {
     EstadoReporte? estado,
     int offset = 0,
     int limit = 20,
-    String orderBy = 'fecha_creado',
+    String orderBy = 'realizado_en',
     bool ascending = false,
   });
 
