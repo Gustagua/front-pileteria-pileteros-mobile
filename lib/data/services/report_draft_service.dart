@@ -5,6 +5,7 @@
 
 import 'package:hive/hive.dart';
 
+import '../../infra/logging/console_logger.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
 
 /// Estado del reporte para UI (similar al legacy).
@@ -45,6 +46,7 @@ class ReportDraftService {
   ReportDraftService({required Box<ReportDraftModel> draftsBox})
       : _box = draftsBox;
 
+  final _logger = ConsoleLogger(tag: 'DraftService');
   final Box<ReportDraftModel> _box;
 
   /// Genera la key única para un draft: "piscinaId_timestamp"
@@ -199,12 +201,11 @@ class ReportDraftService {
     final now = DateTime.now();
     
     // DEBUG: Log para verificar qué se está guardando
-    // ignore: avoid_print
-    print('[DraftService] saveDraft key=$key');
-    // ignore: avoid_print
-    print('[DraftService] mediciones recibidas: ${mediciones?.length ?? 0}');
-    // ignore: avoid_print
-    print('[DraftService] tareas recibidas: ${tareas?.length ?? 0}');
+    _logger.debug('saveDraft', ctx: {
+      'key': key,
+      'mediciones': mediciones?.length ?? 0,
+      'tareas': tareas?.length ?? 0,
+    });
     
     ReportDraftModel draft;
     
@@ -221,8 +222,10 @@ class ReportDraftService {
         status: DraftStatus.inProgress, // Tiene datos = in progress
         updatedAt: now,
       );
-      // ignore: avoid_print
-      print('[DraftService] UPDATED existing draft, mediciones=${draft.mediciones.length}, tareas=${draft.tareas.length}');
+      _logger.debug('Updated existing draft', ctx: {
+        'mediciones': draft.mediciones.length,
+        'tareas': draft.tareas.length,
+      });
     } else {
       // Crear nuevo
       draft = ReportDraftModel(
@@ -240,8 +243,10 @@ class ReportDraftService {
         createdAt: now,
         updatedAt: now,
       );
-      // ignore: avoid_print
-      print('[DraftService] CREATED new draft, mediciones=${draft.mediciones.length}, tareas=${draft.tareas.length}');
+      _logger.debug('Created new draft', ctx: {
+        'mediciones': draft.mediciones.length,
+        'tareas': draft.tareas.length,
+      });
     }
     
     await _box.put(key, draft);
@@ -252,15 +257,12 @@ class ReportDraftService {
 
   /// Elimina un borrador.
   Future<void> deleteDraft(String draftId) async {
-    // ignore: avoid_print
-    print('[DraftService] deleteDraft: $draftId');
+    _logger.debug('deleteDraft', ctx: {'draftId': draftId});
     final exists = _box.containsKey(draftId);
-    // ignore: avoid_print
-    print('[DraftService] Key exists before delete: $exists');
+    _logger.debug('Key status', ctx: {'existsBefore': exists});
     await _box.delete(draftId);
     final existsAfter = _box.containsKey(draftId);
-    // ignore: avoid_print
-    print('[DraftService] Key exists after delete: $existsAfter');
+    _logger.debug('Delete complete', ctx: {'existsAfter': existsAfter});
   }
 
   /// Elimina el borrador activo de una piscina para hoy.
@@ -279,15 +281,18 @@ class ReportDraftService {
   /// Obtiene todos los borradores de una cuenta para hoy.
   /// Filtra por drafts creados hoy usando el timestamp en la key.
   List<ReportDraftModel> getDraftsByCuenta(String cuentaId) {
-    // ignore: avoid_print
-    print('[DraftService] getDraftsByCuenta: cuentaId=$cuentaId');
-    // ignore: avoid_print
-    print('[DraftService] Total drafts in box: ${_box.length}');
+    _logger.debug('getDraftsByCuenta', ctx: {
+      'cuentaId': cuentaId,
+      'totalDraftsInBox': _box.length,
+    });
     
     // Listar todos los drafts para debugging
     for (final draft in _box.values) {
-      // ignore: avoid_print
-      print('[DraftService] Draft: localId=${draft.localId}, cuentaId=${draft.cuentaId}, status=${draft.status}');
+      _logger.debug('Draft found', ctx: {
+        'localId': draft.localId,
+        'cuentaId': draft.cuentaId,
+        'status': draft.status.toString(),
+      });
     }
     
     return _box.values
@@ -421,18 +426,18 @@ class ReportDraftService {
 
   /// Limpia todos los borradores de una cuenta (hoy).
   Future<void> clearCuentaDrafts(String cuentaId) async {
-    // ignore: avoid_print
-    print('[DraftService] clearCuentaDrafts: cuentaId=$cuentaId');
+    _logger.debug('clearCuentaDrafts', ctx: {'cuentaId': cuentaId});
     final drafts = getDraftsByCuenta(cuentaId);
     
     // Borrar todos los drafts de hoy (los encolados ya están serializados en queue box)
     final toDelete = drafts.toList();
     
-    // ignore: avoid_print
-    print('[DraftService] Found ${drafts.length} drafts to clear');
+    _logger.debug('Found drafts to clear', ctx: {'count': drafts.length});
     for (final draft in toDelete) {
-      // ignore: avoid_print
-      print('[DraftService] Clearing draft: ${draft.localId}, status=${draft.status}');
+      _logger.debug('Clearing draft', ctx: {
+        'localId': draft.localId,
+        'status': draft.status.toString(),
+      });
     }
     
     for (final draft in toDelete) {
@@ -440,8 +445,7 @@ class ReportDraftService {
     }
     
     await _box.flush();
-    // ignore: avoid_print
-    print('[DraftService] Flush complete. Remaining drafts: ${_box.length}');
+    _logger.debug('Flush complete', ctx: {'remainingDrafts': _box.length});
   }
 
   /// Limpia borradores antiguos (más de N días).

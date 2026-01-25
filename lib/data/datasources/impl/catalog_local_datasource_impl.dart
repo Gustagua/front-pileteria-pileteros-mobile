@@ -2,6 +2,7 @@ import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive/hive.dart';
 
 import '../../../domain/entities/medicion.dart';
+import '../../../infra/logging/console_logger.dart';
 import '../../../infra/storage/adapters/adapters.dart';
 import '../catalog_datasource.dart';
 
@@ -37,6 +38,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         _accountsBox = accountsBox,
         _syncStateBox = syncStateBox;
 
+  final _logger = ConsoleLogger(tag: 'CatalogDS');
   final Box<PiscinaModel> _piscinasBox;
   final Box<PropiedadModel> _propiedadesBox;
   final Box<TareaModel> _tareasBox;
@@ -301,12 +303,12 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     final piscinaIdInt = int.tryParse(piscinaId);
     if (piscinaIdInt == null) return [];
 
-    // DEBUG
-    // ignore: avoid_print
-    print('[CatalogDS] getMedicionesByPiscina($piscinaId)');
-    print('[CatalogDS] propiedadesPiscinaBox.length: ${_propiedadesPiscinaBox.length}');
-    print('[CatalogDS] propiedadMedicionesBox.length: ${_propiedadMedicionesBox.length}');
-    print('[CatalogDS] medicionTiposBox.length: ${_medicionTiposBox.length}');
+    _logger.debug('getMedicionesByPiscina', ctx: {
+      'piscinaId': piscinaId,
+      'propiedadesPiscinaBox': _propiedadesPiscinaBox.length,
+      'propiedadMedicionesBox': _propiedadMedicionesBox.length,
+      'medicionTiposBox': _medicionTiposBox.length,
+    });
 
     // 1. Obtener propiedades asignadas a esta piscina
     final propiedadesIds = _propiedadesPiscinaBox.values
@@ -314,8 +316,10 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         .map((m) => m.propiedadId)
         .toSet();
     
-    // ignore: avoid_print
-    print('[CatalogDS] propiedadesIds para piscina $piscinaIdInt: $propiedadesIds');
+    _logger.debug('Propiedades de piscina', ctx: {
+      'piscinaId': piscinaIdInt,
+      'propiedadesIds': propiedadesIds.toList(),
+    });
 
     // 2. Buscar la propiedad "pileta" (base) y agregarla si existe
     final piletaProp = _propiedadesBox.values.firstWhere(
@@ -324,8 +328,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     );
     propiedadesIds.add(piletaProp.id);
     
-    // ignore: avoid_print
-    print('[CatalogDS] propiedadesIds con pileta: $propiedadesIds');
+    _logger.debug('Con pileta agregada', ctx: {
+      'propiedadesIds': propiedadesIds.toList(),
+    });
 
     // 3. Obtener mediciones habilitadas por esas propiedades
     final medicionTipoIds = <int>{};
@@ -335,8 +340,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
           .forEach((pm) => medicionTipoIds.add(pm.medicionTipoId));
     }
     
-    // ignore: avoid_print
-    print('[CatalogDS] medicionTipoIds habilitados: $medicionTipoIds');
+    _logger.debug('Mediciones habilitadas', ctx: {
+      'medicionTipoIds': medicionTipoIds.toList(),
+    });
 
     // 4. Recuperar modelos de medición ordenados
     final mediciones = medicionTipoIds
@@ -347,8 +353,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         .toList()
       ..sort((a, b) => a.orden.compareTo(b.orden));
     
-    // ignore: avoid_print
-    print('[CatalogDS] mediciones resultado: ${mediciones.length}');
+    _logger.debug('Resultado', ctx: {'count': mediciones.length});
 
     return mediciones;
   }
