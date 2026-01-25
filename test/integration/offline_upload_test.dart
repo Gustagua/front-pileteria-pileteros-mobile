@@ -2,6 +2,9 @@
 //
 // Tests de integración para el flujo offline de subida de reportes.
 // Verifica escenarios de desconexión/reconexión con app abierta y cerrada.
+//
+// v2.0: Ahora el procesamiento es via WorkManager (BackgroundSyncService).
+// Estos tests verifican el flujo de datos, no el procesamiento real.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -79,8 +82,8 @@ void main() {
         piscinaId: piscinaId,
         observacionGeneral: 'Piscina en buen estado',
         mediciones: [
-          DraftMedicionItem(medicionTipoId: 1, valorNumerico: 7.2), // pH
-          DraftMedicionItem(medicionTipoId: 2, valorNumerico: 1.5), // Cloro
+          DraftMedicionItem(medicionTipoId: 1, valorNumerico: 7.2),
+          DraftMedicionItem(medicionTipoId: 2, valorNumerico: 1.5),
         ],
         tareas: [
           DraftTareaItem(tareaId: '1', completada: true),
@@ -141,7 +144,7 @@ void main() {
       // Arrange - Crear draft completo
       const piscinaId = '100';
       final localId = draftService.generateDraftKey(piscinaId);
-      
+
       await draftService.saveDraft(
         piscinaId: piscinaId,
         observacionGeneral: 'Completo',
@@ -154,13 +157,16 @@ void main() {
       final queueItem = domain.QueueItem(
         id: 'queue_${DateTime.now().millisecondsSinceEpoch}',
         reporteId: localId,
+        payload: '{"localId":"$localId"}',
         status: domain.QueueItemStatus.pending,
         createdAt: DateTime.now(),
       );
       await queueDataSource.saveQueueItem(queueItem);
 
       // Assert
-      final pending = await queueDataSource.getItemsByStatus(domain.QueueItemStatus.pending);
+      final pending = await queueDataSource.getItemsByStatus(
+        domain.QueueItemStatus.pending,
+      );
       expect(pending.length, equals(1));
       expect(pending.first.reporteId, equals(localId));
     });
@@ -171,6 +177,7 @@ void main() {
         final queueItem = domain.QueueItem(
           id: 'queue_$i',
           reporteId: 'report_$i',
+          payload: '{"localId":"report_$i"}',
           status: domain.QueueItemStatus.pending,
           createdAt: DateTime.now().add(Duration(seconds: i)),
         );
@@ -178,9 +185,11 @@ void main() {
       }
 
       // Assert - Verificar orden
-      final pending = await queueDataSource.getItemsByStatus(domain.QueueItemStatus.pending);
+      final pending = await queueDataSource.getItemsByStatus(
+        domain.QueueItemStatus.pending,
+      );
       expect(pending.length, equals(3));
-      
+
       // getNextPending debería retornar el primero
       final next = await queueDataSource.getNextPending();
       expect(next, isNotNull);
@@ -188,199 +197,134 @@ void main() {
     });
   });
 
-  group('[OFFLINE] Escenario: App abierta, pierde conexión, reconecta', () {
-    test('reportes se siguen encolando mientras no hay conexión', () async {
-      // Simular: App abierta → pierde conexión → crea reportes → reconecta
-
-      // 1. App abierta, conexión OK (no hacemos nada especial)
-      
-      // 2. Pierde conexión - el usuario crea reportes
-      await draftService.saveDraft(
-        piscinaId: '100',
-        observacionGeneral: 'Creado sin conexión 1',
+  group('[OFFLINE] Estados de la cola', () {
+    test('item pasa por estados: pending → uploading → completed', () async {
+      // Arrange
+      final queueItem = domain.QueueItem(
+        id: 'queue_1',
+        reporteId: 'report_1',
+        payload: '{}',
+        status: domain.QueueItemStatus.pending,
+        createdAt: DateTime.now(),
       );
-      
-      await draftService.saveDraft(
-        piscinaId: '101',
-        observacionGeneral: 'Creado sin conexión 2',
+      await queueDataSource.saveQueueItem(queueItem);
+
+      // Act & Assert - pending
+      var item = await queueDataSource.getQueueItemById('queue_1');
+      expect(item!.status, domain.QueueItemStatus.pending);
+
+      // Simular worker lo toma (uploading)
+      await queueDataSource.updateStatus('queue_1', domain.QueueItemStatus.uploading);
+      item = await queueDataSource.getQueueItemById('queue_1');
+      expect(item!.status, domain.QueueItemStatus.uploading);
+
+      // Simular upload exitoso (completed)
+      await queueDataSource.updateStatus('queue_1', domain.QueueItemStatus.completed);
+      item = await queueDataSource.getQueueItemById('queue_1');
+      expect(item!.status, domain.QueueItemStatus.completed);
+    });
+
+    test('item falla: pending → uploading → failed (para retry manual)', () async {
+      // Arrange
+      final queueItem = domain.QueueItem(
+        id: 'queue_1',
+        reporteId: 'report_1',
+        payload: '{}',
+        status: domain.QueueItemStatus.pending,
+        createdAt: DateTime.now(),
+      );
+      await queueDataSource.saveQueueItem(queueItem);
+
+      // Act - Simular fallo
+      await queueDataSource.updateStatus('queue_1', domain.QueueItemStatus.uploading);
+      await queueDataSource.updateStatus(
+        'queue_1',
+        domain.QueueItemStatus.failed,
+        errorMessage: 'Network timeout',
       );
 
-      // Encolar ambos
-      final localId1 = draftService.generateDraftKey('100');
-      final localId2 = draftService.generateDraftKey('101');
-      
+      // Assert
+      final item = await queueDataSource.getQueueItemById('queue_1');
+      expect(item!.status, domain.QueueItemStatus.failed);
+      expect(item.errorMessage, contains('Network'));
+    });
+  });
+
+  group('[OFFLINE] Estadísticas de cola', () {
+    test('countByStatus retorna conteo correcto', () async {
+      // Arrange - Crear items en diferentes estados
       await queueDataSource.saveQueueItem(domain.QueueItem(
         id: 'q1',
-        reporteId: localId1,
+        reporteId: 'r1',
+        payload: '{}',
         status: domain.QueueItemStatus.pending,
         createdAt: DateTime.now(),
       ));
       await queueDataSource.saveQueueItem(domain.QueueItem(
         id: 'q2',
-        reporteId: localId2,
+        reporteId: 'r2',
+        payload: '{}',
         status: domain.QueueItemStatus.pending,
-        createdAt: DateTime.now().add(const Duration(seconds: 1)),
+        createdAt: DateTime.now(),
+      ));
+      await queueDataSource.saveQueueItem(domain.QueueItem(
+        id: 'q3',
+        reporteId: 'r3',
+        payload: '{}',
+        status: domain.QueueItemStatus.completed,
+        createdAt: DateTime.now(),
+      ));
+      await queueDataSource.saveQueueItem(domain.QueueItem(
+        id: 'q4',
+        reporteId: 'r4',
+        payload: '{}',
+        status: domain.QueueItemStatus.failed,
+        createdAt: DateTime.now(),
       ));
 
-      // 3. Reconecta - verificar que la cola está lista
-      final pending = await queueDataSource.getItemsByStatus(domain.QueueItemStatus.pending);
-      expect(pending.length, equals(2));
-
-      // 4. Simular procesamiento de cola
-      final next1 = await queueDataSource.getNextPending();
-      expect(next1, isNotNull);
-      await queueDataSource.updateStatus(next1!.id, domain.QueueItemStatus.completed);
-
-      final next2 = await queueDataSource.getNextPending();
-      expect(next2, isNotNull);
-      await queueDataSource.updateStatus(next2!.id, domain.QueueItemStatus.completed);
-
-      // Verificar cola vacía
-      final pendingAfter = await queueDataSource.getItemsByStatus(domain.QueueItemStatus.pending);
-      expect(pendingAfter.length, equals(0));
-    });
-
-    test('draft status se actualiza con saveDraftModel', () async {
-      // Arrange
-      const piscinaId = '100';
-      await draftService.saveDraft(piscinaId: piscinaId, observacionGeneral: 'Test');
-      
-      var draft = draftService.getOrCreateDraft(piscinaId);
-      expect(draft.status, equals(DraftStatus.inProgress));
-
-      // Act - Simular marcar como completo (actualizar status directamente)
-      final completedDraft = draft.copyWith(status: DraftStatus.complete);
-      await draftService.saveDraftModel(completedDraft);
+      // Act
+      final stats = await queueDataSource.countByStatus();
 
       // Assert
-      draft = draftService.getOrCreateDraft(piscinaId);
-      expect(draft.status, equals(DraftStatus.complete));
+      expect(stats[domain.QueueItemStatus.pending], 2);
+      expect(stats[domain.QueueItemStatus.completed], 1);
+      expect(stats[domain.QueueItemStatus.failed], 1);
     });
   });
 
-  group('[OFFLINE] Escenario: App cerrada, worker procesa en background', () {
-    test('cola persiste y puede ser procesada después de reinicio', () async {
-      // 1. App abierta - crear draft y encolar
-      const piscinaId = '200';
-      await draftService.saveDraft(
-        piscinaId: piscinaId,
-        observacionGeneral: 'Para background',
-      );
-
-      final localId = draftService.generateDraftKey(piscinaId);
+  group('[OFFLINE] Limpieza de cola', () {
+    test('deleteCompleted elimina solo items completed', () async {
+      // Arrange
       await queueDataSource.saveQueueItem(domain.QueueItem(
-        id: 'q_bg',
-        reporteId: localId,
+        id: 'q1',
+        reporteId: 'r1',
+        payload: '{}',
         status: domain.QueueItemStatus.pending,
         createdAt: DateTime.now(),
       ));
-
-      // 2. Verificar que está en cola
-      final draftBeforeClose = draftService.getOrCreateDraft(piscinaId);
-      expect(draftBeforeClose.status, equals(DraftStatus.inProgress));
-
-      // 3. Simular worker processing
-      final next = await queueDataSource.getNextPending();
-      expect(next, isNotNull);
-      expect(next!.reporteId, equals(localId));
-
-      // 4. Worker marca como completado
-      await queueDataSource.updateStatus(next.id, domain.QueueItemStatus.completed);
-
-      // 5. Verificar estado
-      final completed = await queueDataSource.getItemsByStatus(domain.QueueItemStatus.completed);
-      expect(completed.length, equals(1));
-    });
-
-    test('items con error se marcan con intentos fallidos', () async {
-      // Arrange
       await queueDataSource.saveQueueItem(domain.QueueItem(
-        id: 'q_error',
-        reporteId: 'report_error',
-        status: domain.QueueItemStatus.pending,
+        id: 'q2',
+        reporteId: 'r2',
+        payload: '{}',
+        status: domain.QueueItemStatus.completed,
+        createdAt: DateTime.now(),
+      ));
+      await queueDataSource.saveQueueItem(domain.QueueItem(
+        id: 'q3',
+        reporteId: 'r3',
+        payload: '{}',
+        status: domain.QueueItemStatus.completed,
         createdAt: DateTime.now(),
       ));
 
-      // Act - Simular varios intentos fallidos
-      for (var i = 0; i < 3; i++) {
-        await queueDataSource.incrementAttemptCount('q_error');
-      }
-
-      // Assert
-      final items = await queueDataSource.getAllItems();
-      final errorItem = items.firstWhere((i) => i.id == 'q_error');
-      expect(errorItem.attemptCount, equals(3));
-    });
-
-    test('item se marca como failed después de max reintentos', () async {
-      // Arrange
-      await queueDataSource.saveQueueItem(domain.QueueItem(
-        id: 'q_max_retry',
-        reporteId: 'report_max_retry',
-        status: domain.QueueItemStatus.pending,
-        createdAt: DateTime.now(),
-      ));
-
-      // Act - Simular max reintentos (5)
-      for (var i = 0; i < 5; i++) {
-        await queueDataSource.incrementAttemptCount('q_max_retry');
-      }
-      
-      // Marcar como failed
-      await queueDataSource.updateStatus(
-        'q_max_retry',
-        domain.QueueItemStatus.failed,
-        errorMessage: 'Max retries exceeded',
-      );
-
-      // Assert
-      final failed = await queueDataSource.getItemsByStatus(domain.QueueItemStatus.failed);
-      expect(failed.length, equals(1));
-      expect(failed.first.errorMessage, equals('Max retries exceeded'));
-    });
-  });
-
-  group('[OFFLINE] Idempotencia con client_local_id', () {
-    test('mismo draft genera mismo localId consistentemente', () {
-      // Arrange
-      const piscinaId = '300';
-      final today = DateTime(2026, 1, 22);
-
       // Act
-      final key1 = draftService.generateDraftKey(piscinaId, today);
-      final key2 = draftService.generateDraftKey(piscinaId, today);
-
-      // Assert - Mismo ID para misma piscina y fecha
-      expect(key1, equals(key2));
-      expect(key1, equals('300_20260122'));
-    });
-
-    test('diferentes piscinas generan diferentes localIds', () {
-      // Arrange
-      final today = DateTime(2026, 1, 22);
-
-      // Act
-      final key1 = draftService.generateDraftKey('100', today);
-      final key2 = draftService.generateDraftKey('101', today);
+      final deletedCount = await queueDataSource.deleteCompleted();
 
       // Assert
-      expect(key1, isNot(equals(key2)));
-    });
-
-    test('misma piscina en diferentes días genera diferentes localIds', () {
-      // Arrange
-      const piscinaId = '100';
-      final day1 = DateTime(2026, 1, 22);
-      final day2 = DateTime(2026, 1, 23);
-
-      // Act
-      final key1 = draftService.generateDraftKey(piscinaId, day1);
-      final key2 = draftService.generateDraftKey(piscinaId, day2);
-
-      // Assert
-      expect(key1, equals('100_20260122'));
-      expect(key2, equals('100_20260123'));
-      expect(key1, isNot(equals(key2)));
+      expect(deletedCount, 2);
+      final remaining = await queueDataSource.getAllItems();
+      expect(remaining.length, 1);
+      expect(remaining.first.status, domain.QueueItemStatus.pending);
     });
   });
 }

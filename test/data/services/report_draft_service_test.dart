@@ -381,10 +381,13 @@ void main() {
         observacionGeneral: 'Primero',
       );
       
-      // Marcar el primero como submitted para que se pueda crear otro
+      // Marcar el primero como completado (enviado) para que se pueda crear otro
       await service.markSubmitted('1100');
       
-      // Crear segundo draft (saveDraft debe crear uno nuevo porque el anterior está submitted)
+      // Esperar un poco para garantizar timestamp diferente
+      await Future.delayed(const Duration(milliseconds: 50));
+      
+      // Crear segundo draft (saveDraft debe crear uno nuevo porque el anterior está complete)
       final secondDraft = await service.saveDraft(
         piscinaId: '1100',
         observacionGeneral: 'Segundo',
@@ -408,14 +411,14 @@ void main() {
       expect(draft!.observacionGeneral, equals('Draft activo'));
     });
     
-    test('getDraft ignora drafts ya enviados (submitted)', () async {
+    test('getDraft ignora drafts ya completados (encolados)', () async {
       await service.saveDraft(
         piscinaId: '1102',
         observacionGeneral: 'Enviado',
       );
       await service.markSubmitted('1102');
       
-      // getDraft no debería encontrar drafts submitted
+      // getDraft no debería encontrar drafts complete (encolados)
       final draft = service.getDraft('1102');
       
       expect(draft, isNull);
@@ -515,7 +518,9 @@ void main() {
       
       await service.clearCompletedDrafts('cuenta1');
       
+      // El draft en progreso debe existir
       expect(service.getDraft('3001'), isNotNull);
+      // El draft completado se elimina (ya está en queue box)
       expect(service.getDraft('3002'), isNull);
     });
   });

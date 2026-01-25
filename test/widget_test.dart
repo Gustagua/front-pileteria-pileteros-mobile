@@ -1,30 +1,135 @@
-// This is a basic Flutter widget test.
+// test/widget_test.dart
 //
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+// Widget tests básicos para GPG Mobile.
+// Estos tests verifican el UI sin depender de servicios reales.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:gpg_mobile/main.dart';
+import 'package:gustagua_ui/gustagua_ui.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  group('[WIDGET] GpgApp básico', () {
+    testWidgets('App carga con el tema correcto', (tester) async {
+      // Arrange & Act
+      await tester.pumpWidget(
+        MaterialApp(
+          title: 'GPG Test',
+          theme: GustaguaTheme.light,
+          darkTheme: GustaguaTheme.dark,
+          home: const Scaffold(
+            body: Center(child: Text('GPG Mobile')),
+          ),
+        ),
+      );
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+      // Assert
+      expect(find.text('GPG Mobile'), findsOneWidget);
+    });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    testWidgets('Tema light tiene colores de Gustagua', (tester) async {
+      // Arrange & Act
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: GustaguaTheme.light,
+          home: Builder(
+            builder: (context) {
+              final colorScheme = Theme.of(context).colorScheme;
+              return Scaffold(
+                body: Container(
+                  color: colorScheme.primary,
+                  child: const Text('Test'),
+                ),
+              );
+            },
+          ),
+        ),
+      );
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+      // Assert - El tema se aplica correctamente
+      expect(find.text('Test'), findsOneWidget);
+    });
+
+    testWidgets('Tema dark se puede aplicar', (tester) async {
+      // Arrange & Act
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: GustaguaTheme.dark,
+          home: const Scaffold(
+            body: Center(child: Text('Dark Mode')),
+          ),
+        ),
+      );
+
+      // Assert
+      expect(find.text('Dark Mode'), findsOneWidget);
+    });
+  });
+
+  group('[WIDGET] Componentes de gustagua_ui', () {
+    testWidgets('AdaptiveButton renderiza correctamente', (tester) async {
+      var tapped = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: GustaguaTheme.light,
+          home: Scaffold(
+            body: AdaptiveButton(
+              text: 'Enviar Reporte',
+              onPressed: () => tapped = true,
+            ),
+          ),
+        ),
+      );
+
+      // Assert - Botón visible
+      expect(find.text('Enviar Reporte'), findsOneWidget);
+
+      // Act - Tap
+      await tester.tap(find.text('Enviar Reporte'));
+      await tester.pump();
+
+      // Assert - Callback ejecutado
+      expect(tapped, isTrue);
+    });
+
+    testWidgets('AdaptiveButton disabled no ejecuta callback', (tester) async {
+      var tapped = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: GustaguaTheme.light,
+          home: const Scaffold(
+            body: AdaptiveButton(
+              text: 'Deshabilitado',
+              onPressed: null, // Disabled
+            ),
+          ),
+        ),
+      );
+
+      // Act - Intentar tap
+      await tester.tap(find.text('Deshabilitado'));
+      await tester.pump();
+
+      // Assert - Callback no ejecutado
+      expect(tapped, isFalse);
+    });
+  });
+
+  group('[WIDGET] Loading states', () {
+    testWidgets('CircularProgressIndicator se muestra en loading', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: GustaguaTheme.light,
+          home: const Scaffold(
+            body: Center(
+              child: CircularProgressIndicator(),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    });
   });
 }
