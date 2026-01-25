@@ -110,8 +110,14 @@ class UploadQueueWorker {
   }
 
   Future<void> _processIteration() async {
+    // ignore: avoid_print
+    print('[UploadQueueWorker] Starting iteration...');
+    
     final queueBox = await _openQueueBox();
     final pending = _getPendingItems(queueBox);
+    
+    // ignore: avoid_print
+    print('[UploadQueueWorker] Queue box has ${queueBox.length} total items, ${pending.length} pending');
 
     if (pending.isEmpty) {
       await _goToSleep(queueBox);
@@ -119,14 +125,30 @@ class UploadQueueWorker {
     }
 
     // Tenemos items pendientes
+    // ignore: avoid_print
+    print('[UploadQueueWorker] Processing ${pending.length} pending items...');
+    
     _state = WorkerState.waitingForConnection;
     await WorkerNotifications.instance.showWaitingConnection(
       pendingCount: pending.length,
     );
+    // ignore: avoid_print
+    print('[UploadQueueWorker] Notification shown: waitingConnection');
 
-    // Esperar conexión
+    // Esperar conexión con timeout
     final hasConnection = await ConnectivityWaiter().waitForConnection();
-    if (!hasConnection || !_isRunning) return;
+    // ignore: avoid_print
+    print('[UploadQueueWorker] ConnectivityWaiter result: $hasConnection');
+    
+    if (!_isRunning) return;
+    
+    // Si no hay conexión después del timeout, ir a sleep esperando conectividad
+    if (!hasConnection) {
+      // ignore: avoid_print
+      print('[UploadQueueWorker] No connection after timeout, going to passive wait...');
+      await _waitForConnectivityPassively(queueBox, pending.length);
+      return; // Volver al loop, que verificará items de nuevo
+    }
 
     // Procesar items
     _state = WorkerState.uploading;
@@ -134,8 +156,71 @@ class UploadQueueWorker {
       current: 0,
       total: pending.length,
     );
+    // ignore: avoid_print
+    print('[UploadQueueWorker] Notification shown: uploading');
 
     await _processPendingItems(pending, queueBox);
+  }
+
+  /// Espera pasivamente (sin polling) hasta que haya conectividad.
+  /// Usa el listener de Connectivity para despertar cuando haya red.
+  Future<void> _waitForConnectivityPassively(
+    Box<QueueItemModel> queueBox,
+    int pendingCount,
+  ) async {
+    // ignore: avoid_print
+    print('[UploadQueueWorker] Entering passive connectivity wait...');
+    
+    _state = WorkerState.waitingForConnection;
+    await WorkerNotifications.instance.showWaitingConnection(
+      pendingCount: pendingCount,
+    );
+
+    final completer = Completer<void>();
+    StreamSubscription<List<ConnectivityResult>>? subscription;
+
+    // Listener de conectividad
+    subscription = Connectivity().onConnectivityChanged.listen((results) {
+      // ignore: avoid_print
+      print('[UploadQueueWorker] Connectivity changed: $results');
+      
+      if (results.isNotEmpty && results.first != ConnectivityResult.none) {
+        // ignore: avoid_print
+        print('[UploadQueueWorker] Connection restored, waking up!');
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      }
+    });
+
+    // Timeout máximo de 30 minutos de espera pasiva
+    final timer = Timer(const Duration(minutes: 30), () {
+      // ignore: avoid_print
+      print('[UploadQueueWorker] Passive wait timeout (30min)');
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    });
+
+    // También verificar inmediatamente por si ya hay conexión
+    final currentResults = await Connectivity().checkConnectivity();
+    if (currentResults.any((r) => r != ConnectivityResult.none)) {
+      // ignore: avoid_print
+      print('[UploadQueueWorker] Already have connection!');
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    }
+
+    // Esperar
+    await completer.future;
+
+    // Cleanup
+    await subscription.cancel();
+    timer.cancel();
+    
+    // ignore: avoid_print
+    print('[UploadQueueWorker] Exiting passive connectivity wait');
   }
 
   // ══════════════════════════════════════════════════════════════════════════

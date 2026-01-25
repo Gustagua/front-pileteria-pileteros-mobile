@@ -192,7 +192,15 @@ class ReportDraftService {
 
   /// Elimina un borrador.
   Future<void> deleteDraft(String draftId) async {
+    // ignore: avoid_print
+    print('[DraftService] deleteDraft: $draftId');
+    final exists = _box.containsKey(draftId);
+    // ignore: avoid_print
+    print('[DraftService] Key exists before delete: $exists');
     await _box.delete(draftId);
+    final existsAfter = _box.containsKey(draftId);
+    // ignore: avoid_print
+    print('[DraftService] Key exists after delete: $existsAfter');
   }
 
   /// Elimina el borrador de una piscina para hoy.
@@ -209,6 +217,17 @@ class ReportDraftService {
   List<ReportDraftModel> getDraftsByCuenta(String cuentaId, [DateTime? date]) {
     final d = date ?? DateTime.now();
     final dateStr = '${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
+    
+    // ignore: avoid_print
+    print('[DraftService] getDraftsByCuenta: cuentaId=$cuentaId, dateStr=$dateStr');
+    // ignore: avoid_print
+    print('[DraftService] Total drafts in box: ${_box.length}');
+    
+    // Listar todos los drafts para debugging
+    for (final draft in _box.values) {
+      // ignore: avoid_print
+      print('[DraftService] Draft: localId=${draft.localId}, cuentaId=${draft.cuentaId}, status=${draft.status}');
+    }
     
     return _box.values
         .where((draft) => 
@@ -342,13 +361,23 @@ class ReportDraftService {
 
   /// Limpia todos los borradores de una cuenta (hoy).
   Future<void> clearCuentaDrafts(String cuentaId, [DateTime? date]) async {
+    // ignore: avoid_print
+    print('[DraftService] clearCuentaDrafts: cuentaId=$cuentaId, date=$date');
     final drafts = getDraftsByCuenta(cuentaId, date);
+    // ignore: avoid_print
+    print('[DraftService] Found ${drafts.length} drafts to clear');
+    for (final draft in drafts) {
+      // ignore: avoid_print
+      print('[DraftService] Clearing draft: ${draft.localId}, status=${draft.status}');
+    }
     
     for (final draft in drafts) {
       await deleteDraft(draft.localId);
     }
     
     await _box.flush();
+    // ignore: avoid_print
+    print('[DraftService] Flush complete. Remaining drafts: ${_box.length}');
   }
 
   /// Limpia borradores antiguos (más de N días).

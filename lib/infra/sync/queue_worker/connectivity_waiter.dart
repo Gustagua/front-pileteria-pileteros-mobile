@@ -34,6 +34,9 @@ class ConnectivityWaiter {
     OnWaitingCallback? onWaiting,
     Duration? timeout,
   }) async {
+    // ignore: avoid_print
+    print('[ConnectivityWaiter] Starting waitForConnection...');
+    
     final connectivity = Connectivity();
     final maxDuration = timeout ?? _maxWait;
     var totalWaited = Duration.zero;
@@ -43,13 +46,21 @@ class ConnectivityWaiter {
       // Verificar conectividad
       final results = await connectivity.checkConnectivity();
       final hasConnection = results.any((r) => r != ConnectivityResult.none);
+      
+      // ignore: avoid_print
+      print('[ConnectivityWaiter] Attempt $attempt: results=$results, hasConnection=$hasConnection');
 
       if (hasConnection) {
+        // ignore: avoid_print
+        print('[ConnectivityWaiter] Connection found after ${totalWaited.inSeconds}s');
         return true;
       }
 
       // Calcular delay con backoff exponencial + jitter
       final delay = _calculateDelay(attempt);
+      
+      // ignore: avoid_print
+      print('[ConnectivityWaiter] No connection, waiting ${delay.inSeconds}s (attempt $attempt, total waited: ${totalWaited.inSeconds}s)');
 
       // Notificar
       onWaiting?.call(totalWaited.inSeconds, attempt);
@@ -60,6 +71,8 @@ class ConnectivityWaiter {
       attempt++;
     }
 
+    // ignore: avoid_print
+    print('[ConnectivityWaiter] Timeout after ${totalWaited.inSeconds}s');
     return false;
   }
 
