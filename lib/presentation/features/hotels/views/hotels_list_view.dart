@@ -233,6 +233,7 @@ class _HotelsListContent extends StatelessWidget {
         builder: (_) => ChangeNotifierProvider(
           create: (_) => ReportFormViewModel(
             piscinaId: piscina.id.toString(),
+            cuentaId: piscina.cuentaId,
             catalogRepository: sl.catalogRepository,
             reportRepository: sl.reportRepository,
             draftService: sl.draftService,

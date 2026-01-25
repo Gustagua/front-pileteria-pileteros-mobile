@@ -38,6 +38,7 @@ class ReportFormViewModel extends ChangeNotifier {
     required CatalogRepository catalogRepository,
     required ReportDraftService draftService,
     required this.piscinaId,
+    required this.cuentaId,
     this.reporteId,
   })  : _reportRepository = reportRepository,
         _catalogRepository = catalogRepository,
@@ -51,6 +52,7 @@ class ReportFormViewModel extends ChangeNotifier {
   final ImagePicker _imagePicker = ImagePicker();
   
   final String piscinaId;
+  final String cuentaId;
   final String? reporteId;
 
   ReportFormState _state = ReportFormState.initial;
@@ -322,7 +324,8 @@ class ReportFormViewModel extends ChangeNotifier {
       } else {
         // Usar DraftService para obtener o crear el draft de hoy
         // Key pattern: piscinaId_YYYYMMDD - siempre el mismo draft por día
-        final draft = _draftService.getOrCreateDraft(piscinaId);
+        // IMPORTANTE: Pasar cuentaId para que funcione clearCuentaDrafts
+        final draft = _draftService.getOrCreateDraft(piscinaId, cuentaId);
         _currentDraftKey = draft.localId;
         _loadFromDraftModel(draft);
       }
@@ -591,8 +594,10 @@ class ReportFormViewModel extends ChangeNotifier {
       final fotosPaths = _fotos.map((f) => f.path).toList();
       
       // Guardar usando el servicio (siempre misma key)
+      // IMPORTANTE: Pasar cuentaId para que funcione clearCuentaDrafts
       await _draftService.saveDraft(
         piscinaId: piscinaId,
+        cuentaId: cuentaId,
         mediciones: mediciones,
         tareas: tareas,
         productos: productos,
