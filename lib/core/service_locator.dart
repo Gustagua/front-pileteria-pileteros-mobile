@@ -1,10 +1,8 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../data/datasources/auth_remote_datasource_impl.dart';
 import '../data/datasources/impl/impl.dart';
-import '../data/datasources/report_datasource.dart';
 import '../data/repositories/repositories.dart';
 import '../data/services/report_draft_service.dart';
 import '../domain/repositories/auth_repository.dart';
@@ -16,6 +14,7 @@ import '../infra/logging/logger_port.dart';
 import '../infra/logging/console_logger.dart';
 import '../infra/network/connectivity_service.dart';
 import '../infra/storage/adapters/adapters.dart';
+import '../infra/storage/hive_config.dart';
 import '../infra/sync/sync_engine.dart';
 import '../infra/sync/background_sync_service.dart';
 
@@ -206,6 +205,7 @@ class ServiceLocator {
   /// Boxes diferidos para catálogos, drafts, queue.
   Future<void> _initDeferredBoxes() async {
     // Abrir en paralelo para maximizar velocidad
+    // IMPORTANTE: Usar HiveBoxes constants para consistencia con el worker
     final results = await Future.wait([
       Hive.openBox<PiscinaModel>('piscinas'),
       Hive.openBox<PropiedadModel>('propiedades'),
@@ -221,7 +221,7 @@ class ServiceLocator {
       Hive.openBox<PropiedadMedicionModel>('propiedad_mediciones'),
       Hive.openBox<AccountModel>('accounts'),
       Hive.openBox<SyncStateModel>('sync_state'),
-      Hive.openBox<QueueItemModel>('queue'),
+      Hive.openBox<QueueItemModel>(HiveBoxes.queue), // report_queue_box
       Hive.openBox<dynamic>('mappings'),
       _openDraftsBoxSafe(),
     ]);
@@ -246,13 +246,14 @@ class ServiceLocator {
   }
 
   /// Abre el box de drafts con manejo de corrupción.
+  /// IMPORTANTE: Usar HiveBoxes.drafts para consistencia con el worker.
   Future<Box<ReportDraftModel>> _openDraftsBoxSafe() async {
     try {
-      return await Hive.openBox<ReportDraftModel>('drafts');
+      return await Hive.openBox<ReportDraftModel>(HiveBoxes.drafts);
     } catch (e) {
       // Si el box está corrupto, eliminarlo y crear uno nuevo
-      await Hive.deleteBoxFromDisk('drafts');
-      final box = await Hive.openBox<ReportDraftModel>('drafts');
+      await Hive.deleteBoxFromDisk(HiveBoxes.drafts);
+      final box = await Hive.openBox<ReportDraftModel>(HiveBoxes.drafts);
       _logger.warn('Drafts box was corrupted and has been reset', ctx: {
         'event': 'drafts_box_reset',
         'error': e.toString(),

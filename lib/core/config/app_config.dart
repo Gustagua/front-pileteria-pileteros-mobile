@@ -30,11 +30,9 @@ class AppConfig {
   // STORAGE
   // ════════════════════════════════════════════════════════════════════════
 
-  /// Nombres de cajas Hive
-  static const String catalogBoxName = 'catalogs';
-  static const String queueBoxName = 'upload_queue';
-  static const String draftsBoxName = 'drafts';
-  static const String settingsBoxName = 'settings';
+  // NOTA: Los nombres de boxes ahora están centralizados en:
+  // lib/infra/storage/hive_config.dart (clase HiveBoxes)
+  // No duplicar aquí para evitar inconsistencias.
 
   /// TTL para drafts (días sin modificar antes de auto-eliminar)
   static const int draftTtlDays = 30;
