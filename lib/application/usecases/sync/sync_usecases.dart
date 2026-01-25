@@ -1,30 +1,13 @@
+// application/usecases/sync/sync_usecases.dart
+//
+// Use cases de sincronización.
+// NOTA: El procesamiento de cola se maneja por WorkManager (BackgroundSyncService),
+// no por use cases. Estos use cases son para consultas y acciones del usuario.
+
 import '../../../domain/core/result.dart';
 import '../../../domain/repositories/queue_repository.dart';
 import '../../../domain/repositories/catalog_repository.dart';
-
-/// Use case para procesar la cola de uploads.
-class ProcessQueueUseCase {
-  ProcessQueueUseCase(this._queueRepository);
-
-  final QueueRepository _queueRepository;
-
-  /// Procesa todos los items pendientes en la cola.
-  Future<Result<int, Failure>> call() {
-    return _queueRepository.processAll();
-  }
-}
-
-/// Use case para procesar el siguiente item de la cola.
-class ProcessNextQueueItemUseCase {
-  ProcessNextQueueItemUseCase(this._queueRepository);
-
-  final QueueRepository _queueRepository;
-
-  /// Procesa el siguiente item pendiente.
-  Future<Result<bool, Failure>> call() {
-    return _queueRepository.processNext();
-  }
-}
+import '../../../infra/sync/background_sync_service.dart';
 
 /// Use case para obtener estadísticas de la cola.
 class GetQueueStatsUseCase {
@@ -56,36 +39,30 @@ class RetryQueueItemUseCase {
   }
 }
 
-/// Use case para sincronización completa (catálogos + cola).
+/// Use case para sincronización de catálogos y disparar cola.
 class FullSyncUseCase {
-  FullSyncUseCase(this._catalogRepository, this._queueRepository);
+  FullSyncUseCase(this._catalogRepository, this._backgroundSyncService);
 
   final CatalogRepository _catalogRepository;
-  final QueueRepository _queueRepository;
+  final BackgroundSyncService _backgroundSyncService;
 
   /// Ejecuta sincronización completa.
   ///
   /// 1. Sincroniza catálogos (delta sync)
-  /// 2. Procesa cola de uploads
+  /// 2. Agenda procesamiento de cola vía WorkManager
   Future<Result<SyncResult, Failure>> call() async {
     // Sincronizar catálogos
     final catalogResult = await _catalogRepository.syncAll();
     final catalogError = catalogResult.isFailure ? catalogResult.error : null;
 
-    // Procesar cola
-    final queueResult = await _queueRepository.processAll();
-    final queueError = queueResult.isFailure ? queueResult.error : null;
-    final uploadedCount = queueResult.isSuccess ? queueResult.value : 0;
-
-    // Si ambos fallaron, retornar el primer error
-    if (catalogError != null && queueError != null) {
-      return Result.failure(catalogError);
-    }
+    // Agendar procesamiento de cola (no bloqueante)
+    // WorkManager lo procesará (funciona con app cerrada también)
+    await _backgroundSyncService.scheduleImmediateSync();
 
     return Result.success(SyncResult(
       catalogSynced: catalogError == null,
-      uploadedCount: uploadedCount,
-      hasErrors: catalogError != null || queueError != null,
+      queueScheduled: true,
+      hasErrors: catalogError != null,
     ));
   }
 }
@@ -94,11 +71,11 @@ class FullSyncUseCase {
 class SyncResult {
   const SyncResult({
     required this.catalogSynced,
-    required this.uploadedCount,
+    required this.queueScheduled,
     required this.hasErrors,
   });
 
   final bool catalogSynced;
-  final int uploadedCount;
+  final bool queueScheduled;
   final bool hasErrors;
 }

@@ -1,11 +1,7 @@
 // lib/infra/sync/queue_worker/queue_worker.dart
 //
 // Barrel file para el módulo queue_worker.
+// Solo exporta los componentes que usa background_sync_service.
 
 export 'connectivity_waiter.dart';
-export 'draft_cleaner.dart';
 export 'image_uploader.dart';
-export 'item_processor.dart';
-export 'upload_queue_worker.dart';
-export 'worker_notifications.dart';
-export 'worker_state.dart';

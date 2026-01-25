@@ -1,15 +1,19 @@
+// lib/infra/sync/sync_engine.dart
+//
+// Motor de sincronización para catálogos.
+// El procesamiento de cola de uploads se maneja por WorkManager
+// (background_sync_service.dart) para funcionar con app cerrada.
+
 import 'dart:async';
 
 import '../logging/logger_port.dart';
 import '../network/connectivity_service.dart';
 import '../../domain/repositories/catalog_repository.dart';
-import '../../domain/repositories/queue_repository.dart';
 
 /// Estado del motor de sincronización.
 enum SyncEngineState {
   idle,
   syncingCatalogs,
-  processingQueue,
   error,
 }
 
@@ -18,37 +22,35 @@ class SyncEngineResult {
   const SyncEngineResult({
     required this.success,
     this.catalogItemsUpdated = 0,
-    this.reportsUploaded = 0,
     this.duration = Duration.zero,
     this.errorMessage,
   });
 
   final bool success;
   final int catalogItemsUpdated;
-  final int reportsUploaded;
   final Duration duration;
   final String? errorMessage;
 }
 
-/// Motor de sincronización principal.
+/// Motor de sincronización de catálogos.
 ///
 /// Coordina:
-/// 1. Delta sync de catálogos
-/// 2. Procesamiento de cola de uploads
-/// 3. Manejo de conectividad
+/// 1. Delta sync de catálogos (hoteles, piscinas, productos, etc.)
+/// 2. Auto-sync cuando recupera conectividad
+///
+/// NOTA: El procesamiento de cola de uploads se maneja exclusivamente
+/// por WorkManager (BackgroundSyncService) para evitar race conditions
+/// y funcionar con la app cerrada.
 class SyncEngine {
   SyncEngine({
     required CatalogRepository catalogRepository,
-    required QueueRepository queueRepository,
     required ConnectivityService connectivityService,
     required LoggerPort logger,
   })  : _catalogRepository = catalogRepository,
-        _queueRepository = queueRepository,
         _connectivityService = connectivityService,
         _logger = logger;
 
   final CatalogRepository _catalogRepository;
-  final QueueRepository _queueRepository;
   final ConnectivityService _connectivityService;
   final LoggerPort _logger;
 
@@ -89,9 +91,9 @@ class SyncEngine {
     _connectivitySubscription = _connectivityService.stateChanges.listen(
       (status) {
         if (status.isOnline && !_isSyncing) {
-          // Sincronizar cuando recuperamos conexión
-          _logger.debug('Connectivity restored, triggering sync');
-          syncAll();
+          // Sincronizar catálogos cuando recuperamos conexión
+          _logger.debug('Connectivity restored, triggering catalog sync');
+          syncCatalogs();
         }
       },
     );
@@ -99,7 +101,7 @@ class SyncEngine {
     // Sync inicial si hay conexión
     _connectivityService.checkConnectivity().then((status) {
       if (status.isOnline) {
-        syncAll();
+        syncCatalogs();
       }
     });
   }
@@ -112,15 +114,8 @@ class SyncEngine {
     _logger.info('SyncEngine stopped', ctx: {'event': 'sync_engine_stop'});
   }
 
-  /// Ejecuta sincronización completa.
-  ///
-  /// 1. Verifica conectividad
-  /// 2. Sincroniza catálogos (delta)
-  /// 
-  /// NOTA: El procesamiento de cola de uploads se maneja exclusivamente
-  /// por WorkManager (background_sync_service.dart) para evitar race conditions.
-  /// Cuando hay items pendientes, WorkManager se encarga de subirlos.
-  Future<SyncEngineResult> syncAll() async {
+  /// Sincroniza catálogos (delta sync).
+  Future<SyncEngineResult> syncCatalogs() async {
     if (_isSyncing) {
       _logger.warn('Sync already in progress, skipping');
       return const SyncEngineResult(
@@ -145,7 +140,6 @@ class SyncEngine {
     String? errorMessage;
 
     try {
-      // 1. Sincronizar catálogos
       _setState(SyncEngineState.syncingCatalogs);
       _logger.info('Starting catalog sync');
 
@@ -160,16 +154,12 @@ class SyncEngine {
         // TODO: obtener count real de items actualizados
       }
 
-      // 2. Queue processing se maneja por WorkManager (scheduleImmediateSync)
-      // NO llamar _queueRepository.processAll() aquí para evitar duplicados
-
       stopwatch.stop();
       _setState(SyncEngineState.idle);
 
       final result = SyncEngineResult(
         success: errorMessage == null,
         catalogItemsUpdated: catalogItems,
-        reportsUploaded: 0, // WorkManager maneja esto por separado
         duration: stopwatch.elapsed,
         errorMessage: errorMessage,
       );
@@ -194,114 +184,8 @@ class SyncEngine {
     }
   }
 
-  /// Sincroniza solo catálogos.
-  Future<SyncEngineResult> syncCatalogsOnly() async {
-    if (_isSyncing) {
-      return const SyncEngineResult(
-        success: false,
-        errorMessage: 'Sincronización ya en progreso',
-      );
-    }
-
-    if (!_connectivityService.isOnline) {
-      return const SyncEngineResult(
-        success: false,
-        errorMessage: 'Sin conexión a internet',
-      );
-    }
-
-    _isSyncing = true;
-    final stopwatch = Stopwatch()..start();
-
-    try {
-      _setState(SyncEngineState.syncingCatalogs);
-      _logger.info('Starting catalog-only sync');
-
-      final result = await _catalogRepository.syncAll();
-      stopwatch.stop();
-      _setState(SyncEngineState.idle);
-
-      if (result.isFailure) {
-        return SyncEngineResult(
-          success: false,
-          duration: stopwatch.elapsed,
-          errorMessage: result.error.toString(),
-        );
-      }
-
-      return SyncEngineResult(
-        success: true,
-        duration: stopwatch.elapsed,
-      );
-    } catch (e, st) {
-      stopwatch.stop();
-      _logger.error('Catalog sync failed', exception: e, stackTrace: st);
-      _setState(SyncEngineState.error);
-
-      return SyncEngineResult(
-        success: false,
-        duration: stopwatch.elapsed,
-        errorMessage: e.toString(),
-      );
-    } finally {
-      _isSyncing = false;
-    }
-  }
-
-  /// Procesa solo la cola de uploads.
-  Future<SyncEngineResult> processQueueOnly() async {
-    if (_isSyncing) {
-      return const SyncEngineResult(
-        success: false,
-        errorMessage: 'Sincronización ya en progreso',
-      );
-    }
-
-    if (!_connectivityService.isOnline) {
-      return const SyncEngineResult(
-        success: false,
-        errorMessage: 'Sin conexión a internet',
-      );
-    }
-
-    _isSyncing = true;
-    final stopwatch = Stopwatch()..start();
-
-    try {
-      _setState(SyncEngineState.processingQueue);
-      _logger.info('Starting queue processing');
-
-      final result = await _queueRepository.processAll();
-      stopwatch.stop();
-      _setState(SyncEngineState.idle);
-
-      if (result.isFailure) {
-        return SyncEngineResult(
-          success: false,
-          duration: stopwatch.elapsed,
-          errorMessage: result.error.toString(),
-        );
-      }
-
-      return SyncEngineResult(
-        success: true,
-        reportsUploaded: result.value,
-        duration: stopwatch.elapsed,
-      );
-    } catch (e, st) {
-      stopwatch.stop();
-      _logger.error('Queue processing failed', exception: e, stackTrace: st);
-      _setState(SyncEngineState.error);
-
-      return SyncEngineResult(
-        success: false,
-        duration: stopwatch.elapsed,
-        errorMessage: e.toString(),
-      );
-    } finally {
-      _isSyncing = false;
-    }
-  }
+  /// Alias para syncCatalogs() para compatibilidad.
+  Future<SyncEngineResult> syncAll() => syncCatalogs();
 
   /// Libera recursos.
   void dispose() {

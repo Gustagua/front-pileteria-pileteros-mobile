@@ -432,6 +432,18 @@ class ServiceLocator {
 
   /// Repositories diferidos para catálogos, drafts, queue.
   void _createDeferredRepositories() {
+    // Crear BackgroundSyncService primero (lo necesita QueueRepository)
+    _backgroundSyncService = BackgroundSyncService(
+      logger: _logger,
+      connectivityService: _connectivityService,
+      config: const BackgroundSyncConfig(
+        syncIntervalMinutes: 5,
+        initialDelaySeconds: 5,
+        requiresNetwork: true,
+        requiresCharging: false,
+      ),
+    );
+    
     _catalogRepository = CatalogRepositoryImpl(
       localDataSource: _catalogLocalDataSource,
       remoteDataSource: _catalogRemoteDataSource,
@@ -444,10 +456,8 @@ class ServiceLocator {
     // Queue repository primero (lo necesita report repository)
     _queueRepository = QueueRepositoryImpl(
       queueDataSource: _queueLocalDataSource,
-      reportRemoteDataSource: _reportRemoteDataSource,
-      reportLocalDataSource: _reportLocalDataSource,
-      imageUploadRepository: _imageUploadRepository,
       draftsBox: _draftsBox,
+      backgroundSyncService: _backgroundSyncService,
       logger: _logger,
     );
 
@@ -475,21 +485,10 @@ class ServiceLocator {
   void _createSyncServices() {
     _syncEngine = SyncEngine(
       catalogRepository: _catalogRepository,
-      queueRepository: _queueRepository,
       connectivityService: _connectivityService,
       logger: _logger,
     );
-
-    _backgroundSyncService = BackgroundSyncService(
-      logger: _logger,
-      connectivityService: _connectivityService,
-      config: const BackgroundSyncConfig(
-        syncIntervalMinutes: 5,
-        initialDelaySeconds: 5,
-        requiresNetwork: true,
-        requiresCharging: false,
-      ),
-    );
+    // BackgroundSyncService ya fue creado en _createDeferredRepositories
   }
 
   /// Limpia todos los datos y cierra conexiones.
