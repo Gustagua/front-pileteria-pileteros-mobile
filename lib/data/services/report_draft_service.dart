@@ -37,8 +37,8 @@ enum ReportState {
 /// Servicio para manejar borradores de reportes usando Hive.
 ///
 /// Características clave:
-/// - Un draft por piscina por día (key: piscinaId_YYYYMMDD)
-/// - Estados claros: notStarted, inProgress, completed
+/// - Múltiples drafts por piscina por día (key: piscinaId_timestamp)
+/// - Estados claros: notStarted, inProgress, completed, submitted
 /// - Auto-limpieza de drafts antiguos
 /// - Estadísticas por cuenta
 class ReportDraftService {
@@ -47,12 +47,13 @@ class ReportDraftService {
 
   final Box<ReportDraftModel> _box;
 
-  /// Genera la key única para un draft: "piscinaId_YYYYMMDD"
-  /// Público para que el ViewModel pueda usarlo si necesita.
-  String generateDraftKey(String piscinaId, [DateTime? date]) {
-    final d = date ?? DateTime.now();
-    final dateStr = '${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
-    return '${piscinaId}_$dateStr';
+  /// Genera la key única para un draft: "piscinaId_timestamp"
+  /// 
+  /// El timestamp es millisecondsSinceEpoch para garantizar unicidad
+  /// y permitir múltiples reportes por día para la misma piscina.
+  String generateDraftKey(String piscinaId) {
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    return '${piscinaId}_$timestamp';
   }
 
   /// Parsea piscinaId desde una key de draft.
@@ -62,6 +63,22 @@ class ReportDraftService {
       return parts[0];
     }
     return null;
+  }
+  
+  /// Verifica si la key es del día de hoy.
+  bool _isKeyFromToday(String key) {
+    final parts = key.split('_');
+    if (parts.length < 2) return false;
+    
+    final timestamp = int.tryParse(parts[1]);
+    if (timestamp == null) return false;
+    
+    final keyDate = DateTime.fromMillisecondsSinceEpoch(timestamp);
+    final now = DateTime.now();
+    
+    return keyDate.year == now.year && 
+           keyDate.month == now.month && 
+           keyDate.day == now.day;
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -73,42 +90,82 @@ class ReportDraftService {
     await _box.put(draft.localId, draft);
   }
 
-  /// Obtiene el borrador de una piscina para hoy.
-  /// Retorna null si no existe o si hay error de deserialización.
-  ReportDraftModel? getDraft(String piscinaId, [DateTime? date]) {
-    final key = generateDraftKey(piscinaId, date);
+  /// Obtiene el draft activo más reciente de una piscina para hoy.
+  /// 
+  /// Retorna null si:
+  /// - No existe ningún draft hoy
+  /// - El único draft existente está en estado `submitted`
+  /// 
+  /// Esto permite que `getOrCreateDraft` cree un nuevo draft después
+  /// de que el anterior fue enviado.
+  ReportDraftModel? getDraft(String piscinaId) {
+    return _findDraftForPiscina(piscinaId, excludeSubmitted: true);
+  }
+  
+  /// Obtiene cualquier draft de la piscina para hoy, incluyendo submitted.
+  /// Útil para reportar el estado real del reporte.
+  ReportDraftModel? _getDraftIncludingSubmitted(String piscinaId) {
+    return _findDraftForPiscina(piscinaId, excludeSubmitted: false);
+  }
+  
+  /// Busca el draft más reciente de una piscina para hoy.
+  ReportDraftModel? _findDraftForPiscina(String piscinaId, {required bool excludeSubmitted}) {
+    ReportDraftModel? mostRecent;
+    
+    for (final key in _box.keys) {
+      if (!key.toString().startsWith('${piscinaId}_')) continue;
+      if (!_isKeyFromToday(key.toString())) continue;
+      
+      try {
+        final draft = _box.get(key);
+        if (draft == null) continue;
+        
+        // Ignorar drafts ya enviados si se solicita
+        if (excludeSubmitted && draft.status == DraftStatus.submitted) continue;
+        
+        // Buscar el más reciente
+        if (mostRecent == null || draft.createdAt.isAfter(mostRecent.createdAt)) {
+          mostRecent = draft;
+        }
+      } catch (e) {
+        // Ignorar drafts corruptos
+        _box.delete(key);
+      }
+    }
+    
+    return mostRecent;
+  }
+  
+  /// Obtiene un draft específico por su localId (key completa).
+  ReportDraftModel? getDraftByKey(String localId) {
     try {
-      return _box.get(key);
+      return _box.get(localId);
     } catch (e) {
-      // Si hay error de deserialización, eliminar el draft corrupto
-      _box.delete(key);
+      _box.delete(localId);
       return null;
     }
   }
 
-  /// Obtiene o crea el borrador de una piscina para hoy.
-  /// Si no existe, crea uno vacío.
-  /// Si hay error de lectura, crea uno nuevo.
-  ReportDraftModel getOrCreateDraft(String piscinaId, [String cuentaId = '', DateTime? date]) {
-    final key = generateDraftKey(piscinaId, date);
-    
-    try {
-      final existing = _box.get(key);
-      if (existing != null) {
-        return existing;
-      }
-    } catch (e) {
-      // Error de deserialización - eliminar y crear nuevo
-      _box.delete(key);
+  /// Obtiene o crea el borrador de una piscina.
+  /// 
+  /// Si existe un draft en progreso para hoy, lo retorna.
+  /// Si no existe o el existente está submitted, crea uno nuevo.
+  ReportDraftModel getOrCreateDraft(String piscinaId, [String cuentaId = '']) {
+    // Buscar draft existente de hoy que NO esté submitted
+    final existing = getDraft(piscinaId);
+    if (existing != null && existing.status != DraftStatus.submitted) {
+      return existing;
     }
 
-    // Crear nuevo draft vacío
+    // Crear nuevo draft con timestamp único
     final now = DateTime.now();
+    final key = generateDraftKey(piscinaId);
+    
     final newDraft = ReportDraftModel(
       localId: key,
       piscinaId: piscinaId,
       cuentaId: cuentaId,
-      fechaVisita: date ?? now,
+      fechaVisita: now,
       status: DraftStatus.empty,
       createdAt: now,
       updatedAt: now,
@@ -132,10 +189,10 @@ class ReportDraftService {
     String? observacionGeneral,
     int? estadoPiscina,
     List<String>? fotosPaths,
-    DateTime? date,
   }) async {
-    final key = generateDraftKey(piscinaId, date);
-    final existing = _box.get(key);
+    // Buscar draft existente activo de hoy, o crear key nueva
+    final existing = getDraft(piscinaId);
+    final key = existing?.localId ?? generateDraftKey(piscinaId);
     final now = DateTime.now();
     
     // DEBUG: Log para verificar qué se está guardando
@@ -169,7 +226,7 @@ class ReportDraftService {
         localId: key,
         piscinaId: piscinaId,
         cuentaId: cuentaId,
-        fechaVisita: date ?? now,
+        fechaVisita: now,
         mediciones: mediciones ?? const [],
         tareas: tareas ?? const [],
         productos: productos ?? const [],
@@ -203,10 +260,13 @@ class ReportDraftService {
     print('[DraftService] Key exists after delete: $existsAfter');
   }
 
-  /// Elimina el borrador de una piscina para hoy.
-  Future<void> deleteDraftByPiscina(String piscinaId, [DateTime? date]) async {
-    final key = generateDraftKey(piscinaId, date);
-    await _box.delete(key);
+  /// Elimina el borrador activo de una piscina para hoy.
+  /// Si no hay draft activo, no hace nada.
+  Future<void> deleteDraftByPiscina(String piscinaId) async {
+    final draft = getDraft(piscinaId);
+    if (draft != null) {
+      await _box.delete(draft.localId);
+    }
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -214,12 +274,10 @@ class ReportDraftService {
   // ══════════════════════════════════════════════════════════════════════════
 
   /// Obtiene todos los borradores de una cuenta para hoy.
-  List<ReportDraftModel> getDraftsByCuenta(String cuentaId, [DateTime? date]) {
-    final d = date ?? DateTime.now();
-    final dateStr = '${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
-    
+  /// Filtra por drafts creados hoy usando el timestamp en la key.
+  List<ReportDraftModel> getDraftsByCuenta(String cuentaId) {
     // ignore: avoid_print
-    print('[DraftService] getDraftsByCuenta: cuentaId=$cuentaId, dateStr=$dateStr');
+    print('[DraftService] getDraftsByCuenta: cuentaId=$cuentaId');
     // ignore: avoid_print
     print('[DraftService] Total drafts in box: ${_box.length}');
     
@@ -232,20 +290,20 @@ class ReportDraftService {
     return _box.values
         .where((draft) => 
             draft.cuentaId == cuentaId && 
-            draft.localId.endsWith('_$dateStr'))
+            _isKeyFromToday(draft.localId))
         .toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   }
 
   /// Verifica si hay reportes en progreso para una cuenta.
-  bool hasPendingReports(String cuentaId, [DateTime? date]) {
-    final drafts = getDraftsByCuenta(cuentaId, date);
+  bool hasPendingReports(String cuentaId) {
+    final drafts = getDraftsByCuenta(cuentaId);
     return drafts.any((d) => d.status == DraftStatus.inProgress);
   }
 
   /// Obtiene estadísticas rápidas de una cuenta.
-  Map<String, int> getQuickStats(String cuentaId, [DateTime? date]) {
-    final drafts = getDraftsByCuenta(cuentaId, date);
+  Map<String, int> getQuickStats(String cuentaId) {
+    final drafts = getDraftsByCuenta(cuentaId);
     return {
       'notStarted': drafts.where((d) => d.status == DraftStatus.empty).length,
       'inProgress': drafts.where((d) => d.status == DraftStatus.inProgress).length,
@@ -254,12 +312,9 @@ class ReportDraftService {
   }
 
   /// Obtiene estadísticas globales de todos los drafts de hoy.
-  Map<String, int> getAllStats([DateTime? date]) {
-    final d = date ?? DateTime.now();
-    final dateStr = '${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
-    
+  Map<String, int> getAllStats() {
     final todayDrafts = _box.values
-        .where((draft) => draft.localId.endsWith('_$dateStr'))
+        .where((draft) => _isKeyFromToday(draft.localId))
         .toList();
     
     return {
@@ -274,9 +329,11 @@ class ReportDraftService {
   // CONSULTAS POR PISCINA
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Obtiene el estado del reporte de una piscina.
-  ReportState getReportState(String piscinaId, [DateTime? date]) {
-    final draft = getDraft(piscinaId, date);
+  /// Obtiene el estado del reporte de una piscina para hoy.
+  /// Incluye drafts submitted para reportar el estado real.
+  ReportState getReportState(String piscinaId) {
+    // Usar versión que incluye submitted para reportar estado real
+    final draft = _getDraftIncludingSubmitted(piscinaId);
     if (draft == null) return ReportState.notStarted;
     
     return switch (draft.status) {
@@ -288,10 +345,10 @@ class ReportDraftService {
   }
 
   /// Obtiene los estados de todas las piscinas de una lista.
-  Map<String, ReportState> getPoolStates(List<String> piscinaIds, [DateTime? date]) {
+  Map<String, ReportState> getPoolStates(List<String> piscinaIds) {
     final states = <String, ReportState>{};
     for (final id in piscinaIds) {
-      states[id] = getReportState(id, date);
+      states[id] = getReportState(id);
     }
     return states;
   }
@@ -301,11 +358,11 @@ class ReportDraftService {
   // ══════════════════════════════════════════════════════════════════════════
 
   /// Marca un draft como en progreso (tiene datos).
-  Future<ReportDraftModel> markInProgress(String piscinaId, String cuentaId, [DateTime? date]) async {
-    var draft = getDraft(piscinaId, date);
+  Future<ReportDraftModel> markInProgress(String piscinaId, String cuentaId) async {
+    var draft = getDraft(piscinaId);
     
     if (draft == null) {
-      draft = getOrCreateDraft(piscinaId, cuentaId, date);
+      draft = getOrCreateDraft(piscinaId, cuentaId);
     }
     
     final updated = draft.copyWith(
@@ -318,8 +375,8 @@ class ReportDraftService {
   }
 
   /// Marca un draft como completado.
-  Future<void> markCompleted(String piscinaId, [DateTime? date]) async {
-    final draft = getDraft(piscinaId, date);
+  Future<void> markCompleted(String piscinaId) async {
+    final draft = getDraft(piscinaId);
     if (draft == null) return;
     
     final updated = draft.copyWith(
@@ -331,8 +388,8 @@ class ReportDraftService {
   }
 
   /// Marca un draft como enviado.
-  Future<void> markSubmitted(String piscinaId, [DateTime? date]) async {
-    final draft = getDraft(piscinaId, date);
+  Future<void> markSubmitted(String piscinaId) async {
+    final draft = getDraft(piscinaId);
     if (draft == null) return;
     
     final updated = draft.copyWith(
@@ -348,8 +405,8 @@ class ReportDraftService {
   // ══════════════════════════════════════════════════════════════════════════
 
   /// Limpia los borradores completados de una cuenta (hoy).
-  Future<void> clearCompletedDrafts(String cuentaId, [DateTime? date]) async {
-    final drafts = getDraftsByCuenta(cuentaId, date);
+  Future<void> clearCompletedDrafts(String cuentaId) async {
+    final drafts = getDraftsByCuenta(cuentaId);
     final completed = drafts.where(
       (d) => d.status == DraftStatus.complete || d.status == DraftStatus.submitted,
     );
@@ -360,10 +417,10 @@ class ReportDraftService {
   }
 
   /// Limpia todos los borradores de una cuenta (hoy).
-  Future<void> clearCuentaDrafts(String cuentaId, [DateTime? date]) async {
+  Future<void> clearCuentaDrafts(String cuentaId) async {
     // ignore: avoid_print
-    print('[DraftService] clearCuentaDrafts: cuentaId=$cuentaId, date=$date');
-    final drafts = getDraftsByCuenta(cuentaId, date);
+    print('[DraftService] clearCuentaDrafts: cuentaId=$cuentaId');
+    final drafts = getDraftsByCuenta(cuentaId);
     
     // Filtrar: NO eliminar drafts que están en cola de subida (status submitted)
     final toDelete = drafts.where((d) => d.status != DraftStatus.submitted).toList();

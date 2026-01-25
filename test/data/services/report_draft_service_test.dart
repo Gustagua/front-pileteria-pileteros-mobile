@@ -53,26 +53,31 @@ void main() {
   });
 
   group('[DRAFT] Key Generation', () {
-    test('generateDraftKey crea key con formato correcto piscinaId_YYYYMMDD', () {
-      final date = DateTime(2026, 1, 21);
-      final key = service.generateDraftKey('123', date);
+    test('generateDraftKey crea key con formato correcto piscinaId_timestamp', () {
+      final beforeTime = DateTime.now().millisecondsSinceEpoch;
+      final key = service.generateDraftKey('123');
+      final afterTime = DateTime.now().millisecondsSinceEpoch;
       
-      expect(key, equals('123_20260121'));
+      // Verificar formato: piscinaId_timestamp
+      final parts = key.split('_');
+      expect(parts.length, equals(2));
+      expect(parts[0], equals('123'));
+      
+      // Verificar que el timestamp es un número válido en el rango esperado
+      final timestamp = int.parse(parts[1]);
+      expect(timestamp, greaterThanOrEqualTo(beforeTime));
+      expect(timestamp, lessThanOrEqualTo(afterTime));
     });
 
-    test('generateDraftKey usa fecha actual si no se especifica', () {
-      final now = DateTime.now();
-      final expectedDate = '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-      final key = service.generateDraftKey('456');
+    test('generateDraftKey genera keys únicas para misma piscina', () async {
+      final key1 = service.generateDraftKey('456');
+      await Future.delayed(const Duration(milliseconds: 10));
+      final key2 = service.generateDraftKey('456');
       
-      expect(key, equals('456_$expectedDate'));
-    });
-
-    test('generateDraftKey maneja meses y días con un dígito', () {
-      final date = DateTime(2026, 3, 5);
-      final key = service.generateDraftKey('789', date);
-      
-      expect(key, equals('789_20260305'));
+      // Las keys deben ser diferentes (timestamps diferentes)
+      expect(key1, isNot(equals(key2)));
+      expect(key1.startsWith('456_'), isTrue);
+      expect(key2.startsWith('456_'), isTrue);
     });
   });
 
@@ -368,44 +373,52 @@ void main() {
     });
   });
 
-  group('[DRAFT] Drafts por Fecha', () {
-    test('drafts de días diferentes no se mezclan', () async {
-      final today = DateTime.now();
-      final yesterday = today.subtract(const Duration(days: 1));
-      
-      await service.saveDraft(
+  group('[DRAFT] Drafts por Timestamp', () {
+    test('drafts de hoy tienen timestamp único', () async {
+      // Crear primer draft
+      final firstDraft = await service.saveDraft(
         piscinaId: '1100',
-        observacionGeneral: 'Hoy',
-        date: today,
+        observacionGeneral: 'Primero',
       );
       
-      await service.saveDraft(
+      // Marcar el primero como submitted para que se pueda crear otro
+      await service.markSubmitted('1100');
+      
+      // Crear segundo draft (saveDraft debe crear uno nuevo porque el anterior está submitted)
+      final secondDraft = await service.saveDraft(
         piscinaId: '1100',
-        observacionGeneral: 'Ayer',
-        date: yesterday,
+        observacionGeneral: 'Segundo',
       );
       
-      final draftToday = service.getDraft('1100', today);
-      final draftYesterday = service.getDraft('1100', yesterday);
-      
-      expect(draftToday!.observacionGeneral, equals('Hoy'));
-      expect(draftYesterday!.observacionGeneral, equals('Ayer'));
+      // Verificar que son drafts diferentes (keys distintas)
+      expect(firstDraft.localId, isNot(equals(secondDraft.localId)));
+      expect(secondDraft.observacionGeneral, equals('Segundo'));
     });
 
-    test('getOrCreateDraft no confunde drafts de otros días', () async {
-      final yesterday = DateTime.now().subtract(const Duration(days: 1));
-      
+    test('getDraft retorna el draft activo más reciente de hoy', () async {
       await service.saveDraft(
         piscinaId: '1101',
-        observacionGeneral: 'Ayer',
-        date: yesterday,
+        observacionGeneral: 'Draft activo',
       );
       
-      // Obtener draft de hoy (no debería traer el de ayer)
-      final todayDraft = service.getOrCreateDraft('1101');
+      // getDraft debería encontrar el draft activo de hoy
+      final draft = service.getDraft('1101');
       
-      expect(todayDraft.observacionGeneral, isNull);
-      expect(todayDraft.status, equals(DraftStatus.empty));
+      expect(draft, isNotNull);
+      expect(draft!.observacionGeneral, equals('Draft activo'));
+    });
+    
+    test('getDraft ignora drafts ya enviados (submitted)', () async {
+      await service.saveDraft(
+        piscinaId: '1102',
+        observacionGeneral: 'Enviado',
+      );
+      await service.markSubmitted('1102');
+      
+      // getDraft no debería encontrar drafts submitted
+      final draft = service.getDraft('1102');
+      
+      expect(draft, isNull);
     });
   });
 
