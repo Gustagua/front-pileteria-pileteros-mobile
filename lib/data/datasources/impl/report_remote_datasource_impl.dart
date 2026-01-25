@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../infra/logging/console_logger.dart';
 import '../report_datasource.dart';
 
 /// Implementación de ReportRemoteDataSource usando Supabase.
@@ -17,6 +17,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
     SupabaseClient? supabaseClient,
   }) : _supabase = supabaseClient ?? Supabase.instance.client;
 
+  final _logger = ConsoleLogger(tag: 'RemoteDS');
   final SupabaseClient _supabase;
 
   /// Columnas base a seleccionar (sin datos relacionados).
@@ -188,12 +189,11 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
   Future<Reporte?> fetchReporteById(String id) async {
     final intId = int.tryParse(id);
     if (intId == null) {
-      debugPrint('[RemoteDS] fetchReporteById: id no es entero: $id');
+      _logger.warn('fetchReporteById: id is not an integer', ctx: {'id': id});
       return null;
     }
 
-    debugPrint('[RemoteDS] fetchReporteById($intId)');
-    debugPrint('[RemoteDS] SELECT: $_detailCols');
+    _logger.debug('fetchReporteById', ctx: {'id': intId, 'cols': _detailCols});
     
     try {
       // Usar _detailCols para traer todos los datos relacionados
@@ -204,22 +204,23 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
           .eq('id', intId)
           .maybeSingle();
 
-      debugPrint('[RemoteDS] Response: ${response != null ? 'found' : 'null'}');
+      _logger.debug('Response received', ctx: {'found': response != null});
       
       if (response == null) return null;
       
-      debugPrint('[RemoteDS] Raw response keys: ${response.keys.toList()}');
-      debugPrint('[RemoteDS] piscinas: ${response['piscinas']}');
-      debugPrint('[RemoteDS] reporte_imagenes: ${response['reporte_imagenes']}');
-      debugPrint('[RemoteDS] reporte_items: ${response['reporte_items']}');
+      _logger.debug('Raw response', ctx: {
+        'keys': response.keys.toList(),
+        'piscinas': response['piscinas'],
+        'reporte_imagenes': response['reporte_imagenes'],
+        'reporte_items': response['reporte_items'],
+      });
       
       final reporte = Reporte.fromJson(response);
-      debugPrint('[RemoteDS] Parsed reporte.piscinaNombre: ${reporte.piscinaNombre}');
+      _logger.debug('Parsed reporte', ctx: {'piscinaNombre': reporte.piscinaNombre});
       
       return reporte;
     } catch (e, st) {
-      debugPrint('[RemoteDS] ERROR en fetchReporteById: $e');
-      debugPrint('[RemoteDS] StackTrace: $st');
+      _logger.error('Error in fetchReporteById', exception: e, stackTrace: st);
       rethrow;
     }
   }

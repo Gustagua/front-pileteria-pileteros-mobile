@@ -4,11 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../infra/logging/console_logger.dart';
 import 'auth_datasource.dart';
 
 /// Implementación de AuthRemoteDataSource usando Supabase Auth.
 class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   AuthRemoteDataSourceImpl();
+
+  final _logger = ConsoleLogger(tag: 'AuthRemote');
 
   /// Obtiene el cliente de Supabase de forma lazy (después de inicialización).
   SupabaseClient get _client => Supabase.instance.client;
@@ -19,26 +22,27 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     required String password,
   }) async {
     if (kDebugMode) {
-      debugPrint('[AuthRemote] signInWithEmail iniciando...');
-      debugPrint('[AuthRemote] Entorno: ${EnvironmentConfig.current.name}');
-      debugPrint('[AuthRemote] URL: ${EnvironmentConfig.supabaseUrl}');
+      _logger.debug('signInWithEmail starting', ctx: {
+        'env': EnvironmentConfig.current.name,
+        'url': EnvironmentConfig.supabaseUrl,
+      });
       
       // Health check antes de intentar login
-      debugPrint('[AuthRemote] Ejecutando health check...');
+      _logger.debug('Running health check');
       final health = await SupabaseHealthCheck.instance.checkHealth();
-      debugPrint('[AuthRemote] Health: $health');
+      _logger.debug('Health result', ctx: {
+        'isHealthy': health.isHealthy,
+        'apiReachable': health.apiReachable,
+        'authReachable': health.authReachable,
+        'dbReachable': health.dbReachable,
+      });
       
       if (!health.isHealthy) {
-        debugPrint('[AuthRemote] ⚠️ Supabase no está healthy!');
-        if (!health.apiReachable) {
-          debugPrint('[AuthRemote] ❌ API no alcanzable - problema de red/docker');
-        }
-        if (!health.authReachable) {
-          debugPrint('[AuthRemote] ❌ Auth no alcanzable - servicio caído');
-        }
-        if (!health.dbReachable) {
-          debugPrint('[AuthRemote] ❌ DB no alcanzable - problema de conexión');
-        }
+        _logger.warn('Supabase is not healthy', ctx: {
+          'apiReachable': health.apiReachable,
+          'authReachable': health.authReachable,
+          'dbReachable': health.dbReachable,
+        });
       }
     }
     
@@ -56,7 +60,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       );
       
       if (kDebugMode) {
-        debugPrint('[AuthRemote] Respuesta recibida: ${response.session != null}');
+        _logger.debug('Response received', ctx: {'hasSession': response.session != null});
       }
 
       final session = response.session;
@@ -65,7 +69,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       }
 
       if (kDebugMode) {
-        debugPrint('[AuthRemote] Login exitoso, userId: ${session.user.id}');
+        _logger.info('Login successful', ctx: {'userId': session.user.id});
       }
       
       return AuthSession(
@@ -79,18 +83,17 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       );
     } on AuthException catch (e) {
       if (kDebugMode) {
-        debugPrint('[AuthRemote] AuthException: ${e.message}');
+        _logger.warn('AuthException', ctx: {'message': e.message});
       }
       rethrow;
     } on TimeoutException {
       if (kDebugMode) {
-        debugPrint('[AuthRemote] TIMEOUT después de 15s');
+        _logger.warn('Timeout after 15s');
       }
       rethrow;
     } catch (e, st) {
       if (kDebugMode) {
-        debugPrint('[AuthRemote] ERROR: $e');
-        debugPrint('[AuthRemote] Stack: $st');
+        _logger.error('Login error', exception: e, stackTrace: st);
       }
       rethrow;
     }

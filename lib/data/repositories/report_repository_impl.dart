@@ -1,10 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
 import '../../core/service_locator.dart';
 import '../../domain/core/result.dart';
 import '../../domain/repositories/report_repository.dart';
 import '../../domain/repositories/queue_repository.dart';
+import '../../infra/logging/console_logger.dart';
 import '../datasources/catalog_datasource.dart';
 import '../datasources/report_datasource.dart';
 
@@ -26,6 +26,7 @@ class ReportRepositoryImpl implements ReportRepository {
         _queueRepository = queueRepository,
         _catalogLocalDataSource = catalogLocalDataSource;
 
+  final _logger = ConsoleLogger(tag: 'ReportRepo');
   final ReportLocalDataSource _localDataSource;
   final ReportRemoteDataSource? _remoteDataSource;
   final QueueRepository _queueRepository;
@@ -41,16 +42,15 @@ class ReportRepositoryImpl implements ReportRepository {
       if (_piscinasCache == null) {
         final piscinas = await _catalogLocalDataSource.getPiscinas();
         _piscinasCache = {for (final p in piscinas) p.id: p};
-        debugPrint('[ReportRepo] Cargados ${_piscinasCache!.length} piscinas en cache');
+        _logger.debug('Loaded piscinas cache', ctx: {'count': _piscinasCache!.length});
       }
       if (_cuentasCache == null) {
         final cuentas = await _catalogLocalDataSource.getCuentas();
         _cuentasCache = {for (final c in cuentas) c.id: c};
-        debugPrint('[ReportRepo] Cargadas ${_cuentasCache!.length} cuentas en cache');
+        _logger.debug('Loaded cuentas cache', ctx: {'count': _cuentasCache!.length});
       }
     } catch (e, st) {
-      debugPrint('[ReportRepo] Error cargando catálogos: $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error loading catálogos', exception: e, stackTrace: st);
       // Inicializar vacíos para evitar null checks repetidos
       _piscinasCache ??= {};
       _cuentasCache ??= {};
@@ -60,33 +60,39 @@ class ReportRepositoryImpl implements ReportRepository {
   /// Resuelve nombres de piscina/cuenta usando catálogos locales.
   List<Reporte> _resolveNames(List<Reporte> reportes) {
     if (_piscinasCache == null || _cuentasCache == null) {
-      debugPrint('[ReportRepo] WARN: Cache no inicializado, no se resolverán nombres');
+      _logger.warn('Cache not initialized, names will not be resolved');
       return reportes;
     }
 
     return reportes.map((r) {
       try {
-        debugPrint('[ReportRepo] Resolviendo reporte ${r.id}, piscinaId=${r.piscinaId}');
+        _logger.debug('Resolving report names', ctx: {
+          'reporteId': r.id,
+          'piscinaId': r.piscinaId,
+        });
         
         final piscina = _piscinasCache![r.piscinaId];
         
         if (piscina == null) {
-          debugPrint('[ReportRepo] WARN: Piscina ${r.piscinaId} no encontrada en cache');
+          _logger.warn('Piscina not found in cache', ctx: {'piscinaId': r.piscinaId});
           return r;
         }
         
-        debugPrint('[ReportRepo] Piscina encontrada: ${piscina.nombre}, cuentaId=${piscina.cuentaId}');
+        _logger.debug('Piscina found', ctx: {
+          'nombre': piscina.nombre,
+          'cuentaId': piscina.cuentaId,
+        });
         
         // Verificar que cuentaId no sea null antes de buscar
         final cuentaId = piscina.cuentaId;
         if (cuentaId == null) {
-          debugPrint('[ReportRepo] WARN: Piscina ${piscina.id} tiene cuentaId null');
+          _logger.warn('Piscina has null cuentaId', ctx: {'piscinaId': piscina.id});
           return r.copyWithRelated(piscinaNombre: piscina.nombre);
         }
         
         final cuenta = _cuentasCache![cuentaId];
         if (cuenta == null) {
-          debugPrint('[ReportRepo] WARN: Cuenta $cuentaId no encontrada en cache');
+          _logger.warn('Cuenta not found in cache', ctx: {'cuentaId': cuentaId});
         }
         
         return r.copyWithRelated(
@@ -94,8 +100,9 @@ class ReportRepositoryImpl implements ReportRepository {
           cuentaNombre: cuenta?.nombre,
         );
       } catch (e, st) {
-        debugPrint('[ReportRepo] ERROR en _resolveNames para reporte ${r.id}: $e');
-        debugPrint('[ReportRepo] StackTrace: $st');
+        _logger.error('Error in _resolveNames', exception: e, stackTrace: st, ctx: {
+          'reporteId': r.id,
+        });
         return r; // Devolver sin nombres en caso de error
       }
     }).toList();
@@ -142,8 +149,7 @@ class ReportRepositoryImpl implements ReportRepository {
 
       return Result.success(remotosConNombres);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en getReportesFiltered: $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in getReportesFiltered', exception: e, stackTrace: st);
       // Sin fallback - propagar el error para que el UI lo maneje
       return Result.failure(
         NetworkFailure(message: 'Error al cargar reportes: ${e.toString()}'),
@@ -181,28 +187,31 @@ class ReportRepositoryImpl implements ReportRepository {
       await _ensureCatalogsLoaded();
       
       if (_piscinasCache == null || _cuentasCache == null) {
-        debugPrint('[ReportRepo] WARN: Cache no inicializado para reporte ${reporte.id}');
+        _logger.warn('Cache not initialized for single report', ctx: {'reporteId': reporte.id});
         return reporte;
       }
       
-      debugPrint('[ReportRepo] Resolviendo single reporte ${reporte.id}, piscinaId=${reporte.piscinaId}');
+      _logger.debug('Resolving single report', ctx: {
+        'reporteId': reporte.id,
+        'piscinaId': reporte.piscinaId,
+      });
       
       final piscina = _piscinasCache![reporte.piscinaId];
       if (piscina == null) {
-        debugPrint('[ReportRepo] WARN: Piscina ${reporte.piscinaId} no encontrada');
+        _logger.warn('Piscina not found', ctx: {'piscinaId': reporte.piscinaId});
         return reporte;
       }
       
       // Verificar que cuentaId no sea null
       final cuentaId = piscina.cuentaId;
       if (cuentaId == null) {
-        debugPrint('[ReportRepo] WARN: Piscina ${piscina.id} tiene cuentaId null');
+        _logger.warn('Piscina has null cuentaId', ctx: {'piscinaId': piscina.id});
         return reporte.copyWithRelated(piscinaNombre: piscina.nombre);
       }
       
       final cuenta = _cuentasCache![cuentaId];
       if (cuenta == null) {
-        debugPrint('[ReportRepo] WARN: Cuenta $cuentaId no encontrada');
+        _logger.warn('Cuenta not found', ctx: {'cuentaId': cuentaId});
       }
       
       return reporte.copyWithRelated(
@@ -210,36 +219,37 @@ class ReportRepositoryImpl implements ReportRepository {
         cuentaNombre: cuenta?.nombre,
       );
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en _resolveSingleReportNames para reporte ${reporte.id}: $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in _resolveSingleReportNames', exception: e, stackTrace: st, ctx: {
+        'reporteId': reporte.id,
+      });
       return reporte; // Devolver sin nombres en caso de error
     }
   }
 
   @override
   Future<Result<Reporte, Failure>> getReporteById(String id) async {
-    debugPrint('[ReportRepo] getReporteById($id)');
+    _logger.debug('getReporteById', ctx: {'id': id});
     
     try {
       // Primero buscar local
-      debugPrint('[ReportRepo] Buscando en local...');
+      _logger.debug('Searching local');
       final local = await _localDataSource.getReporteById(id);
       if (local != null) {
-        debugPrint('[ReportRepo] Encontrado en local');
+        _logger.debug('Found in local');
         final localConNombres = await _resolveSingleReportNames(local);
         return Result.success(localConNombres);
       }
-      debugPrint('[ReportRepo] No encontrado en local');
+      _logger.debug('Not found in local');
 
       // Si tiene mapeo de ID, buscar con ID del servidor
       final serverId = await _localDataSource.getServerIdForLocal(id);
-      debugPrint('[ReportRepo] serverId mapping: $serverId');
+      _logger.debug('serverId mapping', ctx: {'serverId': serverId});
       
       if (serverId != null && _remoteDataSource != null) {
-        debugPrint('[ReportRepo] Buscando en remoto con serverId: $serverId');
+        _logger.debug('Searching remote with serverId', ctx: {'serverId': serverId});
         final remote = await _remoteDataSource!.fetchReporteById(serverId);
         if (remote != null) {
-          debugPrint('[ReportRepo] Encontrado en remoto via serverId');
+          _logger.debug('Found in remote via serverId');
           final remoteConNombres = await _resolveSingleReportNames(remote);
           return Result.success(remoteConNombres);
         }
@@ -247,34 +257,36 @@ class ReportRepositoryImpl implements ReportRepository {
 
       // Buscar en remoto directamente
       final isLocalId = _localDataSource.isLocalId(id);
-      debugPrint('[ReportRepo] isLocalId: $isLocalId, hasRemote: ${_remoteDataSource != null}');
+      _logger.debug('Checking remote', ctx: {
+        'isLocalId': isLocalId,
+        'hasRemote': _remoteDataSource != null,
+      });
       
       if (_remoteDataSource != null && !isLocalId) {
-        debugPrint('[ReportRepo] Buscando en remoto con id: $id');
+        _logger.debug('Searching remote with id', ctx: {'id': id});
         try {
           final remote = await _remoteDataSource!.fetchReporteById(id);
           if (remote != null) {
-            debugPrint('[ReportRepo] Encontrado en remoto');
+            _logger.debug('Found in remote', ctx: {
+              'piscinaNombre': remote.piscinaNombre,
+              'cuentaNombre': remote.cuentaNombre,
+              'imagenesCount': remote.imagenes?.length,
+            });
             final remoteConNombres = await _resolveSingleReportNames(remote);
-            debugPrint('[ReportRepo] piscinaNombre: ${remoteConNombres.piscinaNombre}');
-            debugPrint('[ReportRepo] cuentaNombre: ${remoteConNombres.cuentaNombre}');
-            debugPrint('[ReportRepo] imagenes: ${remoteConNombres.imagenes?.length}');
             return Result.success(remoteConNombres);
           }
-          debugPrint('[ReportRepo] No encontrado en remoto');
+          _logger.debug('Not found in remote');
         } catch (e, st) {
-          debugPrint('[ReportRepo] Error en remoto: $e');
-          debugPrint('[ReportRepo] StackTrace: $st');
+          _logger.error('Error fetching from remote', exception: e, stackTrace: st);
           rethrow;
         }
       }
 
-      debugPrint('[ReportRepo] Reporte no encontrado');
+      _logger.debug('Report not found');
       return const Result.failure(
           NotFoundFailure(message: 'Reporte no encontrado'));
     } catch (e, st) {
-      debugPrint('[ReportRepo] Exception: $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Exception in getReporteById', exception: e, stackTrace: st);
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -301,8 +313,9 @@ class ReportRepositoryImpl implements ReportRepository {
           await _remoteDataSource!.fetchReportesByPiscina(piscinaId);
       return Result.success(_resolveNames(remotos));
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en getReportesByPiscina($piscinaId): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in getReportesByPiscina', exception: e, stackTrace: st, ctx: {
+        'piscinaId': piscinaId,
+      });
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -317,8 +330,9 @@ class ReportRepositoryImpl implements ReportRepository {
       }
       return const Result.success(null);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en getDraftByPiscina($piscinaId): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in getDraftByPiscina', exception: e, stackTrace: st, ctx: {
+        'piscinaId': piscinaId,
+      });
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -349,8 +363,7 @@ class ReportRepositoryImpl implements ReportRepository {
       await _localDataSource.saveReporte(reporte, localId);
       return Result.success(reporte);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en createReporte: $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in createReporte', exception: e, stackTrace: st);
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -377,8 +390,9 @@ class ReportRepositoryImpl implements ReportRepository {
       await _localDataSource.saveReporte(updated, data.id);
       return Result.success(updated);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en updateReporte(${data.id}): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in updateReporte', exception: e, stackTrace: st, ctx: {
+        'id': data.id,
+      });
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -398,8 +412,7 @@ class ReportRepositoryImpl implements ReportRepository {
       await _localDataSource.deleteReporte(id);
       return const Result.success(null);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en deleteReporte($id): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in deleteReporte', exception: e, stackTrace: st, ctx: {'id': id});
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -414,12 +427,18 @@ class ReportRepositoryImpl implements ReportRepository {
     ReporteItemData data,
   ) async {
     try {
-      debugPrint('[ReportRepo] saveReporteItem: reporteId=$reporteId, propiedadId=${data.propiedadId}');
+      _logger.debug('saveReporteItem', ctx: {
+        'reporteId': reporteId,
+        'propiedadId': data.propiedadId,
+      });
       
       final reporteIdInt = int.tryParse(reporteId) ?? 0;
       final itemIdInt = int.tryParse(data.propiedadId) ?? 0;
       
-      debugPrint('[ReportRepo] Parsed: reporteIdInt=$reporteIdInt, itemIdInt=$itemIdInt');
+      _logger.debug('Parsed IDs', ctx: {
+        'reporteIdInt': reporteIdInt,
+        'itemIdInt': itemIdInt,
+      });
 
       final item = ReporteItem(
         reporteId: reporteIdInt,
@@ -430,8 +449,9 @@ class ReportRepositoryImpl implements ReportRepository {
       await _localDataSource.saveReporteItem(reporteId, item);
       return Result.success(item);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en saveReporteItem($reporteId): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in saveReporteItem', exception: e, stackTrace: st, ctx: {
+        'reporteId': reporteId,
+      });
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -445,8 +465,10 @@ class ReportRepositoryImpl implements ReportRepository {
       await _localDataSource.deleteReporteItem(reporteId, itemId);
       return const Result.success(null);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en deleteReporteItem($reporteId, $itemId): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in deleteReporteItem', exception: e, stackTrace: st, ctx: {
+        'reporteId': reporteId,
+        'itemId': itemId,
+      });
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -463,8 +485,9 @@ class ReportRepositoryImpl implements ReportRepository {
       final tareas = await _localDataSource.getReporteTareas(reporteId);
       return Result.success(tareas);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en getReporteTareas($reporteId): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in getReporteTareas', exception: e, stackTrace: st, ctx: {
+        'reporteId': reporteId,
+      });
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -475,12 +498,18 @@ class ReportRepositoryImpl implements ReportRepository {
     ReporteTareaData data,
   ) async {
     try {
-      debugPrint('[ReportRepo] saveReporteTarea: reporteId=$reporteId, tareaId=${data.tareaId}');
+      _logger.debug('saveReporteTarea', ctx: {
+        'reporteId': reporteId,
+        'tareaId': data.tareaId,
+      });
       
       final reporteIdInt = int.tryParse(reporteId) ?? 0;
       final tareaIdInt = int.tryParse(data.tareaId) ?? 0;
       
-      debugPrint('[ReportRepo] Parsed: reporteIdInt=$reporteIdInt, tareaIdInt=$tareaIdInt');
+      _logger.debug('Parsed IDs', ctx: {
+        'reporteIdInt': reporteIdInt,
+        'tareaIdInt': tareaIdInt,
+      });
 
       final tarea = ReporteTarea(
         reporteId: reporteIdInt,
@@ -491,8 +520,9 @@ class ReportRepositoryImpl implements ReportRepository {
       await _localDataSource.saveReporteTarea(reporteId, tarea);
       return Result.success(tarea);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en saveReporteTarea($reporteId): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in saveReporteTarea', exception: e, stackTrace: st, ctx: {
+        'reporteId': reporteId,
+      });
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -506,8 +536,10 @@ class ReportRepositoryImpl implements ReportRepository {
       await _localDataSource.deleteReporteTarea(reporteId, tareaId);
       return const Result.success(null);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en deleteReporteTarea($reporteId, $tareaId): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in deleteReporteTarea', exception: e, stackTrace: st, ctx: {
+        'reporteId': reporteId,
+        'tareaId': tareaId,
+      });
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -522,10 +554,13 @@ class ReportRepositoryImpl implements ReportRepository {
     String imagePath,
   ) async {
     try {
-      debugPrint('[ReportRepo] addImage: reporteId=$reporteId, path=$imagePath');
+      _logger.debug('addImage', ctx: {
+        'reporteId': reporteId,
+        'path': imagePath,
+      });
       
       final reporteIdInt = int.tryParse(reporteId) ?? 0;
-      debugPrint('[ReportRepo] Parsed reporteIdInt=$reporteIdInt');
+      _logger.debug('Parsed reporteIdInt', ctx: {'reporteIdInt': reporteIdInt});
 
       final imagen = ReporteImagen(
         id: 0, // Será asignado por el servidor
@@ -537,8 +572,9 @@ class ReportRepositoryImpl implements ReportRepository {
       await _localDataSource.saveReporteImagen(reporteId, imagen);
       return Result.success(imagen);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en addImage($reporteId): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in addImage', exception: e, stackTrace: st, ctx: {
+        'reporteId': reporteId,
+      });
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -552,8 +588,10 @@ class ReportRepositoryImpl implements ReportRepository {
       await _localDataSource.deleteReporteImagen(reporteId, imageId);
       return const Result.success(null);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en deleteImage($reporteId, $imageId): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in deleteImage', exception: e, stackTrace: st, ctx: {
+        'reporteId': reporteId,
+        'imageId': imageId,
+      });
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -596,8 +634,7 @@ class ReportRepositoryImpl implements ReportRepository {
 
       return const Result.success(null);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en submitReporte($id): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in submitReporte', exception: e, stackTrace: st, ctx: {'id': id});
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -619,8 +656,7 @@ class ReportRepositoryImpl implements ReportRepository {
 
       return Result.success(isDraft && hasBasicData);
     } catch (e, st) {
-      debugPrint('[ReportRepo] ERROR en canSubmit($id): $e');
-      debugPrint('[ReportRepo] StackTrace: $st');
+      _logger.error('Error in canSubmit', exception: e, stackTrace: st, ctx: {'id': id});
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
