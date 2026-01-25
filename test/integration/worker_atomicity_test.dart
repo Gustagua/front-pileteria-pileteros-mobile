@@ -43,21 +43,15 @@ const _dbContainer = 'supabase_db_gustagua';
 // ============================================================================
 
 /// Sube un reporte usando la función RPC atómica (como lo hace el worker).
+/// 
+/// La RPC actual usa tipos custom (medicion_input[], etc) pero se pueden
+/// pasar como arrays JSON que Postgres convierte automáticamente.
 Future<Map<String, dynamic>> submitReportViaRpc({
   required SupabaseClient supabase,
   required ReportDraftModel draft,
   List<String> imageUrls = const [],
 }) async {
-  double? reactivoPh;
-  double? reactivoCloro;
-
-  for (final m in draft.mediciones) {
-    if (m.medicionTipoId == _testMedicionTipoPhId) reactivoPh = m.valorNumerico;
-    if (m.medicionTipoId == _testMedicionTipoCloroId) {
-      reactivoCloro = m.valorNumerico;
-    }
-  }
-
+  // Convertir mediciones al formato esperado por la RPC
   final medicionesArray = draft.mediciones
       .map((m) => {
             'medicion_tipo_id': m.medicionTipoId,
@@ -76,13 +70,12 @@ Future<Map<String, dynamic>> submitReportViaRpc({
 
   final imagenesArray = imageUrls.map((url) => {'url': url}).toList();
 
+  // Llamar a la RPC con la nueva firma (sin campos legacy)
   final result =
       await supabase.schema('pileteria').rpc('submit_reporte', params: {
     'p_piscina_id': int.parse(draft.piscinaId),
     'p_client_local_id': draft.localId,
     'p_estado': 'enviado',
-    'p_reactivo_ph': reactivoPh,
-    'p_reactivo_cloro': reactivoCloro,
     'p_observaciones': draft.observacionGeneral,
     'p_realizado_en': draft.createdAt.toIso8601String(),
     'p_mediciones': medicionesArray,
@@ -96,22 +89,24 @@ Future<Map<String, dynamic>> submitReportViaRpc({
 
 /// Sube usando inserts separados (método antiguo NO atómico).
 /// Usado para demostrar por qué la RPC es necesaria.
+/// 
+/// Este método intenta insertar directamente en la tabla reportes,
+/// lo cual falla por RLS (la política requiere piletero_id = auth.uid()
+/// pero el insert directo no lo establece automáticamente).
 Future<int> submitReportNonAtomic({
   required SupabaseClient supabase,
   required ReportDraftModel draft,
   bool failAfterReport = false,
   bool failAfterMediciones = false,
 }) async {
+  // Estructura sin campos legacy
   final payload = {
     'piscina_id': int.parse(draft.piscinaId),
     'estado': 'enviado',
-    'reactivo_ph': draft.mediciones
-        .where((m) => m.medicionTipoId == _testMedicionTipoPhId)
-        .map((m) => m.valorNumerico)
-        .firstOrNull,
     'observaciones': draft.observacionGeneral,
     'realizado_en': draft.createdAt.toIso8601String(),
     'client_local_id': draft.localId,
+    // piletero_id se debe establecer, pero RLS lo bloquea si no es auth.uid()
   };
 
   final inserted = await supabase
@@ -463,11 +458,14 @@ void main() {
         fail('Debería haber fallado por RLS');
       } catch (e) {
         // El método directo no funciona - esto JUSTIFICA usar la RPC
+        // Puede fallar por RLS o porque falta piletero_id (NOT NULL)
         expect(
           e.toString(),
           anyOf(
             contains('row-level security'),
             contains('Simulated failure'),
+            contains('violates not-null constraint'),
+            contains('piletero_id'),
           ),
         );
       }

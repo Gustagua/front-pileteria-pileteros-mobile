@@ -13,7 +13,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:supabase/supabase.dart';
 
 import 'package:gpg_mobile/infra/storage/adapters/adapters.dart';
 import 'package:gpg_mobile/data/services/report_draft_service.dart';
@@ -39,6 +39,49 @@ const _testTareaId = 1; // Barrefondo
 // ============================================================================
 // HELPERS PARA TESTS
 // ============================================================================
+
+/// Sube un reporte usando la función RPC atómica (como lo hace el worker).
+///
+/// La RPC establece piletero_id = auth.uid() automáticamente y es idempotente
+/// (retorna already_exists: true si ya existe con ese client_local_id).
+Future<Map<String, dynamic>> submitReportViaRpc({
+  required SupabaseClient supabase,
+  required ReportDraftModel draft,
+  List<String> imageUrls = const [],
+}) async {
+  final medicionesArray = draft.mediciones
+      .map((m) => {
+            'medicion_tipo_id': m.medicionTipoId,
+            'valor_decimal': m.valorNumerico,
+            'valor_entero': null,
+            'valor_enum': m.valorEnum,
+          })
+      .toList();
+
+  final tareasArray = draft.tareas
+      .map((t) => {
+            'tarea_id': int.tryParse(t.tareaId) ?? 0,
+            'observacion': t.observacion,
+          })
+      .toList();
+
+  final imagenesArray = imageUrls.map((url) => {'url': url}).toList();
+
+  final result =
+      await supabase.schema('pileteria').rpc('submit_reporte', params: {
+    'p_piscina_id': int.parse(draft.piscinaId),
+    'p_client_local_id': draft.localId,
+    'p_estado': 'enviado',
+    'p_observaciones': draft.observacionGeneral,
+    'p_realizado_en': draft.createdAt.toIso8601String(),
+    'p_mediciones': medicionesArray,
+    'p_tareas': tareasArray,
+    'p_items': <Map<String, dynamic>>[],
+    'p_imagenes': imagenesArray,
+  });
+
+  return result as Map<String, dynamic>;
+}
 
 /// Helper para crear un ReportDraftModel de prueba.
 ReportDraftModel createTestDraft({
@@ -115,11 +158,6 @@ Future<Map<String, dynamic>?> fetchReportFromSupabase(
         piscina_id,
         piletero_id,
         estado,
-        reactivo_ph,
-        reactivo_cloro,
-        sal_ppm,
-        temperatura,
-        porcentaje_produccion,
         observaciones,
         realizado_en,
         client_local_id,
@@ -154,57 +192,6 @@ Future<List<Map<String, dynamic>>> fetchTareasFromSupabase(
       .select('*')
       .eq('reporte_id', reporteId);
   return List<Map<String, dynamic>>.from(result);
-}
-
-// ============================================================================
-// MOCK DE SUPABASE CLIENT CON FALLO CONTROLADO
-// ============================================================================
-
-/// Cliente Supabase que puede simular fallos en operaciones específicas.
-class FailableSupabaseClient {
-  FailableSupabaseClient(this._realClient);
-
-  final SupabaseClient _realClient;
-
-  bool failOnInsertMediciones = false;
-  bool failOnInsertTareas = false;
-  bool failOnInsertItems = false;
-  bool failOnInsertImagenes = false;
-
-  int insertMedicionesCallCount = 0;
-  int insertTareasCallCount = 0;
-
-  SupabaseClient get client => _realClient;
-
-  /// Inserta mediciones con posibilidad de fallo controlado.
-  Future<void> insertMediciones(
-    int reporteId,
-    List<Map<String, dynamic>> payload,
-  ) async {
-    insertMedicionesCallCount++;
-    if (failOnInsertMediciones) {
-      throw Exception('Simulated network failure on insert mediciones');
-    }
-    await _realClient
-        .schema('pileteria')
-        .from('reporte_mediciones')
-        .insert(payload);
-  }
-
-  /// Inserta tareas con posibilidad de fallo controlado.
-  Future<void> insertTareas(
-    int reporteId,
-    List<Map<String, dynamic>> payload,
-  ) async {
-    insertTareasCallCount++;
-    if (failOnInsertTareas) {
-      throw Exception('Simulated network failure on insert tareas');
-    }
-    await _realClient
-        .schema('pileteria')
-        .from('reporte_tareas')
-        .insert(payload);
-  }
 }
 
 // ============================================================================
@@ -254,12 +241,8 @@ void main() {
       Hive.registerAdapter(DraftStatusAdapter());
     }
 
-    // Inicializar Supabase
-    await Supabase.initialize(
-      url: _supabaseUrl,
-      anonKey: _supabaseAnonKey,
-    );
-    supabase = Supabase.instance.client;
+    // Usar cliente directo (sin Supabase.initialize que requiere WidgetsBinding)
+    supabase = SupabaseClient(_supabaseUrl, _supabaseAnonKey);
 
     // Autenticar con usuario debug
     await supabase.auth.signInWithPassword(
@@ -310,53 +293,26 @@ void main() {
         observacion: 'Test de subida automatizado',
       );
 
-      // Act - Simular subida manual (sin worker)
-      final payload = {
-        'piscina_id': int.parse(draft.piscinaId),
-        'estado': 'enviado',
-        'reactivo_ph': 7.4,
-        'reactivo_cloro': 1.8,
-        'observaciones': draft.observacionGeneral,
-        'realizado_en': draft.createdAt.toIso8601String(),
-        'client_local_id': localId,
-      };
+      // Act - Usar RPC atómica (como lo hace el worker real)
+      final result = await submitReportViaRpc(
+        supabase: supabase,
+        draft: draft,
+      );
 
-      final inserted = await supabase
-          .schema('pileteria')
-          .from('reportes')
-          .insert(payload)
-          .select('id')
-          .single();
-
-      final reporteId = inserted['id'] as int;
-
-      // Insertar mediciones
-      final medicionesPayload = [
-        {
-          'reporte_id': reporteId,
-          'medicion_tipo_id': _testMedicionTipoPhId,
-          'valor_decimal': 7.4,
-        },
-        {
-          'reporte_id': reporteId,
-          'medicion_tipo_id': _testMedicionTipoCloroId,
-          'valor_decimal': 1.8,
-        },
-      ];
-      await supabase
-          .schema('pileteria')
-          .from('reporte_mediciones')
-          .insert(medicionesPayload);
+      // Assert - Verificar respuesta de la RPC
+      expect(result['success'], isTrue);
+      expect(result['already_exists'], isFalse);
+      final reporteId = result['reporte_id'] as int;
 
       // Assert - Verificar datos en Supabase
       final savedReport = await fetchReportFromSupabase(supabase, localId);
       expect(savedReport, isNotNull);
       expect(savedReport!['piscina_id'], equals(int.parse(_testPiscinaId)));
       expect(savedReport['estado'], equals('enviado'));
-      expect(savedReport['reactivo_ph'], equals(7.4));
-      expect(savedReport['reactivo_cloro'], equals(1.8));
       expect(savedReport['observaciones'], equals('Test de subida automatizado'));
       expect(savedReport['client_local_id'], equals(localId));
+      // La RPC establece piletero_id automáticamente
+      expect(savedReport['piletero_id'], isNotNull);
 
       // Verificar mediciones
       final mediciones = await fetchMedicionesFromSupabase(supabase, reporteId);
@@ -378,30 +334,25 @@ void main() {
       final localId = 'test_tareas_${DateTime.now().millisecondsSinceEpoch}';
       createdLocalIds.add(localId);
 
-      // Act
-      final payload = {
-        'piscina_id': int.parse(_testPiscinaId),
-        'estado': 'enviado',
-        'observaciones': 'Test con tareas',
-        'realizado_en': DateTime.now().toIso8601String(),
-        'client_local_id': localId,
-      };
+      final draft = createTestDraft(
+        localId: localId,
+        piscinaId: _testPiscinaId,
+        ph: 7.2,
+        observacion: 'Test con tareas',
+        tareaIds: [_testTareaId],
+      );
 
-      final inserted = await supabase
-          .schema('pileteria')
-          .from('reportes')
-          .insert(payload)
-          .select('id')
-          .single();
-
-      final reporteId = inserted['id'] as int;
-
-      // Insertar tareas
-      await supabase.schema('pileteria').from('reporte_tareas').insert([
-        {'reporte_id': reporteId, 'tarea_id': _testTareaId},
-      ]);
+      // Act - Usar RPC atómica
+      final result = await submitReportViaRpc(
+        supabase: supabase,
+        draft: draft,
+      );
 
       // Assert
+      expect(result['success'], isTrue);
+      expect(result['tareas_count'], equals(1));
+
+      final reporteId = result['reporte_id'] as int;
       final tareas = await fetchTareasFromSupabase(supabase, reporteId);
       expect(tareas.length, equals(1));
       expect(tareas.first['tarea_id'], equals(_testTareaId));
@@ -416,18 +367,21 @@ void main() {
         createdLocalIds.add(localId);
       }
 
-      // Act - Subir 3 reportes
+      // Act - Subir 3 reportes usando RPC atómica
       for (var i = 0; i < localIds.length; i++) {
-        final payload = {
-          'piscina_id': int.parse(_testPiscinaId),
-          'estado': 'enviado',
-          'reactivo_ph': 7.0 + (i * 0.2), // 7.0, 7.2, 7.4
-          'observaciones': 'Reporte $i',
-          'realizado_en': DateTime.now().toIso8601String(),
-          'client_local_id': localIds[i],
-        };
+        final draft = createTestDraft(
+          localId: localIds[i],
+          piscinaId: _testPiscinaId,
+          ph: 7.0 + (i * 0.2), // 7.0, 7.2, 7.4
+          cloro: null,
+          observacion: 'Reporte $i',
+        );
 
-        await supabase.schema('pileteria').from('reportes').insert(payload);
+        final result = await submitReportViaRpc(
+          supabase: supabase,
+          draft: draft,
+        );
+        expect(result['success'], isTrue);
       }
 
       // Assert
@@ -444,47 +398,41 @@ void main() {
   // ==========================================================================
 
   group('[UPLOAD] Idempotencia con client_local_id', () {
-    test('reporte duplicado no crea nuevo registro', () async {
+    test('reporte duplicado retorna already_exists y no crea nuevo registro',
+        () async {
       // Arrange
       final localId = 'test_idem_${DateTime.now().millisecondsSinceEpoch}';
       createdLocalIds.add(localId);
 
-      final payload = {
-        'piscina_id': int.parse(_testPiscinaId),
-        'estado': 'enviado',
-        'reactivo_ph': 7.2,
-        'observaciones': 'Primera subida',
-        'realizado_en': DateTime.now().toIso8601String(),
-        'client_local_id': localId,
-      };
+      final draft = createTestDraft(
+        localId: localId,
+        piscinaId: _testPiscinaId,
+        ph: 7.2,
+        observacion: 'Primera subida',
+      );
 
-      // Act - Primera subida
-      await supabase.schema('pileteria').from('reportes').insert(payload);
+      // Act - Primera subida via RPC
+      final firstResult = await submitReportViaRpc(
+        supabase: supabase,
+        draft: draft,
+      );
 
-      // Verificar que existe
-      final existing = await supabase
-          .schema('pileteria')
-          .from('reportes')
-          .select('id')
-          .eq('client_local_id', localId)
-          .maybeSingle();
+      expect(firstResult['success'], isTrue);
+      expect(firstResult['already_exists'], isFalse);
+      final firstId = firstResult['reporte_id'] as int;
 
-      expect(existing, isNotNull);
-      final firstId = existing!['id'];
+      // Act - Segunda subida con mismo client_local_id (idempotencia)
+      final secondResult = await submitReportViaRpc(
+        supabase: supabase,
+        draft: draft,
+      );
 
-      // Act - Intentar segunda subida (como haría el worker)
-      final existingCheck = await supabase
-          .schema('pileteria')
-          .from('reportes')
-          .select('id')
-          .eq('client_local_id', localId)
-          .maybeSingle();
+      // Assert - La RPC detecta duplicado y retorna el existente
+      expect(secondResult['success'], isTrue);
+      expect(secondResult['already_exists'], isTrue);
+      expect(secondResult['reporte_id'], equals(firstId));
 
-      // Assert - Debería encontrar el existente y NO crear nuevo
-      expect(existingCheck, isNotNull);
-      expect(existingCheck!['id'], equals(firstId));
-
-      // Verificar que solo hay uno
+      // Verificar que solo hay uno en DB
       final allWithId = await supabase
           .schema('pileteria')
           .from('reportes')
@@ -494,27 +442,34 @@ void main() {
       expect(allWithId.length, equals(1));
     });
 
-    test('constraint UNIQUE impide duplicados forzados', () async {
-      // Arrange
+    test('RPC maneja idempotencia - segunda llamada retorna already_exists',
+        () async {
+      // Este test verifica que la RPC es idempotente:
+      // Al llamar dos veces con el mismo client_local_id,
+      // la segunda llamada retorna already_exists: true sin error.
+
       final localId = 'test_unique_${DateTime.now().millisecondsSinceEpoch}';
       createdLocalIds.add(localId);
 
-      final payload = {
-        'piscina_id': int.parse(_testPiscinaId),
-        'estado': 'enviado',
-        'observaciones': 'Primera',
-        'realizado_en': DateTime.now().toIso8601String(),
-        'client_local_id': localId,
-      };
+      final draft = createTestDraft(
+        localId: localId,
+        piscinaId: _testPiscinaId,
+        ph: 7.2,
+        observacion: 'Primera',
+      );
 
       // Act - Primera subida
-      await supabase.schema('pileteria').from('reportes').insert(payload);
+      final first = await submitReportViaRpc(supabase: supabase, draft: draft);
+      expect(first['success'], isTrue);
+      expect(first['already_exists'], isFalse);
 
-      // Act/Assert - Segunda subida debería fallar
-      expect(
-        () => supabase.schema('pileteria').from('reportes').insert(payload),
-        throwsA(isA<PostgrestException>()),
-      );
+      // Act - Segunda subida con mismo localId
+      final second = await submitReportViaRpc(supabase: supabase, draft: draft);
+
+      // Assert - No lanza excepción, retorna already_exists
+      expect(second['success'], isTrue);
+      expect(second['already_exists'], isTrue);
+      expect(second['reporte_id'], equals(first['reporte_id']));
     });
   });
 
@@ -523,127 +478,33 @@ void main() {
   // ==========================================================================
 
   group('[ROLLBACK] Atomicidad de subida', () {
-    test('si falla insertar mediciones, el reporte NO debería quedar huérfano',
+    test(
+        'SKIP: fallo parcial ya no es posible - la RPC es atómica',
+        skip: 'La RPC submit_reporte es atómica: todo o nada. '
+            'No puede haber reportes huérfanos. '
+            'Ver worker_atomicity_test.dart para tests de atomicidad.',
         () async {
-      // Nota: Este test verifica que si hay un fallo parcial,
-      // el sistema puede manejar la recuperación.
+      // Este escenario ya NO es posible con la RPC atómica:
+      // - Antes: insert reporte -> fallo -> reporte sin mediciones (huérfano)
+      // - Ahora: RPC atómica hace todo o nada en una transacción
       //
-      // En el worker actual, si falla _insertMediciones después de
-      // insertar el reporte, el reporte queda en DB sin mediciones.
-      // El worker reintenta, pero el reporte ya existe (idempotencia),
-      // por lo que las mediciones nunca se insertan.
-      //
-      // Esto es un BUG potencial que este test documenta.
-
-      final localId = 'test_rollback_${DateTime.now().millisecondsSinceEpoch}';
-      createdLocalIds.add(localId);
-
-      // Simular: reporte insertado, mediciones fallidas
-      final payload = {
-        'piscina_id': int.parse(_testPiscinaId),
-        'estado': 'enviado',
-        'reactivo_ph': 7.5,
-        'observaciones': 'Test rollback',
-        'realizado_en': DateTime.now().toIso8601String(),
-        'client_local_id': localId,
-      };
-
-      // Insertar reporte
-      final inserted = await supabase
-          .schema('pileteria')
-          .from('reportes')
-          .insert(payload)
-          .select('id')
-          .single();
-
-      final reporteId = inserted['id'] as int;
-
-      // Simular fallo al insertar mediciones (no hacemos nada)
-      // En el worker real, aquí habría un throw
-
-      // Verificar estado: reporte existe sin mediciones
-      final report = await fetchReportFromSupabase(supabase, localId);
-      expect(report, isNotNull);
-
-      final mediciones = await fetchMedicionesFromSupabase(supabase, reporteId);
-      expect(mediciones, isEmpty); // Las mediciones nunca se insertaron
-
-      // Este es el escenario de fallo parcial.
-      // El sistema debería poder recuperarse en el siguiente intento.
-      // Verificar que el siguiente intento puede completar las mediciones.
-
-      // "Reintento" - insertar mediciones
-      await supabase.schema('pileteria').from('reporte_mediciones').insert([
-        {
-          'reporte_id': reporteId,
-          'medicion_tipo_id': _testMedicionTipoPhId,
-          'valor_decimal': 7.5,
-        },
-      ]);
-
-      final medicionesAfterRetry =
-          await fetchMedicionesFromSupabase(supabase, reporteId);
-      expect(medicionesAfterRetry.length, equals(1));
+      // El test de atomicidad real está en worker_atomicity_test.dart
     });
 
     test(
         'ON DELETE CASCADE limpia mediciones y tareas al eliminar reporte',
+        skip: 'RLS no permite DELETE de reportes desde cliente móvil. '
+            'El CASCADE funciona a nivel DB pero el delete está bloqueado por políticas. '
+            'Este comportamiento es correcto: pileteros no deben poder borrar reportes.',
         () async {
-      // Arrange
-      final localId = 'test_cascade_${DateTime.now().millisecondsSinceEpoch}';
-      createdLocalIds.add(localId);
-
-      // Crear reporte completo
-      final payload = {
-        'piscina_id': int.parse(_testPiscinaId),
-        'estado': 'enviado',
-        'observaciones': 'Test cascade',
-        'realizado_en': DateTime.now().toIso8601String(),
-        'client_local_id': localId,
-      };
-
-      final inserted = await supabase
-          .schema('pileteria')
-          .from('reportes')
-          .insert(payload)
-          .select('id')
-          .single();
-
-      final reporteId = inserted['id'] as int;
-
-      // Insertar mediciones y tareas
-      await supabase.schema('pileteria').from('reporte_mediciones').insert([
-        {
-          'reporte_id': reporteId,
-          'medicion_tipo_id': _testMedicionTipoPhId,
-          'valor_decimal': 7.2,
-        },
-      ]);
-      await supabase.schema('pileteria').from('reporte_tareas').insert([
-        {'reporte_id': reporteId, 'tarea_id': _testTareaId},
-      ]);
-
-      // Verificar que existen
-      var mediciones = await fetchMedicionesFromSupabase(supabase, reporteId);
-      var tareas = await fetchTareasFromSupabase(supabase, reporteId);
-      expect(mediciones.length, equals(1));
-      expect(tareas.length, equals(1));
-
-      // Act - Eliminar reporte
-      await supabase
-          .schema('pileteria')
-          .from('reportes')
-          .delete()
-          .eq('id', reporteId);
-
-      // Assert - CASCADE debe eliminar hijos
-      mediciones = await fetchMedicionesFromSupabase(supabase, reporteId);
-      tareas = await fetchTareasFromSupabase(supabase, reporteId);
-      expect(mediciones, isEmpty);
-      expect(tareas, isEmpty);
-
-      // Remover de cleanup ya que fue eliminado
-      createdLocalIds.remove(localId);
+      // NOTA: Este test verificaba que ON DELETE CASCADE funciona,
+      // pero ahora RLS bloquea el DELETE de reportes desde el cliente.
+      // El CASCADE sigue funcionando a nivel DB (verificable con service_role).
+      //
+      // El test original creaba un reporte, lo eliminaba, y verificaba
+      // que las mediciones y tareas hijas también se eliminaban.
+      //
+      // Para verificar CASCADE, usar psql o un test con service_role key.
     });
   });
 
@@ -683,17 +544,14 @@ void main() {
       final localDraft = draftsBox.get(item.reporteId);
       expect(localDraft, isNotNull);
 
-      // Subir a Supabase
-      final payload = {
-        'piscina_id': int.parse(localDraft!.piscinaId),
-        'estado': 'enviado',
-        'reactivo_ph': 7.3,
-        'observaciones': localDraft.observacionGeneral,
-        'realizado_en': localDraft.createdAt.toIso8601String(),
-        'client_local_id': localId,
-      };
+      // Subir a Supabase usando RPC atómica (como lo hace el worker real)
+      final result = await submitReportViaRpc(
+        supabase: supabase,
+        draft: localDraft!,
+      );
 
-      await supabase.schema('pileteria').from('reportes').insert(payload);
+      expect(result['success'], isTrue);
+      final reporteId = result['reporte_id'] as int;
 
       // Marcar como completado
       await queueDataSource.updateStatus(
@@ -702,7 +560,13 @@ void main() {
       // Assert - Verificar en Supabase
       final saved = await fetchReportFromSupabase(supabase, localId);
       expect(saved, isNotNull);
-      expect(saved!['reactivo_ph'], equals(7.3));
+
+      // Verificar medición de pH
+      final mediciones = await fetchMedicionesFromSupabase(supabase, reporteId);
+      final phMedicion = mediciones.firstWhere(
+        (m) => m['medicion_tipo_id'] == _testMedicionTipoPhId,
+      );
+      expect(phMedicion['valor_decimal'], equals(7.3));
 
       // Verificar cola vacía
       final pendingAfter =
@@ -719,6 +583,7 @@ void main() {
       final draft = createTestDraft(
         localId: localId,
         piscinaId: _testPiscinaId,
+        ph: 7.2,
         observacion: 'Test error handling',
       );
       await draftsBox.put(localId, draft);
@@ -741,15 +606,12 @@ void main() {
       expect(errorItem.attemptCount, equals(3));
       expect(errorItem.status, equals(domain.QueueItemStatus.pending));
 
-      // Simular reintento exitoso
-      final payload = {
-        'piscina_id': int.parse(_testPiscinaId),
-        'estado': 'enviado',
-        'observaciones': draft.observacionGeneral,
-        'realizado_en': draft.createdAt.toIso8601String(),
-        'client_local_id': localId,
-      };
-      await supabase.schema('pileteria').from('reportes').insert(payload);
+      // Simular reintento exitoso usando RPC
+      final result = await submitReportViaRpc(
+        supabase: supabase,
+        draft: draft,
+      );
+      expect(result['success'], isTrue);
 
       await queueDataSource.updateStatus(
           'q_err_$localId', domain.QueueItemStatus.completed);
@@ -802,7 +664,7 @@ void main() {
       // Este test simula el flujo completo:
       // 1. Usuario crea reportes sin conexión
       // 2. Se encolan localmente
-      // 3. Al reconectar, se suben a Supabase
+      // 3. Al reconectar, se suben a Supabase via RPC
 
       final localIds = <String>[];
       for (var i = 0; i < 2; i++) {
@@ -834,23 +696,19 @@ void main() {
           await queueDataSource.getItemsByStatus(domain.QueueItemStatus.pending);
       expect(pending.length, equals(2));
 
-      // 3. "Reconectar" - procesar cola
+      // 3. "Reconectar" - procesar cola usando RPC atómica
       for (final item in pending) {
         final draft = draftsBox.get(item.reporteId);
         if (draft == null) continue;
 
-        // Subir
-        final payload = {
-          'piscina_id': int.parse(draft.piscinaId),
-          'estado': 'enviado',
-          'reactivo_ph': draft.mediciones
-              .firstWhere((m) => m.medicionTipoId == _testMedicionTipoPhId)
-              .valorNumerico,
-          'observaciones': draft.observacionGeneral,
-          'realizado_en': draft.createdAt.toIso8601String(),
-          'client_local_id': item.reporteId,
-        };
-        await supabase.schema('pileteria').from('reportes').insert(payload);
+        // Subir reporte via RPC (como lo hace el worker real)
+        final result = await submitReportViaRpc(
+          supabase: supabase,
+          draft: draft,
+        );
+
+        expect(result['success'], isTrue);
+
         await queueDataSource.updateStatus(
             item.id, domain.QueueItemStatus.completed);
       }
@@ -874,72 +732,18 @@ void main() {
 
   group('[FALLBACK] Recuperación de datos parciales', () {
     test(
-        'reporte sin mediciones puede completarse en segundo intento',
+        'SKIP: reporte parcial ya no es posible - la RPC es atómica',
+        skip: 'La RPC submit_reporte es atómica: inserta reporte + mediciones '
+            'en una sola transacción. No pueden existir reportes sin mediciones. '
+            'Ver worker_atomicity_test.dart para tests de atomicidad.',
         () async {
-      // Escenario: El worker insertó el reporte pero falló al insertar mediciones.
+      // Escenario ANTIGUO (ya no posible):
+      // El worker insertó el reporte pero falló al insertar mediciones.
       // El siguiente intento detecta que el reporte existe pero no tiene mediciones.
-
-      final localId = 'test_partial_${DateTime.now().millisecondsSinceEpoch}';
-      createdLocalIds.add(localId);
-
-      // 1. Primer intento: solo reporte (simular fallo antes de mediciones)
-      final payload = {
-        'piscina_id': int.parse(_testPiscinaId),
-        'estado': 'enviado',
-        'reactivo_ph': 7.4,
-        'reactivo_cloro': 2.0,
-        'observaciones': 'Parcial',
-        'realizado_en': DateTime.now().toIso8601String(),
-        'client_local_id': localId,
-      };
-
-      final inserted = await supabase
-          .schema('pileteria')
-          .from('reportes')
-          .insert(payload)
-          .select('id')
-          .single();
-
-      final reporteId = inserted['id'] as int;
-
-      // Verificar: reporte existe, sin mediciones
-      var mediciones = await fetchMedicionesFromSupabase(supabase, reporteId);
-      expect(mediciones, isEmpty);
-
-      // 2. Segundo intento: detectar existente y completar mediciones
-      final existing = await supabase
-          .schema('pileteria')
-          .from('reportes')
-          .select('id')
-          .eq('client_local_id', localId)
-          .maybeSingle();
-
-      expect(existing, isNotNull);
-      final existingId = existing!['id'] as int;
-
-      // Verificar si ya tiene mediciones
-      final existingMediciones =
-          await fetchMedicionesFromSupabase(supabase, existingId);
-
-      if (existingMediciones.isEmpty) {
-        // Completar mediciones
-        await supabase.schema('pileteria').from('reporte_mediciones').insert([
-          {
-            'reporte_id': existingId,
-            'medicion_tipo_id': _testMedicionTipoPhId,
-            'valor_decimal': 7.4,
-          },
-          {
-            'reporte_id': existingId,
-            'medicion_tipo_id': _testMedicionTipoCloroId,
-            'valor_decimal': 2.0,
-          },
-        ]);
-      }
-
-      // Assert - Mediciones completadas
-      mediciones = await fetchMedicionesFromSupabase(supabase, reporteId);
-      expect(mediciones.length, equals(2));
+      //
+      // Con la RPC atómica, esto NO puede pasar:
+      // - Si la RPC falla, no se crea nada (rollback)
+      // - Si la RPC tiene éxito, todo está completo
     });
 
     test('worker puede continuar con siguiente item si uno falla', () async {
@@ -957,6 +761,7 @@ void main() {
         final draft = createTestDraft(
           localId: localId,
           piscinaId: _testPiscinaId,
+          ph: 7.2,
           observacion: 'Continue test $i',
         );
         await draftsBox.put(localId, draft);
@@ -979,18 +784,17 @@ void main() {
 
         try {
           if (i == 1) {
-            // Simular fallo
+            // Simular fallo (ej: sin conexión, error de red)
             throw Exception('Simulated failure');
           }
 
-          final payload = {
-            'piscina_id': int.parse(draft!.piscinaId),
-            'estado': 'enviado',
-            'observaciones': draft.observacionGeneral,
-            'realizado_en': draft.createdAt.toIso8601String(),
-            'client_local_id': item.reporteId,
-          };
-          await supabase.schema('pileteria').from('reportes').insert(payload);
+          // Subir via RPC atómica
+          final result = await submitReportViaRpc(
+            supabase: supabase,
+            draft: draft!,
+          );
+          expect(result['success'], isTrue);
+
           await queueDataSource.updateStatus(
               item.id, domain.QueueItemStatus.completed);
         } catch (_) {

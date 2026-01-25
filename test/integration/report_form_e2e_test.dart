@@ -78,7 +78,16 @@ Future<Map<String, dynamic>?> fetchReportFromSupabase(
   return await supabase
       .schema('pileteria')
       .from('reportes')
-      .select('*')
+      .select('''
+        id,
+        piscina_id,
+        piletero_id,
+        estado,
+        observaciones,
+        realizado_en,
+        client_local_id,
+        created_at
+      ''')
       .eq('client_local_id', clientLocalId)
       .maybeSingle();
 }
@@ -381,32 +390,6 @@ void main() {
         final draftToUpload = draftsBox.get(localId)!;
 
         // Construir payload igual que el worker
-        double? reactivoPh;
-        double? reactivoCloro;
-        double? salPpm;
-        double? temperatura;
-        int? porcentajeProduccion;
-
-        for (final medicion in draftToUpload.mediciones) {
-          switch (medicion.medicionTipoId) {
-            case 1:
-              reactivoPh = medicion.valorNumerico;
-              break;
-            case 2:
-              reactivoCloro = medicion.valorNumerico;
-              break;
-            case 3:
-              salPpm = medicion.valorNumerico;
-              break;
-            case 5:
-              temperatura = medicion.valorNumerico;
-              break;
-            case 4:
-              porcentajeProduccion = medicion.valorNumerico?.toInt();
-              break;
-          }
-        }
-
         final medicionesArray = draftToUpload.mediciones.map((m) => {
           'medicion_tipo_id': m.medicionTipoId,
           'valor_decimal': m.valorNumerico,
@@ -433,11 +416,6 @@ void main() {
           'p_piscina_id': int.tryParse(draftToUpload.piscinaId) ?? 0,
           'p_client_local_id': localId,
           'p_estado': 'enviado',
-          'p_reactivo_ph': reactivoPh,
-          'p_reactivo_cloro': reactivoCloro,
-          'p_sal_ppm': salPpm,
-          'p_temperatura': temperatura,
-          'p_porcentaje_produccion': porcentajeProduccion,
           'p_observaciones': draftToUpload.observacionGeneral,
           'p_realizado_en': draftToUpload.createdAt.toIso8601String(),
           'p_mediciones': medicionesArray,
@@ -471,10 +449,6 @@ void main() {
         expect(savedReport!['id'], equals(reporteId));
         expect(savedReport['piscina_id'], equals(1));
         expect(savedReport['estado'], equals('enviado'));
-        expect(savedReport['reactivo_ph'], equals(7.2));
-        expect(savedReport['reactivo_cloro'], equals(1.5));
-        expect(savedReport['sal_ppm'], equals(3200));
-        expect(savedReport['temperatura'], equals(28.5));
         expect(savedReport['observaciones'], contains('editado'));
         print('  ✓ Reporte principal verificado');
 
@@ -569,11 +543,10 @@ void main() {
         'p_piscina_id': int.tryParse(draft.piscinaId) ?? 0,
         'p_client_local_id': localId,
         'p_estado': 'enviado',
-        'p_reactivo_ph': 7.0,
         'p_observaciones': draft.observacionGeneral,
         'p_realizado_en': draft.createdAt.toIso8601String(),
         'p_mediciones': [
-          {'medicion_tipo_id': 1, 'valor_decimal': 7.0},
+          {'medicion_tipo_id': 1, 'valor_decimal': 7.0, 'valor_entero': null, 'valor_enum': null},
         ],
         'p_tareas': <Map<String, dynamic>>[],
         'p_items': <Map<String, dynamic>>[],
@@ -620,15 +593,15 @@ void main() {
         'p_realizado_en': DateTime.now().toIso8601String(),
         'p_mediciones': [
           // Decimal (pH)
-          {'medicion_tipo_id': 1, 'valor_decimal': 7.35},
+          {'medicion_tipo_id': 1, 'valor_decimal': 7.35, 'valor_entero': null, 'valor_enum': null},
           // Decimal (cloro)
-          {'medicion_tipo_id': 2, 'valor_decimal': 2.1},
+          {'medicion_tipo_id': 2, 'valor_decimal': 2.1, 'valor_entero': null, 'valor_enum': null},
           // Entero grande (sal ppm)
-          {'medicion_tipo_id': 3, 'valor_decimal': 3500},
+          {'medicion_tipo_id': 3, 'valor_decimal': 3500, 'valor_entero': null, 'valor_enum': null},
           // Porcentaje como entero
-          {'medicion_tipo_id': 4, 'valor_decimal': 85},
+          {'medicion_tipo_id': 4, 'valor_decimal': 85, 'valor_entero': null, 'valor_enum': null},
           // Temperatura decimal
-          {'medicion_tipo_id': 5, 'valor_decimal': 27.8},
+          {'medicion_tipo_id': 5, 'valor_decimal': 27.8, 'valor_entero': null, 'valor_enum': null},
         ],
         'p_tareas': <Map<String, dynamic>>[],
         'p_items': <Map<String, dynamic>>[],
