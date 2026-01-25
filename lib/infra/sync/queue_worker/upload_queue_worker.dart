@@ -13,7 +13,6 @@ import '../../storage/adapters/adapters.dart';
 import '../../storage/hive_config.dart';
 import '../../storage/worker_supabase_client.dart';
 import 'connectivity_waiter.dart';
-import 'draft_cleaner.dart';
 import 'item_processor.dart';
 import 'worker_notifications.dart';
 import 'worker_state.dart';
@@ -24,7 +23,11 @@ import 'worker_state.dart';
 /// - **Wake/Sleep**: Duerme cuando no hay items, despierta cuando se agrega uno.
 /// - **Connectivity Wait**: Espera conexión con backoff + jitter (max 5min).
 /// - **Notifications**: Muestra estado en notificaciones del sistema.
-/// - **Draft Cleanup**: Elimina drafts después de subida exitosa.
+/// - **Queue Cleanup**: Elimina items de cola después de subida exitosa.
+///
+/// **Nota**: Los drafts se eliminan desde la UI (PoolsListView) cuando el usuario
+/// completa todas las piscinas, no desde el worker. Esto mantiene la responsabilidad
+/// de limpieza en la capa de presentación.
 class UploadQueueWorker {
   UploadQueueWorker._();
 
@@ -258,12 +261,9 @@ class UploadQueueWorker {
       }
     }
 
-    // Cleanup: eliminar drafts de los exitosos
+    // Cleanup: eliminar items completados de la cola
     if (completedLocalIds.isNotEmpty) {
-      await DraftCleaner.deleteMultiple(
-        localIds: completedLocalIds,
-        draftsBox: draftsBox,
-      );
+      await _deleteCompletedQueueItems(queueBox, completedLocalIds);
     }
 
     // Mostrar notificación final
@@ -285,6 +285,25 @@ class UploadQueueWorker {
   void _resetStats() {
     _successCount = 0;
     _failedCount = 0;
+  }
+
+  /// Elimina items completados de la cola.
+  Future<void> _deleteCompletedQueueItems(
+    Box<QueueItemModel> queueBox,
+    List<String> completedLocalIds,
+  ) async {
+    for (final localId in completedLocalIds) {
+      // Buscar y eliminar el item por localId
+      final keyToDelete = queueBox.keys.cast<String?>().firstWhere(
+        (key) => queueBox.get(key)?.localId == localId,
+        orElse: () => null,
+      );
+      if (keyToDelete != null) {
+        await queueBox.delete(keyToDelete);
+        // ignore: avoid_print
+        print('[UploadQueueWorker] Queue item eliminado: $localId');
+      }
+    }
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -450,12 +469,18 @@ Future<bool> uploadQueueWorkerTask() async {
       }
     }
 
-    // Cleanup drafts
+    // Cleanup: eliminar items completados de la cola
     if (completedLocalIds.isNotEmpty) {
-      await DraftCleaner.deleteMultiple(
-        localIds: completedLocalIds,
-        draftsBox: draftsBox,
-      );
+      for (final localId in completedLocalIds) {
+        // Buscar y eliminar el item por localId
+        final keyToDelete = queueBox.keys.cast<String?>().firstWhere(
+          (key) => queueBox.get(key)?.localId == localId,
+          orElse: () => null,
+        );
+        if (keyToDelete != null) {
+          await queueBox.delete(keyToDelete);
+        }
+      }
     }
 
     // Notificación final
