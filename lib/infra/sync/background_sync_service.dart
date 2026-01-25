@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:workmanager/workmanager.dart';
 
@@ -255,11 +256,16 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
     // ignore: avoid_print
     print('[GPG/Worker] Found $pendingCount pending items, proceeding with upload');
 
+    // Inicializar notificaciones
+    await _initWorkerNotifications();
+    await _showUploadingNotification(0, pendingCount);
+
     // 1. Inicializar auth para el worker (solo si hay pendientes)
     final supabase = await WorkerSupabaseClient.initialize();
     if (supabase == null) {
       // ignore: avoid_print
       print('[GPG/Worker] No se pudo autenticar - saltando upload');
+      await _cancelNotification();
       await queueBox.close();
       return true; // No es error, simplemente no hay auth
     }
@@ -287,10 +293,15 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
 
     var successCount = 0;
     var errorCount = 0;
+    var processedCount = 0;
 
     // 5. Procesar cada item LEYENDO DEL PAYLOAD
     for (final model in pendingModels) {
       try {
+        // Actualizar notificación de progreso
+        processedCount++;
+        await _showUploadingNotification(processedCount, pendingModels.length);
+        
         // ignore: avoid_print
         print('[GPG/Worker] Processing item: ${model.id}');
 
@@ -426,6 +437,15 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
     await mappingsBox.close();
     await WorkerSupabaseClient.close();
 
+    // 7. Mostrar notificación final
+    if (successCount > 0) {
+      await _showSuccessNotification(successCount);
+    } else if (errorCount > 0) {
+      await _showErrorNotification('$errorCount reportes fallaron');
+    } else {
+      await _cancelNotification();
+    }
+
     // ignore: avoid_print
     print('[GPG/Worker] Upload complete: $successCount success, $errorCount errors');
 
@@ -433,6 +453,7 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
   } catch (e) {
     // ignore: avoid_print
     print('[GPG/Worker] Error processing upload: $e');
+    await _showErrorNotification('Error: $e');
     await WorkerSupabaseClient.close();
     return false;
   }
@@ -531,4 +552,113 @@ Future<bool> _processDraftCleanupTask() async {
     print('[GPG/Worker] Error cleaning drafts: $e');
     return false;
   }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// NOTIFICACIONES DEL WORKER
+// ══════════════════════════════════════════════════════════════════════════════
+
+FlutterLocalNotificationsPlugin? _notificationsPlugin;
+const _notificationChannelId = 'gpg_upload_channel';
+const _notificationChannelName = 'Subida de Reportes';
+const _notificationId = 100;
+
+/// Inicializa el plugin de notificaciones en el worker isolate.
+Future<void> _initWorkerNotifications() async {
+  if (_notificationsPlugin != null) return;
+  
+  _notificationsPlugin = FlutterLocalNotificationsPlugin();
+  
+  const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+  const initSettings = InitializationSettings(android: androidSettings);
+  
+  await _notificationsPlugin!.initialize(initSettings);
+  
+  // Crear canal en Android
+  if (Platform.isAndroid) {
+    const channel = AndroidNotificationChannel(
+      _notificationChannelId,
+      _notificationChannelName,
+      description: 'Estado de subida de reportes',
+      importance: Importance.low,
+      showBadge: false,
+    );
+    
+    await _notificationsPlugin!
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>()
+        ?.createNotificationChannel(channel);
+  }
+}
+
+/// Muestra notificación de progreso de subida.
+Future<void> _showUploadingNotification(int current, int total) async {
+  if (_notificationsPlugin == null) return;
+  
+  final androidDetails = AndroidNotificationDetails(
+    _notificationChannelId,
+    _notificationChannelName,
+    channelDescription: 'Estado de subida de reportes',
+    importance: Importance.low,
+    priority: Priority.low,
+    ongoing: true,
+    showProgress: true,
+    maxProgress: total,
+    progress: current,
+    onlyAlertOnce: true,
+  );
+  
+  await _notificationsPlugin!.show(
+    _notificationId,
+    'Subiendo reportes',
+    '$current de $total',
+    NotificationDetails(android: androidDetails),
+  );
+}
+
+/// Muestra notificación de éxito.
+Future<void> _showSuccessNotification(int count) async {
+  if (_notificationsPlugin == null) return;
+  
+  const androidDetails = AndroidNotificationDetails(
+    _notificationChannelId,
+    _notificationChannelName,
+    channelDescription: 'Estado de subida de reportes',
+    importance: Importance.defaultImportance,
+    priority: Priority.defaultPriority,
+    ongoing: false,
+  );
+  
+  await _notificationsPlugin!.show(
+    _notificationId,
+    'Reportes subidos',
+    count == 1 ? '1 reporte enviado correctamente' : '$count reportes enviados correctamente',
+    const NotificationDetails(android: androidDetails),
+  );
+}
+
+/// Muestra notificación de error.
+Future<void> _showErrorNotification(String message) async {
+  if (_notificationsPlugin == null) return;
+  
+  const androidDetails = AndroidNotificationDetails(
+    _notificationChannelId,
+    _notificationChannelName,
+    channelDescription: 'Estado de subida de reportes',
+    importance: Importance.defaultImportance,
+    priority: Priority.defaultPriority,
+    ongoing: false,
+  );
+  
+  await _notificationsPlugin!.show(
+    _notificationId,
+    'Error al subir reportes',
+    message,
+    const NotificationDetails(android: androidDetails),
+  );
+}
+
+/// Cancela la notificación.
+Future<void> _cancelNotification() async {
+  await _notificationsPlugin?.cancel(_notificationId);
 }
