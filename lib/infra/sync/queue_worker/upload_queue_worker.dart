@@ -64,6 +64,9 @@ class UploadQueueWorker {
     // ignore: avoid_print
     print('[UploadQueueWorker] Starting...');
 
+    // Configurar callback para acciones de notificación
+    WorkerNotifications.instance.onActionPressed = _handleNotificationAction;
+
     _resetStats();
     await _run();
   }
@@ -77,6 +80,9 @@ class UploadQueueWorker {
 
     _isRunning = false;
     _state = WorkerState.stopped;
+    
+    // Limpiar callback
+    WorkerNotifications.instance.onActionPressed = null;
 
     await _boxSubscription?.cancel();
     _boxSubscription = null;
@@ -89,8 +95,42 @@ class UploadQueueWorker {
 
     _wakeCompleter?.complete();
     _wakeCompleter = null;
+    
+    // Completar el retry completer si existe
+    _retryCompleter?.complete();
+    _retryCompleter = null;
 
     await WorkerNotifications.instance.cancel();
+  }
+  
+  /// Maneja acciones de la notificación.
+  void _handleNotificationAction(String actionId) {
+    // ignore: avoid_print
+    print('[UploadQueueWorker] Notification action: $actionId');
+    
+    if (actionId == NotificationActions.retryUpload) {
+      // El usuario quiere reintentar - despertar el worker
+      _forceRetry();
+    }
+  }
+  
+  /// Completer para forzar retry desde notificación.
+  Completer<void>? _retryCompleter;
+  
+  /// Fuerza un reintento inmediato (desde botón de notificación).
+  void _forceRetry() {
+    // ignore: avoid_print
+    print('[UploadQueueWorker] Force retry requested!');
+    
+    // Si estamos esperando conectividad pasivamente, completar el completer
+    if (_retryCompleter != null && !_retryCompleter!.isCompleted) {
+      _retryCompleter!.complete();
+    }
+    
+    // Si estamos dormidos, despertar
+    if (_state == WorkerState.sleeping) {
+      _wake();
+    }
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -164,6 +204,7 @@ class UploadQueueWorker {
 
   /// Espera pasivamente (sin polling) hasta que haya conectividad.
   /// Usa el listener de Connectivity para despertar cuando haya red.
+  /// También se despierta si el usuario toca "Reintentar" en la notificación.
   /// NO tiene timeout - espera indefinidamente hasta tener conexión.
   Future<void> _waitForConnectivityPassively(
     Box<QueueItemModel> queueBox,
@@ -179,6 +220,9 @@ class UploadQueueWorker {
 
     final completer = Completer<void>();
     StreamSubscription<List<ConnectivityResult>>? subscription;
+    
+    // Crear completer para retry manual desde notificación
+    _retryCompleter = Completer<void>();
 
     // Listener de conectividad - se dispara cuando cambia el estado de red
     subscription = Connectivity().onConnectivityChanged.listen((results) {
@@ -204,13 +248,18 @@ class UploadQueueWorker {
       }
     }
 
-    // Esperar indefinidamente hasta que haya conexión
-    // El worker en main isolate puede esperar forever - no hay problema
-    // porque el listener usa mínimos recursos (event-driven, no polling)
-    await completer.future;
+    // Esperar hasta que:
+    // 1. Haya conexión (completer)
+    // 2. El usuario toque "Reintentar" (_retryCompleter)
+    // Lo que ocurra primero
+    await Future.any([
+      completer.future,
+      _retryCompleter!.future,
+    ]);
 
     // Cleanup
     await subscription.cancel();
+    _retryCompleter = null;
     
     // ignore: avoid_print
     print('[UploadQueueWorker] Exiting passive connectivity wait');

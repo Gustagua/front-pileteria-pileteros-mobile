@@ -15,6 +15,16 @@ enum WorkerNotificationType {
   error,
 }
 
+/// Acciones de notificación.
+class NotificationActions {
+  static const String retryUpload = 'RETRY_UPLOAD';
+  static const String cancelUpload = 'CANCEL_UPLOAD';
+  static const String openApp = 'OPEN_APP';
+}
+
+/// Callback para acciones de notificación.
+typedef NotificationActionCallback = void Function(String actionId);
+
 /// Servicio de notificaciones para el worker.
 ///
 /// Diseñado para funcionar desde un isolate de background.
@@ -26,6 +36,10 @@ class WorkerNotifications {
 
   FlutterLocalNotificationsPlugin? _plugin;
   bool _initialized = false;
+  
+  /// Callback para acciones de notificación.
+  /// Se invoca cuando el usuario toca un botón de acción.
+  NotificationActionCallback? onActionPressed;
 
   static const _notificationId = 100;
   static const _channelId = 'gpg_upload_channel';
@@ -50,7 +64,10 @@ class WorkerNotifications {
       iOS: iosSettings,
     );
 
-    await _plugin!.initialize(initSettings);
+    await _plugin!.initialize(
+      initSettings,
+      onDidReceiveNotificationResponse: _handleNotificationResponse,
+    );
 
     // Crear canal en Android
     if (Platform.isAndroid) {
@@ -70,8 +87,20 @@ class WorkerNotifications {
 
     _initialized = true;
   }
+  
+  /// Maneja respuestas de notificación (toques y acciones).
+  void _handleNotificationResponse(NotificationResponse response) {
+    final actionId = response.actionId;
+    if (actionId != null && actionId.isNotEmpty) {
+      onActionPressed?.call(actionId);
+    } else if (response.notificationResponseType == 
+               NotificationResponseType.selectedNotification) {
+      // El usuario tocó la notificación (no un botón)
+      onActionPressed?.call(NotificationActions.openApp);
+    }
+  }
 
-  /// Muestra notificación de "Esperando conexión".
+  /// Muestra notificación de "Esperando conexión" con botón de reintentar.
   Future<void> showWaitingConnection({required int pendingCount}) async {
     await _show(
       title: 'Esperando conexión',
@@ -80,6 +109,13 @@ class WorkerNotifications {
           : '$pendingCount reportes pendientes de subir',
       ongoing: true,
       importance: Importance.low,
+      actions: [
+        const AndroidNotificationAction(
+          NotificationActions.retryUpload,
+          'Reintentar ahora',
+          showsUserInterface: true,
+        ),
+      ],
     );
   }
 
@@ -144,6 +180,7 @@ class WorkerNotifications {
     int progress = 0,
     int maxProgress = 100,
     Color? color,
+    List<AndroidNotificationAction>? actions,
   }) async {
     if (!_initialized || _plugin == null) return;
 
@@ -160,6 +197,7 @@ class WorkerNotifications {
       progress: progress,
       icon: '@mipmap/ic_launcher',
       color: color ?? const Color(0xFF00ACC1), // GustaguaColors.primaryCyan
+      actions: actions,
     );
 
     const iosDetails = DarwinNotificationDetails(
