@@ -454,6 +454,7 @@ class ServiceLocator {
     _reportRepository = ReportRepositoryImpl(
       localDataSource: _reportLocalDataSource,
       queueRepository: _queueRepository,
+      remoteDataSource: _reportRemoteDataSource,
     );
 
     // Servicio centralizado de drafts
