@@ -3,6 +3,7 @@ import 'package:gustagua_core/gustagua_core.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../../../infra/logging/console_logger.dart';
 
 /// Vista de detalle de un reporte existente (solo lectura).
 /// 
@@ -27,6 +28,7 @@ class ReportDetailView extends StatefulWidget {
 }
 
 class _ReportDetailViewState extends State<ReportDetailView> {
+  final _logger = ConsoleLogger(tag: 'ReportDetail');
   bool _isLoading = true;
   String? _error;
   late Reporte _reporte;
@@ -41,32 +43,37 @@ class _ReportDetailViewState extends State<ReportDetailView> {
 
   /// Carga el reporte completo con todos los datos relacionados.
   Future<void> _loadFullReport() async {
-    debugPrint('[ReportDetail] Cargando reporte id=${_reporte.id}');
+    _logger.debug('Loading full report', ctx: {'id': _reporte.id});
     
     try {
       final reportRepo = sl.reportRepository;
-      debugPrint('[ReportDetail] Llamando getReporteById(${_reporte.id})');
+      _logger.debug('Calling getReporteById', ctx: {'id': _reporte.id});
       
       final result = await reportRepo.getReporteById(_reporte.id.toString());
 
-      debugPrint('[ReportDetail] Resultado obtenido: ${result.isSuccess ? 'SUCCESS' : 'FAILURE'}');
+      _logger.debug('Result received', ctx: {
+        'isSuccess': result.isSuccess,
+      });
 
       if (mounted) {
         result.when(
           success: (fullReport) {
-            debugPrint('[ReportDetail] Reporte cargado:');
-            debugPrint('  - piscinaNombre: ${fullReport.piscinaNombre}');
-            debugPrint('  - cuentaNombre: ${fullReport.cuentaNombre}');
-            debugPrint('  - imagenes: ${fullReport.imagenes?.length ?? 0}');
-            debugPrint('  - items: ${fullReport.items?.length ?? 0}');
-            debugPrint('  - tareas: ${fullReport.tareas?.length ?? 0}');
+            _logger.debug('Report loaded', ctx: {
+              'piscinaNombre': fullReport.piscinaNombre,
+              'cuentaNombre': fullReport.cuentaNombre,
+              'imagenesCount': fullReport.imagenes?.length ?? 0,
+              'itemsCount': fullReport.items?.length ?? 0,
+              'tareasCount': fullReport.tareas?.length ?? 0,
+            });
             setState(() {
               _reporte = fullReport;
               _isLoading = false;
             });
           },
           failure: (failure) {
-            debugPrint('[ReportDetail] ERROR: ${failure.message}');
+            _logger.warn('Failed to load report', ctx: {
+              'message': failure.message,
+            });
             setState(() {
               _error = failure.message;
               _isLoading = false;
@@ -75,8 +82,7 @@ class _ReportDetailViewState extends State<ReportDetailView> {
         );
       }
     } catch (e, st) {
-      debugPrint('[ReportDetail] EXCEPTION: $e');
-      debugPrint('[ReportDetail] StackTrace: $st');
+      _logger.error('Exception loading report', exception: e, stackTrace: st);
       if (mounted) {
         setState(() {
           _error = e.toString();

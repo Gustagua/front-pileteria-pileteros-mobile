@@ -11,6 +11,7 @@ import '../../../../domain/entities/photo_item.dart';
 import '../../../../domain/entities/producto_usado.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
+import '../../../../infra/logging/console_logger.dart';
 import '../../../../infra/storage/adapters/report_draft_model.dart';
 
 /// Estado del formulario de reporte.
@@ -50,6 +51,7 @@ class ReportFormViewModel extends ChangeNotifier {
   final CatalogRepository _catalogRepository;
   final ReportDraftService _draftService;
   final ImagePicker _imagePicker = ImagePicker();
+  final ConsoleLogger _logger = ConsoleLogger(tag: 'ReportFormVM');
   
   final String piscinaId;
   final String cuentaId;
@@ -425,8 +427,10 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Actualiza el valor de una medición.
   void setMedicionValue(int medicionTipoId, double? value) {
-    // ignore: avoid_print
-    print('[ViewModel] setMedicionValue: tipo=$medicionTipoId, value=$value');
+    _logger.debug('setMedicionValue', ctx: {
+      'medicionTipoId': medicionTipoId,
+      'value': value,
+    });
     _medicionValues[medicionTipoId.toString()] = value;
     _markChanged();
   }
@@ -555,10 +559,10 @@ class ReportFormViewModel extends ChangeNotifier {
       _currentDraftKey = draftKey;
       
       // DEBUG: Log raw values
-      // ignore: avoid_print
-      print('[ViewModel] saveDraft: _medicionValues=$_medicionValues');
-      // ignore: avoid_print
-      print('[ViewModel] saveDraft: _tareaCompletada=$_tareaCompletada');
+      _logger.debug('saveDraft: raw values', ctx: {
+        'medicionValues': _medicionValues.toString(),
+        'tareaCompletada': _tareaCompletada.toString(),
+      });
       
       // Construir listas de items actualizados
       final mediciones = _medicionValues.entries
@@ -571,8 +575,9 @@ class ReportFormViewModel extends ChangeNotifier {
               ))
           .toList();
       
-      // ignore: avoid_print
-      print('[ViewModel] saveDraft: mediciones construidas=${mediciones.length}');
+      _logger.debug('saveDraft: mediciones built', ctx: {
+        'count': mediciones.length,
+      });
       
       final tareas = _tareaCompletada.entries
           .map((e) => DraftTareaItem(
@@ -659,10 +664,10 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Envía el reporte para upload.
   Future<bool> submit() async {
-    // ignore: avoid_print
-    print('[ViewModel] submit() called');
-    // ignore: avoid_print
-    print('[ViewModel] submit: canSubmit=$canSubmit, _medicionValues=$_medicionValues');
+    _logger.debug('submit() called', ctx: {
+      'canSubmit': canSubmit,
+      'medicionValues': _medicionValues.toString(),
+    });
     
     if (!canSubmit) {
       _errorMessage = 'El reporte debe tener al menos una medición, tarea o foto';
@@ -672,11 +677,9 @@ class ReportFormViewModel extends ChangeNotifier {
     }
 
     // Primero guardar
-    // ignore: avoid_print
-    print('[ViewModel] submit: calling saveDraft...');
+    _logger.debug('submit: calling saveDraft');
     final saved = await saveDraft();
-    // ignore: avoid_print
-    print('[ViewModel] submit: saveDraft returned $saved');
+    _logger.debug('submit: saveDraft completed', ctx: {'saved': saved});
     if (!saved) return false;
 
     _state = ReportFormState.submitting;
@@ -686,8 +689,7 @@ class ReportFormViewModel extends ChangeNotifier {
       // Usar el key del draft actual (piscinaId_YYYYMMDD) como ID
       // El draft ya está guardado en el mismo box que usa ReportLocalDataSource
       final targetId = _currentDraftKey;
-      // ignore: avoid_print
-      print('[ViewModel] submit: targetId=$targetId');
+      _logger.debug('submit: determined target ID', ctx: {'targetId': targetId});
       if (targetId == null) {
         _errorMessage = 'Error: no se pudo determinar el ID del reporte';
         _state = ReportFormState.error;
@@ -696,8 +698,7 @@ class ReportFormViewModel extends ChangeNotifier {
       }
 
       // Usar submitReporte que marca como enviado y encola
-      // ignore: avoid_print
-      print('[ViewModel] submit: calling submitReporte($targetId)...');
+      _logger.debug('submit: calling submitReporte', ctx: {'targetId': targetId});
       final result = await _reportRepository.submitReporte(targetId);
       
       if (result.isFailure) {

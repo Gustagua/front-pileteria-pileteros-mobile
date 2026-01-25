@@ -1,9 +1,10 @@
 import 'dart:io';
 import 'dart:ui' show Color;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
+
+import '../logging/console_logger.dart';
 
 /// Servicio de notificaciones locales para mostrar estado de subida de reportes.
 ///
@@ -17,6 +18,7 @@ class NotificationService {
   
   static final NotificationService instance = NotificationService._();
   
+  final _logger = ConsoleLogger(tag: 'Notifications');
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   bool _isInitialized = false;
   
@@ -78,7 +80,7 @@ class NotificationService {
   void _onNotificationTapped(NotificationResponse response) {
     // El usuario tocó la notificación
     // Podríamos navegar a la vista de debug de cola
-    debugPrint('Notification tapped: ${response.payload}');
+    _logger.debug('Notification tapped', ctx: {'payload': response.payload});
   }
 
   /// Solicita permisos de notificación.
