@@ -166,7 +166,7 @@ class _LoginViewState extends State<LoginView> {
     final lusOk = await LusKeyService().verify(password);
 
     if (!lusOk) {
-      _showError('Contraseña incorrecta');
+      _showError('Contraseña incorrecta.\nUsa la misma contraseña que configuraste en tu primer acceso.');
       return;
     }
 
@@ -239,21 +239,74 @@ class _LoginViewState extends State<LoginView> {
   }
 
   String _parseAuthError(AuthException e) {
-    if (e.message.contains('Invalid login')) {
-      return 'Email o contraseña incorrectos';
+    final msg = e.message.toLowerCase();
+
+    // Credenciales inválidas
+    if (msg.contains('invalid login') || msg.contains('invalid credentials')) {
+      return 'Email o contraseña incorrectos. Verifica tus datos.';
     }
-    if (e.message.contains('Email not confirmed')) {
+
+    // Email no confirmado
+    if (msg.contains('email not confirmed')) {
       return 'Email no confirmado. Revisa tu bandeja de entrada.';
     }
-    return e.message;
+
+    // Usuario no encontrado
+    if (msg.contains('user not found')) {
+      return 'No existe una cuenta con este email.';
+    }
+
+    // Demasiados intentos
+    if (msg.contains('too many requests') || msg.contains('rate limit')) {
+      return 'Demasiados intentos. Espera unos minutos e intenta de nuevo.';
+    }
+
+    // Sesión expirada
+    if (msg.contains('session expired') || msg.contains('refresh token')) {
+      return 'Sesión expirada. Ingresa tus credenciales nuevamente.';
+    }
+
+    // Error genérico de auth
+    return 'Error de autenticación. Intenta nuevamente.';
   }
 
   String _parseGenericError(Object e) {
-    final msg = e.toString();
-    if (msg.contains('SocketException') || msg.contains('Failed host lookup')) {
-      return 'Sin conexión. El primer acceso requiere internet.';
+    final msg = e.toString().toLowerCase();
+
+    // Sin conexión a internet
+    if (msg.contains('socketexception') ||
+        msg.contains('failed host lookup') ||
+        msg.contains('network is unreachable') ||
+        msg.contains('connection refused')) {
+      return 'Sin conexión a internet.\nEl primer acceso requiere conexión para activar el modo offline.';
     }
-    return 'Error: $msg';
+
+    // Timeout
+    if (msg.contains('timeout') || msg.contains('timed out')) {
+      return 'La conexión tardó demasiado. Verifica tu internet e intenta de nuevo.';
+    }
+
+    // Error de servidor
+    if (msg.contains('500') ||
+        msg.contains('502') ||
+        msg.contains('503') ||
+        msg.contains('internal server')) {
+      return 'El servidor no está disponible. Intenta más tarde.';
+    }
+
+    // Error de certificado SSL
+    if (msg.contains('certificate') || msg.contains('handshake')) {
+      return 'Error de seguridad en la conexión. Verifica tu red.';
+    }
+
+    // PostgrestException (error de base de datos)
+    if (msg.contains('postgrest') || msg.contains('pgrst')) {
+      return 'Error del servidor. Si persiste, contacta soporte.';
+    }
+
+    // Error desconocido - no mostrar detalles técnicos al usuario
+    sl.logger.error('Login error no manejado', ctx: {'error': e.toString()});
+    return 'Ocurrió un error inesperado. Intenta nuevamente.';
   }
 
   @override
@@ -427,6 +480,7 @@ class _LoginViewState extends State<LoginView> {
   }
 }
 
+/// Banner de error con diseño prominente para errores de login.
 class _ErrorBanner extends StatelessWidget {
   const _ErrorBanner({required this.message});
 
@@ -437,23 +491,37 @@ class _ErrorBanner extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Container(
-      padding: const EdgeInsets.all(GustaguaSpacing.sm),
+      padding: const EdgeInsets.symmetric(
+        horizontal: GustaguaSpacing.md,
+        vertical: GustaguaSpacing.sm,
+      ),
       decoration: BoxDecoration(
-        color: theme.colorScheme.errorContainer.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(GustaguaRadius.sm),
+        color: theme.colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(GustaguaRadius.md),
+        border: Border.all(
+          color: theme.colorScheme.error.withValues(alpha: 0.3),
+          width: 1,
+        ),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.error_outline,
-            color: theme.colorScheme.error,
-            size: 20,
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(
+              Icons.error_outline_rounded,
+              color: theme.colorScheme.error,
+              size: 22,
+            ),
           ),
           const SizedBox(width: GustaguaSpacing.sm),
           Expanded(
             child: Text(
               message,
-              style: TextStyle(color: theme.colorScheme.error),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onErrorContainer,
+                height: 1.4,
+              ),
             ),
           ),
         ],
