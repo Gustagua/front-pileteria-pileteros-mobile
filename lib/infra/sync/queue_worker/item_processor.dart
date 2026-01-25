@@ -11,15 +11,21 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../domain/repositories/queue_repository.dart' as domain;
 import '../../storage/adapters/adapters.dart';
 import '../../storage/worker_supabase_client.dart';
+import 'image_uploader.dart';
 import 'worker_state.dart';
 
 /// Procesa items individuales de la cola.
 class ItemProcessor {
   ItemProcessor({
     required this.supabase,
-  });
+  }) : _imageUploader = ImageUploader(supabase: supabase);
 
   final SupabaseClient supabase;
+  final ImageUploader _imageUploader;
+
+  /// Callback para notificar imágenes omitidas por error definitivo.
+  /// Permite que el worker muestre notificaciones al usuario.
+  void Function(List<SkippedImage> skipped)? onImagesSkipped;
 
   /// Procesa un item individual.
   ///
@@ -43,7 +49,33 @@ class ItemProcessor {
       final payload = domain.ReportUploadPayload.deserialize(item.payload);
 
       // 1. Subir imágenes
-      final imageUrls = await _uploadImages(payload);
+      final imageResult = await _imageUploader.uploadAll(
+        localPaths: payload.fotosPaths,
+        reportLocalId: payload.localId,
+      );
+
+      // Manejar resultado de imágenes
+      final List<String> imageUrls;
+      switch (imageResult) {
+        case ImageUploadTransientError(:final reason, :final failedPath):
+          // Error transitorio: reintentar todo el item
+          return _handleTransient(
+            queueBox,
+            item,
+            'Error subiendo imagen ($failedPath): $reason',
+          );
+        case ImageUploadSuccess(:final urls):
+          imageUrls = urls;
+        case ImageUploadPartialSuccess(:final urls, :final skippedImages):
+          imageUrls = urls;
+          // Notificar imágenes omitidas
+          onImagesSkipped?.call(skippedImages);
+          // Log para debugging
+          for (final skipped in skippedImages) {
+            // ignore: avoid_print
+            print('[ItemProcessor] Imagen omitida: ${skipped.localPath} - ${skipped.reason}');
+          }
+      }
 
       // 2. Enviar via RPC
       final rpcPayload = _buildRpcPayload(payload, imageUrls);
@@ -82,52 +114,6 @@ class ItemProcessor {
     } catch (e) {
       return _handleUnknown(queueBox, item, e.toString());
     }
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // UPLOAD IMAGES
-  // ══════════════════════════════════════════════════════════════════════════
-
-  /// Sube imágenes a Storage. Lanza excepción si hay error de conexión.
-  ///
-  /// Errores de conexión (SocketException, Timeout) se propagan para
-  /// que el item se reintente completo. Otros errores (archivo no existe,
-  /// error de Storage) se ignoran y la imagen se omite.
-  Future<List<String>> _uploadImages(domain.ReportUploadPayload payload) async {
-    final urls = <String>[];
-
-    for (var i = 0; i < payload.fotosPaths.length; i++) {
-      final localPath = payload.fotosPaths[i];
-      final file = File(localPath);
-
-      if (!file.existsSync()) {
-        // ignore: avoid_print
-        print('[ItemProcessor] Imagen no existe, omitiendo: $localPath');
-        continue;
-      }
-
-      try {
-        final timestamp = DateTime.now().millisecondsSinceEpoch;
-        final ext = localPath.split('.').last.toLowerCase();
-        final remotePath = 'reportes/${payload.localId}/${timestamp}_$i.$ext';
-
-        await supabase.storage.from('reportes').upload(remotePath, file);
-        final url = supabase.storage.from('reportes').getPublicUrl(remotePath);
-        urls.add(url);
-      } on SocketException {
-        // Error de conexión: propagar para reintentar todo el item
-        rethrow;
-      } on TimeoutException {
-        // Timeout: propagar para reintentar todo el item
-        rethrow;
-      } catch (e) {
-        // Otros errores (Storage, permisos, etc): omitir imagen
-        // ignore: avoid_print
-        print('[ItemProcessor] Error subiendo imagen (no es conexión): $e');
-      }
-    }
-
-    return urls;
   }
 
   // ══════════════════════════════════════════════════════════════════════════
