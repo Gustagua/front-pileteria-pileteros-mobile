@@ -95,14 +95,16 @@ abstract class ImageUploadPort {
 
 ```dart
 enum DraftStatus {
-  notStarted,   // Recién creado
-  inProgress,   // Editando
-  finalized,    // Validado, en cola
-  uploading,    // Subiendo (worker activo)
-  submitted,    // Enviado exitosamente
-  error,        // Error permanente
+  empty,       // Recién creado, sin datos
+  inProgress,  // Editando, tiene datos
+  complete,    // Validado, listo para encolar
+  submitted,   // Enviado exitosamente
 }
 ```
+
+> **Nota**: Los estados `uploading` y `error` se manejan en `QueueItemModel`,
+> no en el draft. El draft representa datos del reporte, la cola representa
+> estado de envío.
 
 ---
 
@@ -114,18 +116,20 @@ enum DraftStatus {
 class ReportDraftModel {
   final String localId;
   final DraftStatus status;
-  final int? piletaId;
-  final int? pileteroId;
-  final List<String> localImagePaths;
-  final List<int> productoIds;      // stock.items usados
-  final List<int> tareaIds;         // Tareas completadas
-  final String? observaciones;
+  final String piscinaId;
+  final String cuentaId;
+  final List<DraftMedicionItem> mediciones;  // Mediciones flexibles
+  final List<DraftTareaItem> tareas;         // Tareas completadas
+  final List<String> fotosLocales;           // Paths locales
+  final String? observacionGeneral;
   final DateTime createdAt;
   final DateTime updatedAt;
-  final String? errorMessage;
   final int schemaVersion; // Para migraciones
 }
 ```
+
+> **Nota**: `pileteroId` no se almacena en el draft. Se establece
+> automáticamente en el servidor via `auth.uid()` al llamar la RPC.
 
 ### Box: `report_queue_box` (cifrada)
 
@@ -150,7 +154,7 @@ class QueueItemModel {
 ```dart
 class ExponentialBackoffPolicy implements RetryPolicyPort {
   static const baseDelay = Duration(seconds: 30);
-  static const maxDelay = Duration(minutes: 15);
+  static const maxDelay = Duration(minutes: 5);  // Max 5 minutos
   static const jitterPercent = 0.1; // ±10%
 
   @override

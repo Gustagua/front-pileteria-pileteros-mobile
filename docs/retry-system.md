@@ -75,47 +75,44 @@ En el contexto de GPG Mobile:
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-## Backoff Exponencial con Jitter
+## Backoff Exponencial
 
 ```
-Intento 1:  30s  ±3s   (27-33s)
-Intento 2:  60s  ±6s   (54-66s)
-Intento 3: 120s ±12s  (108-132s)
-Intento 4: 240s ±24s  (216-264s)
-Intento 5: 480s ±48s  (432-528s)
-Intento 6: 900s ±90s  (810-990s) ← Cap 15min
-Intento N: 900s ±90s  (siempre)
+Intento 1:  30s
+Intento 2:  60s
+Intento 3: 120s
+Intento 4: 240s
+Intento 5: 300s  ← Cap 5min
+Intento N: 300s  (siempre)
 ```
 
-**¿Por qué jitter?**
-- Evita "thundering herd" cuando muchos dispositivos reintentan al mismo tiempo
-- Si 100 usuarios pierden conexión, no queremos que todos reintenten exactamente a los 30s
+> **Nota**: No se implementa jitter actualmente. La simplicidad se
+> prioriza dado el bajo volumen esperado de usuarios concurrentes.
 
-## Flujo de Upload (Pseudo-Transaccional)
+## Flujo de Upload
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │                      UPLOAD PIPELINE                                 │
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                      │
-│  1. SUBIR TODAS LAS IMÁGENES A R2                                   │
+│  1. SUBIR IMÁGENES A STORAGE                                        │
 │     ┌──────────────────────────────────────────────┐                │
 │     │  Para cada imagen:                           │                │
-│     │    → Subir a Cloudflare R2                   │                │
-│     │    → Si falla → ABORTAR TODO                 │                │
-│     │    → Imagen idempotente por nombre           │                │
+│     │    → Subir a Supabase Storage                │                │
+│     │    → Si error CONEXIÓN → REINTENTAR TODO     │                │
+│     │    → Si error OTRO → omitir imagen           │                │
+│     │    → Nombre único por timestamp              │                │
 │     └──────────────────────────────────────────────┘                │
 │                          │                                           │
-│                          ▼ (solo si TODAS exitosas)                 │
-│  2. SUBIR REPORTE + TABLAS RELACIONADAS (transacción DB)            │
+│                          ▼ (continúa aunque falten imágenes)        │
+│  2. SUBIR REPORTE VIA RPC ATÓMICA                                   │
 │     ┌──────────────────────────────────────────────┐                │
-│     │  En una transacción:                         │                │
-│     │    → INSERT reporte principal                │                │
-│     │    → INSERT mediciones                       │                │
-│     │    → INSERT tareas completadas               │                │
-│     │    → INSERT productos usados                 │                │
-│     │    → INSERT referencias a imágenes           │                │
-│     │  Si 409 → TRATAR COMO ÉXITO                  │                │
+│     │  Llamar pileteria.submit_reporte():          │                │
+│     │    → Inserta reporte + mediciones + tareas   │                │
+│     │    → Todo en una transacción                 │                │
+│     │    → Idempotente por client_local_id         │                │
+│     │  Si already_exists → TRATAR COMO ÉXITO       │                │
 │     └──────────────────────────────────────────────┘                │
 │                          │                                           │
 │                          ▼                                           │
@@ -123,6 +120,7 @@ Intento N: 900s ±90s  (siempre)
 │     ┌──────────────────────────────────────────────┐                │
 │     │    → Guardar mapeo local_id → server_id      │                │
 │     │    → Marcar item como completed              │                │
+│     │    → Eliminar draft                          │                │
 │     │    → Notificar UI                            │                │
 │     └──────────────────────────────────────────────┘                │
 │                                                                      │
@@ -133,9 +131,9 @@ Intento N: 900s ±90s  (siempre)
 
 | Archivo | Propósito |
 |---------|-----------|
-| `lib/domain/core/result.dart` | Clases Failure con `isTransient` |
-| `lib/domain/core/retry_policy.dart` | Política de reintentos |
-| `lib/data/repositories/queue_repository_impl.dart` | Implementación del pipeline |
+| `lib/infra/sync/queue_worker/item_processor.dart` | Procesador de items |
+| `lib/infra/sync/queue_worker/upload_queue_worker.dart` | Worker principal |
+| `lib/domain/repositories/queue_repository.dart` | Interfaces y payloads |
 
 ## Failures y su Comportamiento
 
