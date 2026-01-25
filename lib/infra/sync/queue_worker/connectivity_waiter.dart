@@ -7,6 +7,10 @@ import 'dart:math';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 
+import '../../logging/worker_logger.dart';
+
+const _logger = WorkerLogger(tag: 'ConnectivityWaiter');
+
 /// Callback para notificar estado mientras espera conexión.
 typedef OnWaitingCallback = void Function(int secondsWaited, int attempt);
 
@@ -34,8 +38,7 @@ class ConnectivityWaiter {
     OnWaitingCallback? onWaiting,
     Duration? timeout,
   }) async {
-    // ignore: avoid_print
-    print('[ConnectivityWaiter] Starting waitForConnection...');
+    _logger.debug('Starting waitForConnection');
     
     final connectivity = Connectivity();
     final maxDuration = timeout ?? _maxWait;
@@ -47,20 +50,27 @@ class ConnectivityWaiter {
       final results = await connectivity.checkConnectivity();
       final hasConnection = results.any((r) => r != ConnectivityResult.none);
       
-      // ignore: avoid_print
-      print('[ConnectivityWaiter] Attempt $attempt: results=$results, hasConnection=$hasConnection');
+      _logger.debug('Connectivity check', ctx: {
+        'attempt': attempt,
+        'results': results.toString(),
+        'hasConnection': hasConnection,
+      });
 
       if (hasConnection) {
-        // ignore: avoid_print
-        print('[ConnectivityWaiter] Connection found after ${totalWaited.inSeconds}s');
+        _logger.info('Connection found', ctx: {
+          'totalWaitedSeconds': totalWaited.inSeconds,
+        });
         return true;
       }
 
       // Calcular delay con backoff exponencial + jitter
       final delay = _calculateDelay(attempt);
       
-      // ignore: avoid_print
-      print('[ConnectivityWaiter] No connection, waiting ${delay.inSeconds}s (attempt $attempt, total waited: ${totalWaited.inSeconds}s)');
+      _logger.debug('No connection, waiting', ctx: {
+        'delaySeconds': delay.inSeconds,
+        'attempt': attempt,
+        'totalWaitedSeconds': totalWaited.inSeconds,
+      });
 
       // Notificar
       onWaiting?.call(totalWaited.inSeconds, attempt);
@@ -71,8 +81,9 @@ class ConnectivityWaiter {
       attempt++;
     }
 
-    // ignore: avoid_print
-    print('[ConnectivityWaiter] Timeout after ${totalWaited.inSeconds}s');
+    _logger.warn('Timeout waiting for connection', ctx: {
+      'totalWaitedSeconds': totalWaited.inSeconds,
+    });
     return false;
   }
 

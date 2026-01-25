@@ -14,6 +14,7 @@ import 'package:workmanager/workmanager.dart';
 import '../../core/constants/workmanager_ids.dart';
 import '../../domain/repositories/queue_repository.dart' as domain;
 import '../logging/logger_port.dart';
+import '../logging/worker_logger.dart';
 import '../network/connectivity_service.dart';
 import '../storage/adapters/adapters.dart';
 import '../storage/hive_config.dart';
@@ -159,12 +160,14 @@ class BackgroundSyncService {
 /// Esta función debe ser top-level (no puede ser método de instancia).
 /// Se ejecuta en un isolate separado, por lo que debemos reinicializar
 /// todas las dependencias.
+/// Logger para uso dentro del isolate de Workmanager.
+const _workerLogger = WorkerLogger();
+
 @pragma('vm:entry-point')
 void _callbackDispatcher() {
   Workmanager().executeTask((taskName, inputData) async {
     try {
-      // ignore: avoid_print
-      print('[GPG/Worker] Starting task: $taskName');
+      _workerLogger.info('Starting task', ctx: {'task': taskName});
 
       // 1. Inicializar Hive para este isolate
       await Hive.initFlutter();
@@ -184,15 +187,16 @@ void _callbackDispatcher() {
           if (taskName.startsWith(WorkmanagerIds.reportUploadTask)) {
             return await _processReportUploadTask();
           }
-          // ignore: avoid_print
-          print('[GPG/Worker] Unknown task: $taskName');
+          _workerLogger.warn('Unknown task', ctx: {'task': taskName});
           return true;
       }
     } catch (e, st) {
-      // ignore: avoid_print
-      print('[GPG/Worker] Error in task $taskName: $e');
-      // ignore: avoid_print
-      print('[GPG/Worker] Stack trace: $st');
+      _workerLogger.error(
+        'Error in task',
+        exception: e,
+        stackTrace: st,
+        ctx: {'task': taskName},
+      );
       return false;
     } finally {
       await WorkerSupabaseClient.close();
@@ -242,15 +246,13 @@ void _registerHiveAdapters() {
 /// clasificación de errores (transitorios vs permanentes).
 Future<bool> _processReportUploadTask() async {
   try {
-    // ignore: avoid_print
-    print('[GPG/Worker] Processing report upload task');
+    _workerLogger.info('Processing report upload task');
 
     // 1. Abrir queue box y verificar si hay pendientes
     final queueBox = await Hive.openBox<QueueItemModel>(HiveBoxes.queue);
     final pendingItems = _getPendingItems(queueBox);
 
-    // ignore: avoid_print
-    print('[GPG/Worker] Found ${pendingItems.length} pending items');
+    _workerLogger.info('Found pending items', ctx: {'count': pendingItems.length});
 
     if (pendingItems.isEmpty) {
       await queueBox.close();
@@ -267,8 +269,7 @@ Future<bool> _processReportUploadTask() async {
     );
 
     if (!hasConnection) {
-      // ignore: avoid_print
-      print('[GPG/Worker] No connection after timeout, will retry later');
+      _workerLogger.warn('No connection after timeout, will retry later');
       await _WorkerNotifications.cancel();
       await queueBox.close();
       return false; // WorkManager reintentará
@@ -277,15 +278,13 @@ Future<bool> _processReportUploadTask() async {
     // 4. Inicializar Supabase
     final supabase = await WorkerSupabaseClient.initialize();
     if (supabase == null) {
-      // ignore: avoid_print
-      print('[GPG/Worker] Could not authenticate - skipping upload');
+      _workerLogger.info('Could not authenticate - skipping upload');
       await _WorkerNotifications.cancel();
       await queueBox.close();
       return true; // No es error, simplemente no hay auth
     }
 
-    // ignore: avoid_print
-    print('[GPG/Worker] Authenticated successfully');
+    _workerLogger.info('Authenticated successfully');
 
     // 5. Abrir boxes adicionales
     final mappingsBox = await Hive.openBox<dynamic>(HiveBoxes.mappings);
@@ -315,17 +314,24 @@ Future<bool> _processReportUploadTask() async {
         case _UploadSuccess(:final remoteId, :final alreadyExists):
           successCount++;
           completedIds.add(item.id);
-          // ignore: avoid_print
-          print('[GPG/Worker] Success: ${item.localId} -> $remoteId (exists: $alreadyExists)');
+          _workerLogger.info('Upload success', ctx: {
+            'local_id': item.localId,
+            'remote_id': remoteId,
+            'already_exists': alreadyExists,
+          });
 
         case _UploadRetryLater(:final reason):
-          // ignore: avoid_print
-          print('[GPG/Worker] Retry later: ${item.localId} - $reason');
+          _workerLogger.debug('Will retry later', ctx: {
+            'local_id': item.localId,
+            'reason': reason,
+          });
 
         case _UploadPermanentFailure(:final reason):
           failedCount++;
-          // ignore: avoid_print
-          print('[GPG/Worker] Permanent failure: ${item.localId} - $reason');
+          _workerLogger.warn('Permanent failure', ctx: {
+            'local_id': item.localId,
+            'reason': reason,
+          });
       }
     }
 
@@ -348,27 +354,28 @@ Future<bool> _processReportUploadTask() async {
 
     // 9. Notificar imágenes omitidas (si hay)
     if (skippedImages.isNotEmpty) {
-      // ignore: avoid_print
-      print('[GPG/Worker] ${skippedImages.length} images were skipped');
-      for (final skipped in skippedImages) {
-        // ignore: avoid_print
-        print('[GPG/Worker]   - ${skipped.localPath}: ${skipped.reason}');
-      }
+      _workerLogger.info('Images were skipped', ctx: {
+        'count': skippedImages.length,
+        'details': skippedImages.map((s) => '${s.localPath}: ${s.reason}').toList(),
+      });
     }
 
     // 10. Cerrar recursos
     await queueBox.close();
     await mappingsBox.close();
 
-    // ignore: avoid_print
-    print('[GPG/Worker] Upload complete: $successCount success, $failedCount errors');
+    _workerLogger.info('Upload complete', ctx: {
+      'success_count': successCount,
+      'failed_count': failedCount,
+    });
 
     return true;
   } catch (e, st) {
-    // ignore: avoid_print
-    print('[GPG/Worker] Error processing upload: $e');
-    // ignore: avoid_print
-    print('[GPG/Worker] Stack: $st');
+    _workerLogger.error(
+      'Error processing upload',
+      exception: e,
+      stackTrace: st,
+    );
     await _WorkerNotifications.showError(message: 'Error: $e');
     return false;
   }
@@ -638,13 +645,14 @@ Future<void> _deleteLocalImages(List<String> localPaths) async {
       final file = File(path);
       if (await file.exists()) {
         await file.delete();
-        // ignore: avoid_print
-        print('[GPG/Worker] Local image deleted: $path');
+        _workerLogger.debug('Local image deleted', ctx: {'path': path});
       }
     } catch (e) {
       // No es crítico
-      // ignore: avoid_print
-      print('[GPG/Worker] Error deleting local image: $path - $e');
+      _workerLogger.debug('Error deleting local image', ctx: {
+        'path': path,
+        'error': e.toString(),
+      });
     }
   }
 }
@@ -656,8 +664,7 @@ Future<void> _deleteLocalImages(List<String> localPaths) async {
 /// Procesa la tarea de limpieza de drafts.
 Future<bool> _processDraftCleanupTask() async {
   try {
-    // ignore: avoid_print
-    print('[GPG/Worker] Processing draft cleanup task');
+    _workerLogger.info('Processing draft cleanup task');
 
     final draftsBox = await Hive.openBox<ReportDraftModel>(HiveBoxes.drafts);
     final now = DateTime.now();
@@ -693,14 +700,12 @@ Future<bool> _processDraftCleanupTask() async {
       deletedCount++;
     }
 
-    // ignore: avoid_print
-    print('[GPG/Worker] Cleaned up $deletedCount drafts');
+    _workerLogger.info('Draft cleanup complete', ctx: {'deleted_count': deletedCount});
 
     await draftsBox.close();
     return true;
   } catch (e) {
-    // ignore: avoid_print
-    print('[GPG/Worker] Error cleaning drafts: $e');
+    _workerLogger.error('Error cleaning drafts', exception: e);
     return false;
   }
 }

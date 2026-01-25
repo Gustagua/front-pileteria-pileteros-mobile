@@ -1,6 +1,9 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../logging/worker_logger.dart';
 import 'worker_auth_storage.dart';
+
+const _logger = WorkerLogger(tag: 'WorkerSupabase');
 
 /// Cliente de Supabase para uso en workers de background.
 ///
@@ -20,8 +23,7 @@ class WorkerSupabaseClient {
       // Obtener credenciales guardadas
       _credentials = await WorkerAuthStorage.getCredentials();
       if (_credentials == null) {
-        // ignore: avoid_print
-        print('[WorkerSupabase] No hay credenciales guardadas');
+        _logger.info('No saved credentials found');
         return null;
       }
 
@@ -37,15 +39,13 @@ class WorkerSupabaseClient {
       // Restaurar sesión
       final restored = await _restoreSession();
       if (!restored) {
-        // ignore: avoid_print
-        print('[WorkerSupabase] No se pudo restaurar la sesión');
+        _logger.warn('Could not restore session');
         return null;
       }
 
       return _client;
     } catch (e) {
-      // ignore: avoid_print
-      print('[WorkerSupabase] Error inicializando: $e');
+      _logger.error('Error initializing', exception: e);
       return null;
     }
   }
@@ -64,8 +64,7 @@ class WorkerSupabaseClient {
       // Si expiró, hacer refresh
       return await refreshSession();
     } catch (e) {
-      // ignore: avoid_print
-      print('[WorkerSupabase] Error restaurando sesión: $e');
+      _logger.error('Error restoring session', exception: e);
       
       // Intentar refresh como fallback
       try {
@@ -85,8 +84,7 @@ class WorkerSupabaseClient {
       final response = await _client!.auth.setSession(_credentials!.refreshToken);
       
       if (response.session == null) {
-        // ignore: avoid_print
-        print('[WorkerSupabase] setSession no retornó sesión');
+        _logger.warn('setSession did not return a session');
         return false;
       }
 
@@ -101,12 +99,10 @@ class WorkerSupabaseClient {
         ),
       );
 
-      // ignore: avoid_print
-      print('[WorkerSupabase] Sesión refrescada exitosamente');
+      _logger.info('Session refreshed successfully');
       return true;
     } catch (e) {
-      // ignore: avoid_print
-      print('[WorkerSupabase] Error refrescando sesión: $e');
+      _logger.error('Error refreshing session', exception: e);
       return false;
     }
   }
