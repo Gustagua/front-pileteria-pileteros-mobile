@@ -46,7 +46,11 @@ class PoolsListViewState extends State<PoolsListView> {
   }
 
   Future<void> _showSuccessAnimationAndNavigate() async {
-    // TODO: Limpiar drafts del hotel (clearHotelDrafts) cuando se implemente
+    if (!mounted) return;
+
+    // Limpiar drafts completados de la cuenta (las imágenes se mantienen en cola)
+    final viewModel = context.read<PoolsListViewModel>();
+    await viewModel.clearCompletedDrafts();
 
     if (!mounted) return;
 
@@ -74,43 +78,174 @@ class PoolsListViewState extends State<PoolsListView> {
     final theme = Theme.of(context);
     final viewModel = context.watch<PoolsListViewModel>();
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Row(
-          children: [
-            Icon(
-              Icons.pool,
-              color: theme.appBarTheme.foregroundColor,
-              size: 24,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Piscinas - ${widget.cuentaNombre}',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            // Indicador de progreso del día
-            if (viewModel.state == PoolsState.loaded &&
-                viewModel.piscinas.isNotEmpty)
-              _buildProgressBadge(context, theme, viewModel),
-          ],
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings),
-            onPressed: () {
-              // TODO: Navegar a settings
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (!didPop) {
+          final shouldPop = await _handleBackPress(viewModel);
+          if (shouldPop && context.mounted) {
+            Navigator.of(context).pop();
+          }
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () async {
+              final shouldPop = await _handleBackPress(viewModel);
+              if (shouldPop && context.mounted) {
+                Navigator.of(context).pop();
+              }
             },
           ),
-        ],
+          title: Row(
+            children: [
+              Icon(
+                Icons.pool,
+                color: theme.appBarTheme.foregroundColor,
+                size: 24,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Piscinas - ${widget.cuentaNombre}',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              // Indicador de progreso del día
+              if (viewModel.state == PoolsState.loaded &&
+                  viewModel.piscinas.isNotEmpty)
+                _buildProgressBadge(context, theme, viewModel),
+            ],
+          ),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.settings),
+              onPressed: () {
+                // TODO: Navegar a settings
+              },
+            ),
+          ],
+        ),
+        body: _buildBody(context, theme, viewModel),
       ),
-      body: _buildBody(context, theme, viewModel),
     );
+  }
+
+  /// Maneja el botón back/gesto de retroceso.
+  /// 
+  /// Casos:
+  /// 1. Todos sin iniciar: salir sin preguntar
+  /// 2. Hay reportes en progreso: preguntar si descartar
+  /// 3. Algunos completados, otros sin iniciar: preguntar si salir sin terminar
+  /// 4. Todos completados: salir normalmente
+  Future<bool> _handleBackPress(PoolsListViewModel viewModel) async {
+    final inProgressCount = viewModel.inProgressCount;
+    final completedCount = viewModel.completedCount;
+    final totalPools = viewModel.piscinas.length;
+
+    // Caso 1: Todos los reportes en estado 0 (notStarted) - salir sin problemas
+    if (inProgressCount == 0 && completedCount == 0) {
+      return true; // Salir directamente
+    }
+
+    // Caso 2: Hay reportes en estado 1 (inProgress) - preguntar para descartar
+    if (inProgressCount > 0) {
+      final shouldDiscard = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Reportes en Progreso'),
+          content: Text(
+            'Tienes $inProgressCount reportes sin completar. '
+            '¿Qué deseas hacer?\n\n'
+            '• Continuar: Volver para terminar los reportes\n'
+            '• Descartar reportes: Eliminar todos los reportes en progreso',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.red,
+              ),
+              child: const Text('Descartar reportes'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Continuar'),
+            ),
+          ],
+        ),
+      );
+
+      if (shouldDiscard == true) {
+        // Limpiar TODOS los reportes (en progreso + completados)
+        await viewModel.clearAllDrafts();
+        // Recargar estados después de limpiar
+        await viewModel.refresh();
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Todos los reportes han sido descartados'),
+              backgroundColor: Colors.orange,
+              duration: Duration(seconds: 2),
+            ),
+          );
+        }
+        return true; // Permitir salir
+      }
+
+      return false; // No salir, continuar trabajando
+    }
+
+    // Caso 3: Algunos reportes completados y otros no iniciados
+    if (completedCount > 0 && completedCount < totalPools) {
+      final shouldExit = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Reportes Incompletos'),
+          content: Text(
+            'Has completado $completedCount de $totalPools reportes.\n'
+            '¿Deseas salir sin terminar los restantes?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.red,
+              ),
+              child: const Text('Salir sin terminar'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Continuar'),
+            ),
+          ],
+        ),
+      );
+
+      if (shouldExit == true) {
+        // Limpiar TODOS los reportes antes de salir
+        await viewModel.clearAllDrafts();
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Reportes descartados'),
+              backgroundColor: Colors.orange,
+              duration: Duration(seconds: 2),
+            ),
+          );
+        }
+        return true; // Permitir salir
+      }
+
+      return false; // No salir, continuar trabajando
+    }
+
+    // Caso 4: Todos completados - salir normalmente
+    return true;
   }
 
   /// Badge que muestra el progreso del día (completados/total).

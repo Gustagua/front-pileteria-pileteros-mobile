@@ -134,4 +134,20 @@ class PoolsListViewModel extends ChangeNotifier {
   Future<void> refresh() async {
     await loadPools();
   }
+
+  /// Limpia los drafts completados de la cuenta actual.
+  /// 
+  /// Se llama cuando todas las piscinas tienen reporte completado
+  /// y se va a navegar al home.
+  Future<void> clearCompletedDrafts() async {
+    await _draftService.clearCompletedDrafts(cuentaId);
+  }
+
+  /// Limpia TODOS los drafts de la cuenta actual.
+  /// 
+  /// Se llama cuando el usuario descarta los reportes en progreso
+  /// o decide salir sin terminar.
+  Future<void> clearAllDrafts() async {
+    await _draftService.clearCuentaDrafts(cuentaId);
+  }
 }
