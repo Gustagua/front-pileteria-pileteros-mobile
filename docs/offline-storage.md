@@ -427,3 +427,137 @@ test('[HIVE] should persist and retrieve draft', () async {
   expect(retrieved?.localId, equals('test-123'));
 });
 ```
+---
+
+## 11. Flujo de Navegación y Limpieza de Drafts
+
+### Estados de Reporte
+
+```
+┌─────────────┐     ┌─────────────┐     ┌─────────────┐     ┌─────────────┐
+│  notStarted │ ──► │  inProgress │ ──► │  completed  │ ──► │   enviado   │
+│   (0)       │     │    (1)      │     │    (2)      │     │    (3)      │
+└─────────────┘     └─────────────┘     └─────────────┘     └─────────────┘
+                          │                   │                   │
+                          │                   │                   │
+                    Se guarda draft     Se encola para       Draft eliminado
+                    con mediciones,     upload en queue      tras upload OK
+                    tareas, fotos
+```
+
+### Decisiones al Salir (PoolsListView)
+
+```
+Usuario presiona BACK
+         │
+         ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  CASO 1: Ningún reporte iniciado (todos notStarted)                         │
+│  → Salir directamente sin diálogo                                           │
+├─────────────────────────────────────────────────────────────────────────────┤
+│  CASO 2: Hay reportes en progreso (inProgress > 0)                          │
+│  → Diálogo: "¿Descartar reportes o continuar?"                             │
+│  → Si descarta: clearAllDrafts() + salir                                   │
+│  → Si continúa: cancelar navegación                                        │
+├─────────────────────────────────────────────────────────────────────────────┤
+│  CASO 3: Algunos completados, otros sin iniciar (completed > 0 && < total)  │
+│  → Diálogo: "¿Salir sin terminar los restantes?"                           │
+│  → Si sale: clearAllDrafts() + salir                                       │
+│  → Si continúa: cancelar navegación                                        │
+├─────────────────────────────────────────────────────────────────────────────┤
+│  CASO 4: Todos completados (completed == total)                             │
+│  → Salir directamente (drafts se limpiaron al enviar)                      │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Limpieza de Datos
+
+| Evento | Qué se limpia | Responsable |
+|--------|---------------|-------------|
+| Submit reporte | Draft pasa a estado `enviado` | `ReportRepository` |
+| Upload exitoso | Item de queue + imágenes locales | `UploadQueueWorker` |
+| Descartar al salir | Todos los drafts del hotel | `PoolsListViewModel` |
+| Todos completados | Drafts (ya enviados) | Usuario sale normalmente |
+
+### Código de Referencia
+
+```dart
+// PoolsListViewModel - Limpieza de drafts
+Future<void> clearAllDrafts() async {
+  final keysToDelete = <String>[];
+  for (final piscina in _piscinas) {
+    final key = '${piscina.id}_${_today}';
+    keysToDelete.add(key);
+  }
+  await _reportRepository.deleteDrafts(keysToDelete);
+}
+
+// PoolsListView - Handler de navegación
+Future<bool> _handleBackPress(PoolsListViewModel viewModel) async {
+  final inProgressCount = viewModel.inProgressCount;
+  final completedCount = viewModel.completedCount;
+  final totalPools = viewModel.piscinas.length;
+
+  // Caso 1: Todos sin iniciar
+  if (inProgressCount == 0 && completedCount == 0) {
+    return true;
+  }
+
+  // Caso 2: Hay en progreso
+  if (inProgressCount > 0) {
+    final shouldDiscard = await _showDiscardDialog();
+    if (shouldDiscard == true) {
+      await viewModel.clearAllDrafts();
+      return true;
+    }
+    return false;
+  }
+
+  // Caso 3: Algunos completados
+  if (completedCount > 0 && completedCount < totalPools) {
+    final shouldExit = await _showExitWithoutFinishingDialog();
+    if (shouldExit == true) {
+      await viewModel.clearAllDrafts();
+      return true;
+    }
+    return false;
+  }
+
+  // Caso 4: Todos completados
+  return true;
+}
+```
+
+### Imágenes Locales
+
+Las imágenes se almacenan en el directorio de cache de la app:
+
+```
+/data/data/com.gustagua.gpg/cache/report_images/
+├── 1_20260125_0.jpg
+├── 1_20260125_1.jpg
+└── 2_20260125_0.jpg
+```
+
+**Ciclo de vida de imágenes:**
+
+1. **Captura**: Se guarda en cache con nombre `{draftId}_{index}.jpg`
+2. **Draft save**: Path se guarda en `ReportDraftModel.fotosPaths`
+3. **Enqueue**: Paths se copian al `QueueItemModel`
+4. **Upload**: Worker sube a Storage, luego elimina archivo local
+5. **Error**: Si falla, imagen se preserva para reintento
+
+```dart
+// ItemProcessor - Limpieza post-upload
+Future<void> _deleteLocalImages(List<String> paths) async {
+  for (final path in paths) {
+    final file = File(path);
+    if (await file.exists()) {
+      await file.delete();
+      _logger.debug('Deleted local image: $path');
+    }
+  }
+}
+```
+
+````
