@@ -1,5 +1,8 @@
 # Sistema de Reintentos - GPG Mobile Upload Pipeline
 
+> **Versión**: 2.0 (Consolidación WorkManager)
+> **Última actualización**: 25/01/2026
+
 ## ¿Qué es un Error 409 Conflict?
 
 El código HTTP **409 Conflict** indica que la solicitud no pudo completarse debido a un conflicto con el estado actual del recurso en el servidor.
@@ -146,10 +149,15 @@ Intento N: 300s  (siempre)
 
 | Archivo | Propósito |
 |---------|-----------|
-| `lib/infra/sync/queue_worker/image_uploader.dart` | Subida de imágenes con clasificación de errores |
-| `lib/infra/sync/queue_worker/item_processor.dart` | Procesador de items de la cola |
-| `lib/infra/sync/queue_worker/upload_queue_worker.dart` | Worker principal wake/sleep |
+| `lib/infra/sync/background_sync_service.dart` | **Único procesador** - WorkManager + toda la lógica |
+| `lib/infra/sync/image_uploader.dart` | Subida de imágenes con clasificación de errores |
+| `lib/infra/sync/connectivity_waiter.dart` | Espera de conexión con backoff inteligente |
+| `lib/data/repositories/queue_repository_impl.dart` | Solo encolar/consultar (NO procesa) |
 | `lib/domain/repositories/queue_repository.dart` | Interfaces y payloads |
+
+> **Nota v2.0**: Los archivos `item_processor.dart`, `upload_queue_worker.dart`,
+> `worker_notifications.dart`, `worker_state.dart` y `draft_cleaner.dart` fueron
+> eliminados. Toda la lógica ahora está en `BackgroundSyncService`.
 
 ## Failures y su Comportamiento
 
@@ -204,10 +212,29 @@ INFO  [QUEUE] Report uploaded successfully
       images_count: 3
 ```
 
-## Integración con Workmanager
+## Integración con WorkManager
 
-El `QueueRepositoryImpl` es llamado por:
-1. **Foreground**: Cuando el usuario está en la app
-2. **Background**: Via Workmanager cada 15 minutos
+El procesamiento de cola se ejecuta **exclusivamente** desde WorkManager:
 
-Ambos usan la misma política de reintentos, asegurando consistencia.
+1. **One-off task**: Se agenda al encolar (`scheduleImmediateSync`)
+2. **Periodic task**: Cada 15 minutos como backup
+
+```dart
+// En BackgroundSyncService
+@pragma('vm:entry-point')
+void _callbackDispatcher() {
+  Workmanager().executeTask((task, inputData) async {
+    // Ejecuta en isolate separado
+    return await _processReportUploadTask();
+  });
+}
+```
+
+> **Importante**: Toda la lógica de reintentos, clasificación de errores,
+> subida de imágenes y submit RPC está contenida en `BackgroundSyncService`.
+> No hay múltiples workers compitiendo por la cola.
+
+## Referencias
+
+- [upload-system.md](upload-system.md) - Implementación completa
+- [pipeline-reportes.md](pipeline-reportes.md) - Flujo general del pipeline
