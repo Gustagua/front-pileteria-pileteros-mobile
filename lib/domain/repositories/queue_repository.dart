@@ -204,7 +204,10 @@ class PayloadProducto {
 /// Interfaz para gestión de la cola de upload.
 ///
 /// Los reportes se encolan para upload y se procesan en background
-/// con reintentos automáticos y backoff exponencial.
+/// por WorkManager (único procesador para evitar race conditions).
+///
+/// Esta interfaz solo maneja: encolar, consultar, gestionar (retry/cancel).
+/// El procesamiento real lo hace BackgroundSyncService.
 abstract interface class QueueRepository {
   // ══════════════════════════════════════════════════════════════════════════
   // CONSULTAS
@@ -227,19 +230,13 @@ abstract interface class QueueRepository {
   // ══════════════════════════════════════════════════════════════════════════
 
   /// Agrega un reporte a la cola de upload.
+  /// 
+  /// Esto automáticamente programa una tarea de WorkManager para procesar.
   Future<Result<QueueItem, Failure>> enqueue(String reporteId);
 
-  /// Procesa el siguiente item en cola.
-  ///
-  /// Retorna true si se procesó exitosamente, false si falló.
-  Future<Result<bool, Failure>> processNext();
-
-  /// Procesa todos los items pendientes.
-  ///
-  /// Retorna el número de items procesados exitosamente.
-  Future<Result<int, Failure>> processAll();
-
   /// Reintenta un item específico que falló.
+  /// 
+  /// Resetea el contador de reintentos y lo marca como pending.
   Future<Result<void, Failure>> retry(String queueItemId);
 
   /// Cancela un item en cola (lo elimina sin enviar).
@@ -255,6 +252,6 @@ abstract interface class QueueRepository {
   /// Stream de cambios en la cola.
   Stream<List<QueueItem>> watchQueue();
 
-  /// Stream de items completados (para notificaciones).
+  /// Stream de items completados (para notificaciones en UI).
   Stream<QueueItem> watchCompleted();
 }
