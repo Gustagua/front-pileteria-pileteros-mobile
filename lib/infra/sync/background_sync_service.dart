@@ -16,8 +16,8 @@ import '../network/connectivity_service.dart';
 /// Configuración de sincronización en background.
 class BackgroundSyncConfig {
   const BackgroundSyncConfig({
-    this.syncIntervalMinutes = 30,
-    this.initialDelaySeconds = 60,
+    this.syncIntervalMinutes = 15, // Reducido de 30 a 15 para mejor responsividad
+    this.initialDelaySeconds = 30, // Reducido de 60 a 30
     this.requiresNetwork = true,
     this.requiresCharging = false,
     this.requiresDeviceIdle = false,

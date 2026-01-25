@@ -164,12 +164,13 @@ class UploadQueueWorker {
 
   /// Espera pasivamente (sin polling) hasta que haya conectividad.
   /// Usa el listener de Connectivity para despertar cuando haya red.
+  /// NO tiene timeout - espera indefinidamente hasta tener conexión.
   Future<void> _waitForConnectivityPassively(
     Box<QueueItemModel> queueBox,
     int pendingCount,
   ) async {
     // ignore: avoid_print
-    print('[UploadQueueWorker] Entering passive connectivity wait...');
+    print('[UploadQueueWorker] Entering passive connectivity wait (indefinite)...');
     
     _state = WorkerState.waitingForConnection;
     await WorkerNotifications.instance.showWaitingConnection(
@@ -179,7 +180,7 @@ class UploadQueueWorker {
     final completer = Completer<void>();
     StreamSubscription<List<ConnectivityResult>>? subscription;
 
-    // Listener de conectividad
+    // Listener de conectividad - se dispara cuando cambia el estado de red
     subscription = Connectivity().onConnectivityChanged.listen((results) {
       // ignore: avoid_print
       print('[UploadQueueWorker] Connectivity changed: $results');
@@ -193,15 +194,6 @@ class UploadQueueWorker {
       }
     });
 
-    // Timeout máximo de 30 minutos de espera pasiva
-    final timer = Timer(const Duration(minutes: 30), () {
-      // ignore: avoid_print
-      print('[UploadQueueWorker] Passive wait timeout (30min)');
-      if (!completer.isCompleted) {
-        completer.complete();
-      }
-    });
-
     // También verificar inmediatamente por si ya hay conexión
     final currentResults = await Connectivity().checkConnectivity();
     if (currentResults.any((r) => r != ConnectivityResult.none)) {
@@ -212,12 +204,13 @@ class UploadQueueWorker {
       }
     }
 
-    // Esperar
+    // Esperar indefinidamente hasta que haya conexión
+    // El worker en main isolate puede esperar forever - no hay problema
+    // porque el listener usa mínimos recursos (event-driven, no polling)
     await completer.future;
 
     // Cleanup
     await subscription.cancel();
-    timer.cancel();
     
     // ignore: avoid_print
     print('[UploadQueueWorker] Exiting passive connectivity wait');
