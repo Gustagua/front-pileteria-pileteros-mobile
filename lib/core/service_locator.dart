@@ -222,7 +222,7 @@ class ServiceLocator {
       Hive.openBox<AccountModel>('accounts'),
       Hive.openBox<SyncStateModel>('sync_state'),
       Hive.openBox<QueueItemModel>(HiveBoxes.queue), // report_queue_box
-      Hive.openBox<dynamic>('mappings'),
+      Hive.openBox<dynamic>(HiveBoxes.mappings),
       _openDraftsBoxSafe(),
     ]);
 

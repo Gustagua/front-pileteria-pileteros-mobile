@@ -268,7 +268,7 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
     print('[GPG/Worker] Autenticado exitosamente');
 
     // 2. Abrir box de mappings (NO necesitamos draftsBox - todo está en el payload)
-    final mappingsBox = await Hive.openBox<dynamic>('mappings');
+    final mappingsBox = await Hive.openBox<dynamic>(HiveBoxes.mappings);
 
     // 3. Crear datasource
     final queueDataSource = QueueLocalDataSourceImpl(queueBox: queueBox);

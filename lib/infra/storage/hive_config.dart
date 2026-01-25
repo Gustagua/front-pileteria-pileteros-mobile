@@ -18,6 +18,7 @@ abstract class HiveBoxes {
   static const relations = 'catalog_relations_box';
   static const drafts = 'report_drafts_box';
   static const queue = 'report_queue_box';
+  static const mappings = 'mappings';
   static const detailCache = 'report_detail_cache_box';
   static const settings = 'settings_box';
   static const session = 'session_box';
