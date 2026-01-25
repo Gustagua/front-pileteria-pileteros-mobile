@@ -8,6 +8,7 @@ import '../../core/constants/workmanager_ids.dart';
 import '../../data/datasources/impl/queue_local_datasource_impl.dart';
 import '../../domain/repositories/queue_repository.dart' as domain;
 import '../../infra/storage/adapters/adapters.dart';
+import '../../infra/storage/hive_config.dart';
 import '../../infra/storage/worker_supabase_client.dart';
 import '../logging/logger_port.dart';
 import '../network/connectivity_service.dart';
@@ -234,9 +235,11 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
 
     // OPTIMIZACIÓN: Verificar primero si hay items pendientes
     // antes de inicializar auth y otros recursos pesados
-    final queueBox = await Hive.openBox<QueueItemModel>('queue');
+    // IMPORTANTE: Usar HiveBoxes.queue para evitar inconsistencia de nombres
+    final queueBox = await Hive.openBox<QueueItemModel>(HiveBoxes.queue);
     final pendingCount = queueBox.values.where(
-      (item) => item.status == QueueItemStatus.pending,
+      (item) => item.status == QueueItemStatus.pending || 
+                item.status == QueueItemStatus.retrying,
     ).length;
     
     // ignore: avoid_print
@@ -264,17 +267,20 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
     // ignore: avoid_print
     print('[GPG/Worker] Autenticado exitosamente');
 
-    // 2. Abrir boxes adicionales
-    final draftsBox = await Hive.openBox<ReportDraftModel>('drafts');
+    // 2. Abrir box de mappings (NO necesitamos draftsBox - todo está en el payload)
     final mappingsBox = await Hive.openBox<dynamic>('mappings');
 
     // 3. Crear datasource
     final queueDataSource = QueueLocalDataSourceImpl(queueBox: queueBox);
 
     // 4. Obtener items pendientes - estos YA tienen el payload serializado
+    // Ordenar por fecha de creación para procesar FIFO
     final pendingModels = queueBox.values
-        .where((m) => m.status == QueueItemStatus.pending)
-        .toList();
+        .where((m) => 
+          m.status == QueueItemStatus.pending || 
+          (m.status == QueueItemStatus.retrying && m.isReady))
+        .toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
     // ignore: avoid_print
     print('[GPG/Worker] Found ${pendingModels.length} pending items');
@@ -383,12 +389,15 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
         // Marcar como completado
         await queueDataSource.updateStatus(model.id, domain.QueueItemStatus.completed);
 
-        // Actualizar draft como submitted (si existe)
-        final draft = draftsBox.get(model.localId);
-        if (draft != null) {
-          final updatedDraft = draft.copyWith(status: DraftStatus.submitted);
-          await draftsBox.put(model.localId, updatedDraft);
-        }
+        // NOTA: Ya NO actualizamos el draft desde aquí para evitar race conditions.
+        // El draft se marca como submitted por el main isolate cuando observa
+        // que el item de la cola está completado.
+        //
+        // En el próximo refactor podemos implementar:
+        // 1. Un mecanismo de notificación (event bus) para que el main isolate
+        //    actualice el draft cuando el worker complete
+        // 2. Shared preferences o archivo de lock para coordinar
+        // 3. El main isolate escucha cambios en queueBox y actualiza drafts
 
         successCount++;
         // ignore: avoid_print
@@ -412,9 +421,8 @@ Future<bool> _processReportUploadTask(Map<String, dynamic> inputData) async {
       }
     }
 
-    // 6. Cerrar recursos
+    // 6. Cerrar recursos (nota: draftsBox ya no se abre)
     await queueBox.close();
-    await draftsBox.close();
     await mappingsBox.close();
     await WorkerSupabaseClient.close();
 
@@ -481,7 +489,8 @@ Future<bool> _processDraftCleanupTask() async {
     // ignore: avoid_print
     print('[GPG/Worker] Processing draft cleanup task');
 
-    final draftsBox = await Hive.openBox<ReportDraftModel>('drafts');
+    // IMPORTANTE: Usar HiveBoxes.drafts para consistencia
+    final draftsBox = await Hive.openBox<ReportDraftModel>(HiveBoxes.drafts);
     final now = DateTime.now();
     var deletedCount = 0;
 
