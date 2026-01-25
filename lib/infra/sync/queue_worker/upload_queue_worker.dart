@@ -64,6 +64,9 @@ class UploadQueueWorker {
     // ignore: avoid_print
     print('[UploadQueueWorker] Starting...');
 
+    // Inicializar notificaciones
+    await WorkerNotifications.instance.initialize();
+    
     // Configurar callback para acciones de notificación
     WorkerNotifications.instance.onActionPressed = _handleNotificationAction;
 
