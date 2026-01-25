@@ -50,6 +50,9 @@ abstract interface class ReportLocalDataSource {
   /// Si se omite, se usa el id del reporte como String.
   Future<void> saveReporte(Reporte reporte, [String? localId]);
 
+  /// Actualiza solo el estado de un draft existente, preservando todos los datos.
+  Future<void> updateDraftStatus(String id, EstadoReporte estado);
+
   /// Obtiene un reporte por ID local.
   Future<Reporte?> getReporteById(String id);
 

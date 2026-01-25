@@ -405,9 +405,10 @@ class ReportRepositoryImpl implements ReportRepository {
         );
       }
 
-      // Actualizar estado a enviado
-      final updated = _copyReporteWith(reporte, estado: EstadoReporte.enviado);
-      await _localDataSource.saveReporte(updated, id);
+      // IMPORTANTE: Solo actualizar el STATUS del draft, no recrearlo
+      // saveReporte() crea un draft nuevo que pierde mediciones, tareas, etc.
+      // Usamos updateDraftStatus() para preservar todos los datos
+      await _localDataSource.updateDraftStatus(id, EstadoReporte.enviado);
 
       // Encolar para upload
       await _queueRepository.enqueue(id);

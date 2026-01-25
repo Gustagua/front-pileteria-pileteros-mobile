@@ -48,6 +48,21 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
     await _draftsBox.put(model.localId, model);
   }
 
+  @override
+  Future<void> updateDraftStatus(String id, EstadoReporte estado) async {
+    final existing = _draftsBox.get(id);
+    if (existing == null) {
+      throw StateError('Draft not found: $id');
+    }
+    
+    final updated = existing.copyWith(
+      status: _mapEstadoToStatus(estado),
+      updatedAt: DateTime.now(),
+    );
+    await _draftsBox.put(id, updated);
+    await _draftsBox.flush();
+  }
+
   List<DraftPropiedadItem> _createPropiedadesFromReporte(Reporte reporte) {
     final items = <DraftPropiedadItem>[];
     
