@@ -1,24 +1,29 @@
 /// Identificadores de tareas de WorkManager.
 ///
 /// Centraliza los IDs para evitar duplicados y facilitar mantenimiento.
+/// 
+/// IMPORTANTE: En iOS, estos identificadores deben coincidir con los
+/// declarados en Info.plist bajo BGTaskSchedulerPermittedIdentifiers.
 class WorkmanagerIds {
   WorkmanagerIds._();
 
   /// Task identifier para upload de reportes.
-  static const String reportUploadTask = 'gpg_report_upload_task';
+  /// Debe coincidir con Info.plist: com.gustagua.gpg.reportUpload
+  static const String reportUploadTask = 'com.gustagua.gpg.reportUpload';
 
   /// Task identifier para sync de catálogos.
-  static const String catalogSyncTask = 'gpg_catalog_sync_task';
+  static const String catalogSyncTask = 'com.gustagua.gpg.catalogSync';
 
   /// Task identifier para limpieza de drafts antiguos.
-  static const String draftCleanupTask = 'gpg_draft_cleanup_task';
+  /// Debe coincidir con Info.plist: com.gustagua.gpg.draftCleanup
+  static const String draftCleanupTask = 'com.gustagua.gpg.draftCleanup';
 
   /// Unique identifier para el primer upload después de unlock.
-  static const String initialUpload = 'gpg_initial_upload';
+  static const String initialUpload = 'com.gustagua.gpg.initialUpload';
 
   /// Unique identifier para sync periódico de catálogos.
-  static const String periodicCatalogSync = 'gpg_periodic_catalog_sync';
+  static const String periodicCatalogSync = 'com.gustagua.gpg.periodicCatalogSync';
 
   /// Unique identifier para limpieza periódica de drafts.
-  static const String periodicDraftCleanup = 'gpg_periodic_draft_cleanup';
+  static const String periodicDraftCleanup = 'com.gustagua.gpg.periodicDraftCleanup';
 }
