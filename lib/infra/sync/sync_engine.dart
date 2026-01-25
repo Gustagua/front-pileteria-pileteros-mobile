@@ -116,7 +116,10 @@ class SyncEngine {
   ///
   /// 1. Verifica conectividad
   /// 2. Sincroniza catálogos (delta)
-  /// 3. Procesa cola de uploads
+  /// 
+  /// NOTA: El procesamiento de cola de uploads se maneja exclusivamente
+  /// por WorkManager (background_sync_service.dart) para evitar race conditions.
+  /// Cuando hay items pendientes, WorkManager se encarga de subirlos.
   Future<SyncEngineResult> syncAll() async {
     if (_isSyncing) {
       _logger.warn('Sync already in progress, skipping');
@@ -139,7 +142,6 @@ class SyncEngine {
     _isSyncing = true;
     final stopwatch = Stopwatch()..start();
     int catalogItems = 0;
-    int reportsUploaded = 0;
     String? errorMessage;
 
     try {
@@ -158,24 +160,8 @@ class SyncEngine {
         // TODO: obtener count real de items actualizados
       }
 
-      // 2. Procesar cola de uploads
-      _setState(SyncEngineState.processingQueue);
-      _logger.info('Processing upload queue');
-
-      final queueResult = await _queueRepository.processAll();
-      if (queueResult.isSuccess) {
-        reportsUploaded = queueResult.value;
-        _logger.info('Queue processing completed', ctx: {
-          'uploaded': reportsUploaded,
-        });
-      } else {
-        _logger.warn('Queue processing failed', ctx: {
-          'error': queueResult.error.toString(),
-        });
-        if (errorMessage == null) {
-          errorMessage = 'Error procesando cola de envío';
-        }
-      }
+      // 2. Queue processing se maneja por WorkManager (scheduleImmediateSync)
+      // NO llamar _queueRepository.processAll() aquí para evitar duplicados
 
       stopwatch.stop();
       _setState(SyncEngineState.idle);
@@ -183,7 +169,7 @@ class SyncEngine {
       final result = SyncEngineResult(
         success: errorMessage == null,
         catalogItemsUpdated: catalogItems,
-        reportsUploaded: reportsUploaded,
+        reportsUploaded: 0, // WorkManager maneja esto por separado
         duration: stopwatch.elapsed,
         errorMessage: errorMessage,
       );
