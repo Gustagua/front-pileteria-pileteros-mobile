@@ -96,16 +96,31 @@ Intento N: 300s  (siempre)
 │                      UPLOAD PIPELINE                                 │
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                      │
-│  1. SUBIR IMÁGENES A STORAGE                                        │
+│  1. SUBIR IMÁGENES A STORAGE (ImageUploader)                        │
 │     ┌──────────────────────────────────────────────┐                │
 │     │  Para cada imagen:                           │                │
 │     │    → Subir a Supabase Storage                │                │
-│     │    → Si error CONEXIÓN → REINTENTAR TODO     │                │
-│     │    → Si error OTRO → omitir imagen           │                │
+│     │    → Si error TRANSITORIO → REINTENTAR TODO  │                │
+│     │    → Si error DEFINITIVO → notificar + omitir│                │
 │     │    → Nombre único por timestamp              │                │
 │     └──────────────────────────────────────────────┘                │
 │                          │                                           │
-│                          ▼ (continúa aunque falten imágenes)        │
+│     Errores TRANSITORIOS (reintentan):                              │
+│       • SocketException (sin conexión)                              │
+│       • TimeoutException                                             │
+│       • HTTP 5xx (servidor caído)                                   │
+│       • HTTP 429 (rate limit)                                       │
+│       • HTTP 502/503/504 (gateway errors)                           │
+│       • Mensaje contiene: network, connection, timeout              │
+│                                                                      │
+│     Errores DEFINITIVOS (notifican y omiten imagen):                │
+│       • Archivo no existe / vacío                                   │
+│       • HTTP 400/401/403 (permisos)                                 │
+│       • HTTP 413 (imagen muy grande)                                │
+│       • HTTP 415 (formato no soportado)                             │
+│       • HTTP 404 (bucket no encontrado)                             │
+│                          │                                           │
+│                          ▼                                           │
 │  2. SUBIR REPORTE VIA RPC ATÓMICA                                   │
 │     ┌──────────────────────────────────────────────┐                │
 │     │  Llamar pileteria.submit_reporte():          │                │
@@ -131,8 +146,9 @@ Intento N: 300s  (siempre)
 
 | Archivo | Propósito |
 |---------|-----------|
-| `lib/infra/sync/queue_worker/item_processor.dart` | Procesador de items |
-| `lib/infra/sync/queue_worker/upload_queue_worker.dart` | Worker principal |
+| `lib/infra/sync/queue_worker/image_uploader.dart` | Subida de imágenes con clasificación de errores |
+| `lib/infra/sync/queue_worker/item_processor.dart` | Procesador de items de la cola |
+| `lib/infra/sync/queue_worker/upload_queue_worker.dart` | Worker principal wake/sleep |
 | `lib/domain/repositories/queue_repository.dart` | Interfaces y payloads |
 
 ## Failures y su Comportamiento
