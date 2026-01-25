@@ -179,6 +179,7 @@ class _HomeViewState extends State<HomeView> {
             catalogRepository: sl.catalogRepository,
             queueRepository: sl.queueRepository,
             syncEngine: sl.syncEngine,
+            backgroundSyncService: sl.backgroundSync,
           ),
           child: SettingsView(onSignOut: widget.onSignOut),
         ),

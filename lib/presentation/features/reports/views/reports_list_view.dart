@@ -78,6 +78,7 @@ class _ReportsListContentState extends State<_ReportsListContent> {
             catalogRepository: sl.catalogRepository,
             queueRepository: sl.queueRepository,
             syncEngine: sl.syncEngine,
+            backgroundSyncService: sl.backgroundSync,
           ),
           child: const SettingsView(),
         ),

@@ -466,29 +466,24 @@ class _QueueDebugViewState extends State<QueueDebugView> {
   Future<void> _processAll() async {
     final messenger = ScaffoldMessenger.of(context);
     messenger.showSnackBar(
-      const SnackBar(content: Text('Procesando cola...')),
+      const SnackBar(content: Text('Agendando procesamiento de cola...')),
     );
     
-    final result = await sl.queueRepository.processAll();
+    // Agendar procesamiento vía WorkManager usando service locator
+    // El procesamiento ocurre en background y funciona con app cerrada
+    await sl.backgroundSync.scheduleImmediateSync();
     
-    result.when(
-      success: (count) {
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          SnackBar(content: Text('$count reportes procesados')),
-        );
-        _loadItems();
-      },
-      failure: (error) {
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text('Error: ${error.message}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      },
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Cola agendada. WorkManager procesará en background.'),
+      ),
     );
+    
+    // Refrescar después de un momento para ver cambios
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) _loadItems();
+    });
   }
 
   Future<void> _clearCompleted() async {

@@ -83,9 +83,9 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
   DraftStatus _mapEstadoToStatus(EstadoReporte estado) {
     return switch (estado) {
       EstadoReporte.borrador => DraftStatus.inProgress,
-      EstadoReporte.enviado => DraftStatus.submitted,
+      EstadoReporte.enviado => DraftStatus.complete,
       EstadoReporte.observado => DraftStatus.inProgress,
-      EstadoReporte.aprobado => DraftStatus.submitted,
+      EstadoReporte.aprobado => DraftStatus.complete,
     };
   }
 
@@ -153,8 +153,8 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
     return switch (status) {
       DraftStatus.empty => EstadoReporte.borrador,
       DraftStatus.inProgress => EstadoReporte.borrador,
-      DraftStatus.complete => EstadoReporte.borrador,
-      DraftStatus.submitted => EstadoReporte.enviado,
+      DraftStatus.complete => EstadoReporte.enviado,
+      DraftStatus.submitted => EstadoReporte.enviado, // Legacy
     };
   }
 

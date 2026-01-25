@@ -4,6 +4,7 @@ import '../../../../domain/repositories/auth_repository.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/queue_repository.dart';
 import '../../../../infra/sync/sync_engine.dart';
+import '../../../../infra/sync/background_sync_service.dart';
 
 /// ViewModel para la vista de configuración.
 class SettingsViewModel extends ChangeNotifier {
@@ -12,10 +13,12 @@ class SettingsViewModel extends ChangeNotifier {
     required CatalogRepository catalogRepository,
     required QueueRepository queueRepository,
     required SyncEngine syncEngine,
+    required BackgroundSyncService backgroundSyncService,
   })  : _authRepository = authRepository,
         _catalogRepository = catalogRepository,
         _queueRepository = queueRepository,
-        _syncEngine = syncEngine {
+        _syncEngine = syncEngine,
+        _backgroundSyncService = backgroundSyncService {
     _loadData();
   }
 
@@ -23,6 +26,7 @@ class SettingsViewModel extends ChangeNotifier {
   final CatalogRepository _catalogRepository;
   final QueueRepository _queueRepository;
   final SyncEngine _syncEngine;
+  final BackgroundSyncService _backgroundSyncService;
 
   AuthUser? _user;
   Map<QueueItemStatus, int> _queueStats = {};
@@ -99,20 +103,21 @@ class SettingsViewModel extends ChangeNotifier {
     _isSyncing = true;
     notifyListeners();
 
-    await _syncEngine.syncCatalogsOnly();
+    await _syncEngine.syncCatalogs();
 
     _isSyncing = false;
     await _loadData();
   }
 
-  /// Procesa la cola de uploads.
+  /// Agenda procesamiento de la cola de uploads vía WorkManager.
+  /// El procesamiento ocurre en background, funciona con app cerrada.
   Future<void> processQueue() async {
     if (_isSyncing) return;
 
     _isSyncing = true;
     notifyListeners();
 
-    await _syncEngine.processQueueOnly();
+    await _backgroundSyncService.scheduleImmediateSync();
 
     _isSyncing = false;
     await _loadData();
@@ -132,7 +137,7 @@ class SettingsViewModel extends ChangeNotifier {
     }
 
     // Ejecutar sync completo
-    await _syncEngine.syncCatalogsOnly();
+    await _syncEngine.syncCatalogs();
 
     _isSyncing = false;
     await _loadData();

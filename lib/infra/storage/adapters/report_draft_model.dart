@@ -16,6 +16,7 @@ enum DraftStatus {
   @HiveField(2)
   complete,
 
+  @Deprecated('Use complete instead. submitted is kept for Hive compatibility only')
   @HiveField(3)
   submitted,
 }

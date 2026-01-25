@@ -121,7 +121,8 @@ class ReportDraftService {
         if (draft == null) continue;
         
         // Ignorar drafts ya enviados si se solicita
-        if (excludeSubmitted && draft.status == DraftStatus.submitted) continue;
+        // 'complete' y 'submitted' se tratan como encolados para subir
+        if (excludeSubmitted && (draft.status == DraftStatus.complete || draft.status == DraftStatus.submitted)) continue;
         
         // Buscar el más reciente
         if (mostRecent == null || draft.createdAt.isAfter(mostRecent.createdAt)) {
@@ -153,7 +154,9 @@ class ReportDraftService {
   ReportDraftModel getOrCreateDraft(String piscinaId, [String cuentaId = '']) {
     // Buscar draft existente de hoy que NO esté submitted
     final existing = getDraft(piscinaId);
-    if (existing != null && existing.status != DraftStatus.submitted) {
+    if (existing != null && 
+        existing.status != DraftStatus.complete && 
+        existing.status != DraftStatus.submitted) {
       return existing;
     }
 
@@ -340,7 +343,7 @@ class ReportDraftService {
       DraftStatus.empty => ReportState.notStarted,
       DraftStatus.inProgress => ReportState.inProgress,
       DraftStatus.complete => ReportState.completed,
-      DraftStatus.submitted => ReportState.completed,
+      DraftStatus.submitted => ReportState.completed, // Legacy compatibility
     };
   }
 
@@ -422,11 +425,11 @@ class ReportDraftService {
     print('[DraftService] clearCuentaDrafts: cuentaId=$cuentaId');
     final drafts = getDraftsByCuenta(cuentaId);
     
-    // Filtrar: NO eliminar drafts que están en cola de subida (status submitted)
-    final toDelete = drafts.where((d) => d.status != DraftStatus.submitted).toList();
+    // Borrar todos los drafts de hoy (los encolados ya están serializados en queue box)
+    final toDelete = drafts.toList();
     
     // ignore: avoid_print
-    print('[DraftService] Found ${drafts.length} drafts, ${toDelete.length} to clear (excluding submitted)');
+    print('[DraftService] Found ${drafts.length} drafts to clear');
     for (final draft in toDelete) {
       // ignore: avoid_print
       print('[DraftService] Clearing draft: ${draft.localId}, status=${draft.status}');
