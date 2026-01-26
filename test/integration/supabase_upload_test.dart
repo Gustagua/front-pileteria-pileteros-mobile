@@ -3,6 +3,8 @@
 // Tests de integración para subida de reportes a Supabase.
 //
 // IMPORTANTE: Estos tests requieren Supabase CLI local corriendo.
+
+// ignore_for_file: depend_on_referenced_packages, unused_local_variable
 //   cd gustagua && supabase start
 //   .\scripts\reset-supabase.ps1
 //

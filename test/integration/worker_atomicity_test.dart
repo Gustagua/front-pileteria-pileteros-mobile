@@ -3,6 +3,8 @@
 // Tests de atomicidad e integridad para el worker de sincronización.
 //
 // Estos tests verifican que:
+
+// ignore_for_file: depend_on_referenced_packages, unused_local_variable
 // 1. La función RPC submit_reporte es atómica (todo o nada)
 // 2. Si falla cualquier parte, NO queda nada en la DB
 // 3. La idempotencia funciona correctamente via client_local_id

@@ -4,7 +4,6 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../core/service_locator.dart';
-import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../infra/logging/console_logger.dart';
 
 /// Vista de detalle de un reporte existente (solo lectura).

@@ -2,6 +2,8 @@
 //
 // Tests para ImageUploader - clasificación de errores transitorios vs definitivos.
 
+// ignore_for_file: unnecessary_import
+
 import 'dart:async';
 import 'dart:io';
 

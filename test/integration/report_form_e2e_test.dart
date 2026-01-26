@@ -20,7 +20,7 @@
 //
 // Tags: [E2E] para tests end-to-end
 
-import 'dart:io';
+// ignore_for_file: avoid_print, depend_on_referenced_packages
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
