@@ -554,10 +554,6 @@ class ReportFormViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Asegurar que tenemos el draft
-      final draftKey = _currentDraftKey ?? _draftService.generateDraftKey(piscinaId);
-      _currentDraftKey = draftKey;
-      
       // DEBUG: Log raw values
       _logger.debug('saveDraft: raw values', ctx: {
         'medicionValues': _medicionValues.toString(),
@@ -598,9 +594,10 @@ class ReportFormViewModel extends ChangeNotifier {
       
       final fotosPaths = _fotos.map((f) => f.path).toList();
       
-      // Guardar usando el servicio (siempre misma key)
-      // IMPORTANTE: Pasar cuentaId para que funcione clearCuentaDrafts
-      await _draftService.saveDraft(
+      // Guardar usando el servicio
+      // IMPORTANTE: Capturar el draft retornado para obtener el localId real
+      // (el DraftService puede generar un key diferente si no encuentra existente)
+      final savedDraft = await _draftService.saveDraft(
         piscinaId: piscinaId,
         cuentaId: cuentaId,
         mediciones: mediciones,
@@ -610,6 +607,10 @@ class ReportFormViewModel extends ChangeNotifier {
         estadoPiscina: _estadoPiscina,
         fotosPaths: fotosPaths,
       );
+      
+      // Actualizar _currentDraftKey con el localId real del draft guardado
+      _currentDraftKey = savedDraft.localId;
+      _logger.debug('saveDraft: saved with key', ctx: {'localId': savedDraft.localId});
 
       _hasUnsavedChanges = false;
       _state = ReportFormState.ready;

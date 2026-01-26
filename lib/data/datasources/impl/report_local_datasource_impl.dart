@@ -49,18 +49,24 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
   }
 
   @override
-  Future<void> updateDraftStatus(String id, EstadoReporte estado) async {
+  Future<void> updateDraftStatus(String id, DraftStatus status) async {
     final existing = _draftsBox.get(id);
     if (existing == null) {
       throw StateError('Draft not found: $id');
     }
     
     final updated = existing.copyWith(
-      status: _mapEstadoToStatus(estado),
+      status: status,
       updatedAt: DateTime.now(),
     );
     await _draftsBox.put(id, updated);
     await _draftsBox.flush();
+  }
+
+  @override
+  Future<DraftStatus?> getDraftStatus(String id) async {
+    final model = _draftsBox.get(id);
+    return model?.status;
   }
 
   List<DraftPropiedadItem> _createPropiedadesFromReporte(Reporte reporte) {
@@ -80,15 +86,6 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
     return items;
   }
 
-  DraftStatus _mapEstadoToStatus(EstadoReporte estado) {
-    return switch (estado) {
-      EstadoReporte.borrador => DraftStatus.inProgress,
-      EstadoReporte.enviado => DraftStatus.complete,
-      EstadoReporte.observado => DraftStatus.inProgress,
-      EstadoReporte.aprobado => DraftStatus.complete,
-    };
-  }
-
   @override
   Future<Reporte?> getReporteById(String id) async {
     final model = _draftsBox.get(id);
@@ -102,31 +99,37 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
     
     if (draft.mediciones.isNotEmpty) {
       // Nuevo sistema: usar draft.mediciones directamente
-      mediciones = draft.mediciones.map((m) => ReporteMedicion(
-        reporteId: 0, // Se asigna al subir
-        medicionTipoId: m.medicionTipoId,
-        valorDecimal: m.valorNumerico,
-        valorEnum: m.valorEnum,
-      )).toList();
+      // Filtrar medición tipo 6 (estado_piscina) - ahora va en el campo estado
+      mediciones = draft.mediciones
+          .where((m) => m.medicionTipoId != 6)
+          .map((m) => ReporteMedicion(
+            reporteId: 0, // Se asigna al subir
+            medicionTipoId: m.medicionTipoId,
+            valorDecimal: m.valorNumerico,
+            valorEnum: m.valorEnum,
+          )).toList();
     } else if (draft.propiedades.isNotEmpty) {
       // Legacy fallback: convertir propiedades a mediciones
-      mediciones = draft.propiedades.map((p) {
-        // Mapear código legacy a medicionTipoId
-        final tipoId = _propiedadIdToMedicionTipoId(p.propiedadId);
-        return ReporteMedicion(
-          reporteId: 0,
-          medicionTipoId: tipoId,
-          valorDecimal: p.valor,
-          tipoCodigo: p.propiedadId,
-        );
-      }).toList();
+      mediciones = draft.propiedades
+          .where((p) => p.propiedadId != 'estado_piscina' && p.propiedadId != '6')
+          .map((p) {
+            // Mapear código legacy a medicionTipoId
+            final tipoId = _propiedadIdToMedicionTipoId(p.propiedadId);
+            return ReporteMedicion(
+              reporteId: 0,
+              medicionTipoId: tipoId,
+              valorDecimal: p.valor,
+              tipoCodigo: p.propiedadId,
+            );
+          }).toList();
     }
 
     return Reporte(
       id: 0, // ID temporal, se asigna al subir
       piscinaId: int.tryParse(draft.piscinaId) ?? 0,
       pileteroId: '', // Se obtiene del auth
-      estado: _mapStatusToEstado(draft.status),
+      // Usar estadoPiscina del draft, default a regular
+      estado: EstadoReporte.fromInt(draft.estadoPiscina ?? 2),
       observaciones: draft.observacionGeneral,
       realizadoEn: draft.fechaVisita,
       clientLocalId: draft.localId,
@@ -144,17 +147,8 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
       'sal' || 'sal_ppm' || '3' => 3,
       'produccion' || 'produccion_cloro' || '4' => 4,
       'temperatura' || '5' => 5,
-      'estado_piscina' || '6' => 6,
+      // estado_piscina (6) ya no se mapea aquí - va en campo estado
       _ => int.tryParse(propiedadId) ?? 0,
-    };
-  }
-
-  EstadoReporte _mapStatusToEstado(DraftStatus status) {
-    return switch (status) {
-      DraftStatus.empty => EstadoReporte.borrador,
-      DraftStatus.inProgress => EstadoReporte.borrador,
-      DraftStatus.complete => EstadoReporte.enviado,
-      DraftStatus.submitted => EstadoReporte.enviado, // Legacy
     };
   }
 

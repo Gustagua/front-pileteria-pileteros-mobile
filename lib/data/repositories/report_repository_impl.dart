@@ -5,6 +5,7 @@ import '../../domain/core/result.dart';
 import '../../domain/repositories/report_repository.dart';
 import '../../domain/repositories/queue_repository.dart';
 import '../../infra/logging/console_logger.dart';
+import '../../infra/storage/adapters/report_draft_model.dart';
 import '../datasources/catalog_datasource.dart';
 import '../datasources/report_datasource.dart';
 
@@ -352,7 +353,7 @@ class ReportRepositoryImpl implements ReportRepository {
         id: 0, // Será reemplazado por el servidor
         piscinaId: piscinaIdInt,
         pileteroId: '', // Se llenará desde AuthRepository
-        estado: EstadoReporte.borrador,
+        estado: EstadoReporte.regular, // Estado de piscina por defecto
         observaciones: data.notas,
         realizadoEn: now,
         clientLocalId: localId, // Guardar el localId para poder recuperarlo
@@ -377,8 +378,9 @@ class ReportRepositoryImpl implements ReportRepository {
             NotFoundFailure(message: 'Reporte no encontrado'));
       }
 
-      // Solo se pueden editar borradores
-      if (existing.estado != EstadoReporte.borrador) {
+      // Solo se pueden editar drafts no enviados
+      final status = await _localDataSource.getDraftStatus(data.id);
+      if (status == DraftStatus.submitted) {
         return const Result.failure(
           ValidationFailure(message: 'Solo se pueden editar borradores'),
         );
@@ -623,14 +625,12 @@ class ReportRepositoryImpl implements ReportRepository {
       // IMPORTANTE: Solo actualizar el STATUS del draft, no recrearlo
       // saveReporte() crea un draft nuevo que pierde mediciones, tareas, etc.
       // Usamos updateDraftStatus() para preservar todos los datos
-      await _localDataSource.updateDraftStatus(id, EstadoReporte.enviado);
+      await _localDataSource.updateDraftStatus(id, DraftStatus.submitted);
 
       // Encolar para upload
+      // NOTA: enqueue() ya llama a scheduleImmediateSync() internamente,
+      // no es necesario llamarlo de nuevo aquí
       await _queueRepository.enqueue(id);
-
-      // Trigger sync inmediato si hay conexión
-      // Esto inicia el upload en background sin bloquear
-      sl.backgroundSync.scheduleImmediateSync();
 
       return const Result.success(null);
     } catch (e, st) {
@@ -649,9 +649,10 @@ class ReportRepositoryImpl implements ReportRepository {
       }
 
       // Validaciones mínimas
-      // - Debe ser borrador
+      // - Debe ser draft no enviado
       // - Debe tener piscina válida
-      final isDraft = reporte.estado == EstadoReporte.borrador;
+      final status = await _localDataSource.getDraftStatus(id);
+      final isDraft = status != null && status != DraftStatus.submitted;
       final hasBasicData = reporte.piscinaId > 0;
 
       return Result.success(isDraft && hasBasicData);

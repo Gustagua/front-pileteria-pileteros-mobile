@@ -506,10 +506,12 @@ Map<String, dynamic> _buildRpcPayload(
   return {
     'p_piscina_id': int.tryParse(payload.piscinaId) ?? 0,
     'p_client_local_id': payload.localId,
-    'p_estado': 'enviado',
+    'p_estado': _estadoPiscinaToString(payload.estadoPiscina),
     'p_observaciones': payload.observacionGeneral,
     'p_realizado_en': payload.fechaVisita.toIso8601String(),
+    // Filtrar medición tipo 6 (estado_piscina) - ahora va en p_estado
     'p_mediciones': payload.mediciones
+        .where((m) => m.medicionTipoId != 6)
         .map((m) => {
               'medicion_tipo_id': m.medicionTipoId,
               'valor_decimal': m.valorNumerico,
@@ -879,4 +881,21 @@ class _WorkerNotifications {
       NotificationDetails(android: androidDetails, iOS: iosDetails),
     );
   }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// HELPERS
+// ══════════════════════════════════════════════════════════════════════════════
+
+/// Convierte el índice numérico de estadoPiscina a string para el enum de la DB.
+/// 0 = muy_malo, 1 = malo, 2 = regular, 3 = bueno, 4 = excelente
+String _estadoPiscinaToString(int? estado) {
+  return switch (estado) {
+    0 => 'muy_malo',
+    1 => 'malo',
+    2 => 'regular',
+    3 => 'bueno',
+    4 => 'excelente',
+    _ => 'regular', // Default
+  };
 }

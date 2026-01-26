@@ -34,7 +34,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
   /// Incluye mediciones con su tipo para mostrar valores.
   static const String _listCols =
       '$_baseCols,'
-      'reporte_mediciones(medicion_tipo_id,valor_decimal,valor_entero,valor_enum,estado,'
+      'reporte_mediciones(reporte_id,medicion_tipo_id,valor_decimal,valor_entero,valor_enum,estado,'
       'medicion_tipos(codigo,nombre,unidad))';
 
   /// Columnas completas para vista de detalle.
@@ -43,7 +43,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
   /// Incluye mediciones, imágenes, items, tareas.
   static const String _detailCols =
       '$_baseCols,'
-      'reporte_mediciones(id,medicion_tipo_id,valor_decimal,valor_entero,valor_enum,estado,'
+      'reporte_mediciones(reporte_id,id,medicion_tipo_id,valor_decimal,valor_entero,valor_enum,estado,'
       'medicion_tipos(codigo,nombre,unidad)),'
       'reporte_imagenes(id,reporte_id,url,created_at),'
       'reporte_items(reporte_id,item_id,cantidad_usada,nombre_snapshot,marca_snapshot),'

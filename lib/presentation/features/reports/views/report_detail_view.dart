@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
+import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../infra/logging/console_logger.dart';
 
 /// Vista de detalle de un reporte existente (solo lectura).
@@ -33,12 +35,43 @@ class _ReportDetailViewState extends State<ReportDetailView> {
   String? _error;
   late Reporte _reporte;
   int _selectedImageIndex = 0;
+  
+  // Catálogos locales para resolver nombres
+  Map<int, Item> _itemsMap = {};
+  Map<int, Marca> _marcasMap = {};
+  Map<int, Tarea> _tareasMap = {};
 
   @override
   void initState() {
     super.initState();
     _reporte = widget.reporte;
+    _loadCatalogs();
     _loadFullReport();
+  }
+
+  /// Carga catálogos locales para resolver nombres.
+  Future<void> _loadCatalogs() async {
+    final catalogRepo = sl.catalogRepository;
+    
+    // Cargar items/productos
+    final itemsResult = await catalogRepo.getItems();
+    if (itemsResult.isSuccess) {
+      _itemsMap = {for (final i in itemsResult.value) i.id: i};
+    }
+    
+    // Cargar marcas
+    final marcasResult = await catalogRepo.getMarcas();
+    if (marcasResult.isSuccess) {
+      _marcasMap = {for (final m in marcasResult.value) m.id: m};
+    }
+    
+    // Cargar tareas
+    final tareasResult = await catalogRepo.getTareas();
+    if (tareasResult.isSuccess) {
+      _tareasMap = {for (final t in tareasResult.value) t.id: t};
+    }
+    
+    if (mounted) setState(() {});
   }
 
   /// Carga el reporte completo con todos los datos relacionados.
@@ -106,13 +139,6 @@ class _ReportDetailViewState extends State<ReportDetailView> {
           _isLoading ? 'Cargando...' : '$hotelNombre - $piscinaNombre',
           overflow: TextOverflow.ellipsis,
         ),
-        actions: [
-          // Badge de estado
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: Center(child: _buildEstadoBadge(theme, _reporte.estado)),
-          ),
-        ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -387,7 +413,13 @@ class _ReportDetailViewState extends State<ReportDetailView> {
       children: [
         _buildInfoCard(theme),
         const SizedBox(height: 12),
+        _buildEstadoPiscinaCard(theme),
+        const SizedBox(height: 12),
         _buildMedicionesCard(theme),
+        if (_reporte.tieneTareas) ...[
+          const SizedBox(height: 12),
+          _buildTareasCard(theme),
+        ],
         if (_reporte.observaciones?.isNotEmpty ?? false) ...[
           const SizedBox(height: 12),
           _buildObservacionesCard(theme),
@@ -529,6 +561,137 @@ class _ReportDetailViewState extends State<ReportDetailView> {
     );
   }
 
+  Widget _buildEstadoPiscinaCard(ThemeData theme) {
+    // El estado de piscina ahora viene directamente del campo estado del reporte
+    final estadoValor = _reporte.estado.intValue;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.water, color: theme.colorScheme.primary, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  'Estado de la piscina',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            EstadoPiscinaChip(estado: estadoValor),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTareasCard(ThemeData theme) {
+    final tareas = _reporte.tareas ?? [];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.checklist, color: theme.colorScheme.primary, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  'Tareas realizadas',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${tareas.length}',
+                    style: TextStyle(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ...tareas.map((tarea) => _buildTareaRow(theme, tarea)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTareaRow(ThemeData theme, ReporteTarea tarea) {
+    // Resolver nombre de la tarea desde el catálogo local
+    final tareaInfo = _tareasMap[tarea.tareaId];
+    final nombre = tareaInfo?.nombre ?? 'Tarea #${tarea.tareaId}';
+    final descripcion = tareaInfo?.descripcion;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.5))),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.check_circle,
+            color: Colors.green,
+            size: 20,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  nombre,
+                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                ),
+                if (descripcion != null)
+                  Text(
+                    descripcion,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                if (tarea.observacion != null && tarea.observacion!.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(top: 4),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      tarea.observacion!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCompactMedicion(ThemeData theme, String label, String value, Color color) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
@@ -623,6 +786,12 @@ class _ReportDetailViewState extends State<ReportDetailView> {
   }
 
   Widget _buildProductoRow(ThemeData theme, ReporteItem item) {
+    // Resolver nombres: preferir snapshot, fallback a catálogo local
+    final itemInfo = _itemsMap[item.itemId];
+    final nombre = item.nombreSnapshot ?? itemInfo?.nombre ?? 'Producto #${item.itemId}';
+    final marca = item.marcaSnapshot ?? 
+        (itemInfo?.marcaId != null ? _marcasMap[itemInfo!.marcaId]?.nombre : null);
+
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
@@ -644,12 +813,12 @@ class _ReportDetailViewState extends State<ReportDetailView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  item.nombreSnapshot ?? 'Producto #${item.itemId}',
+                  nombre,
                   style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
                 ),
-                if (item.marcaSnapshot != null)
+                if (marca != null)
                   Text(
-                    item.marcaSnapshot!,
+                    marca,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                     ),
@@ -658,11 +827,18 @@ class _ReportDetailViewState extends State<ReportDetailView> {
             ),
           ),
           if (item.cantidadUsada != null)
-            Text(
-              item.cantidadUsada!.toStringAsFixed(item.cantidadUsada! % 1 == 0 ? 0 : 1),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-                color: theme.colorScheme.primary,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                item.cantidadUsada!.toStringAsFixed(item.cantidadUsada! % 1 == 0 ? 0 : 1),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: theme.colorScheme.primary,
+                ),
               ),
             ),
         ],
@@ -736,39 +912,6 @@ class _ReportDetailViewState extends State<ReportDetailView> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildEstadoBadge(ThemeData theme, EstadoReporte estado) {
-    final (color, label, icon) = switch (estado) {
-      EstadoReporte.borrador => (Colors.grey, 'Borrador', Icons.edit_outlined),
-      EstadoReporte.enviado => (Colors.blue, 'Enviado', Icons.send_outlined),
-      EstadoReporte.observado => (Colors.orange, 'Observado', Icons.visibility_outlined),
-      EstadoReporte.aprobado => (Colors.green, 'Aprobado', Icons.check_circle_outline),
-    };
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
     );
   }
 

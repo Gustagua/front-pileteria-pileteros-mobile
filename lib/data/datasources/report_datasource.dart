@@ -1,5 +1,7 @@
 import 'package:gustagua_core/gustagua_core.dart';
 
+import '../../infra/storage/adapters/report_draft_model.dart';
+
 /// DataSource remoto para reportes (Supabase).
 abstract interface class ReportRemoteDataSource {
   /// Obtiene reportes con filtros y paginación.
@@ -50,8 +52,12 @@ abstract interface class ReportLocalDataSource {
   /// Si se omite, se usa el id del reporte como String.
   Future<void> saveReporte(Reporte reporte, [String? localId]);
 
-  /// Actualiza solo el estado de un draft existente, preservando todos los datos.
-  Future<void> updateDraftStatus(String id, EstadoReporte estado);
+  /// Actualiza solo el estado (DraftStatus) de un draft existente, preservando todos los datos.
+  Future<void> updateDraftStatus(String id, DraftStatus status);
+
+  /// Obtiene el DraftStatus de un draft por ID.
+  /// Retorna null si no existe.
+  Future<DraftStatus?> getDraftStatus(String id);
 
   /// Obtiene un reporte por ID local.
   Future<Reporte?> getReporteById(String id);
