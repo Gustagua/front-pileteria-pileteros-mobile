@@ -41,7 +41,8 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
       fechaVisita: reporte.realizadoEn,
       propiedades: _createPropiedadesFromReporte(reporte),
       observacionGeneral: reporte.observaciones,
-      status: _mapEstadoToStatus(reporte.estado),
+      status: DraftStatus.inProgress, // Los reportes guardados están en progreso
+      estadoPiscina: reporte.estado.intValue, // Guardar estado de piscina
       createdAt: reporte.createdAt,
       updatedAt: now,
     );
