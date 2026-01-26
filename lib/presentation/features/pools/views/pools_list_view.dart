@@ -447,7 +447,7 @@ class PoolsListViewState extends State<PoolsListView> {
                     children: [
                       Row(
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.pool,
                             color: GustaguaColors.primaryCyan,
                             size: 24,
@@ -526,7 +526,7 @@ class PoolsListViewState extends State<PoolsListView> {
                             ),
                           ),
                           const SizedBox(width: 4),
-                          Icon(
+                          const Icon(
                             Icons.arrow_forward,
                             size: 18,
                             color: GustaguaColors.primaryCyan,

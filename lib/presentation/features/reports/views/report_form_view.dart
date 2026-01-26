@@ -283,7 +283,7 @@ class _ReportFormViewState extends State<ReportFormView> {
         padding: const EdgeInsets.all(GustaguaSpacing.md),
         child: Row(
           children: [
-            Icon(
+            const Icon(
               Icons.schedule,
               color: GustaguaColors.primaryCyan,
               size: 24,
@@ -414,7 +414,7 @@ class _ReportFormViewState extends State<ReportFormView> {
           children: [
             Row(
               children: [
-                Icon(Icons.science, color: GustaguaColors.primaryCyan),
+                const Icon(Icons.science, color: GustaguaColors.primaryCyan),
                 const SizedBox(width: GustaguaSpacing.sm),
                 Text(
                   'Mediciones',
@@ -523,7 +523,7 @@ class _ReportFormViewState extends State<ReportFormView> {
           children: [
             Row(
               children: [
-                Icon(Icons.checklist, color: GustaguaColors.primaryCyan),
+                const Icon(Icons.checklist, color: GustaguaColors.primaryCyan),
                 const SizedBox(width: GustaguaSpacing.sm),
                 Text(
                   'Tareas realizadas',
@@ -570,7 +570,7 @@ class _ReportFormViewState extends State<ReportFormView> {
           children: [
             Row(
               children: [
-                Icon(Icons.water, color: GustaguaColors.primaryCyan),
+                const Icon(Icons.water, color: GustaguaColors.primaryCyan),
                 const SizedBox(width: GustaguaSpacing.sm),
                 Text(
                   'Estado de la piscina *',
@@ -660,7 +660,7 @@ class _ReportFormViewState extends State<ReportFormView> {
           children: [
             Row(
               children: [
-                Icon(Icons.inventory_2, color: GustaguaColors.primaryCyan),
+                const Icon(Icons.inventory_2, color: GustaguaColors.primaryCyan),
                 const SizedBox(width: GustaguaSpacing.sm),
                 Text(
                   'Productos Usados',
@@ -874,7 +874,7 @@ class _ReportFormViewState extends State<ReportFormView> {
           children: [
             Row(
               children: [
-                Icon(Icons.camera_alt, color: GustaguaColors.primaryCyan),
+                const Icon(Icons.camera_alt, color: GustaguaColors.primaryCyan),
                 const SizedBox(width: GustaguaSpacing.sm),
                 Text(
                   'Fotos',
@@ -987,7 +987,7 @@ class _ReportFormViewState extends State<ReportFormView> {
           children: [
             Row(
               children: [
-                Icon(Icons.note, color: GustaguaColors.primaryCyan),
+                const Icon(Icons.note, color: GustaguaColors.primaryCyan),
                 const SizedBox(width: GustaguaSpacing.sm),
                 Text(
                   'Observaciones',

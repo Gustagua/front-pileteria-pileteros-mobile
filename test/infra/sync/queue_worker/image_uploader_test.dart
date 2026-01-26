@@ -63,84 +63,84 @@ void main() {
 
   group('[IMAGE_UPLOADER] Clasificación de errores de Storage', () {
     test('StorageException 500 es transitorio', () {
-      final error = StorageException('Server error', statusCode: '500');
+      const error = StorageException('Server error', statusCode: '500');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<TransientResult>());
     });
 
     test('StorageException 502 Bad Gateway es transitorio', () {
-      final error = StorageException('Bad Gateway', statusCode: '502');
+      const error = StorageException('Bad Gateway', statusCode: '502');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<TransientResult>());
     });
 
     test('StorageException 503 Service Unavailable es transitorio', () {
-      final error = StorageException('Service Unavailable', statusCode: '503');
+      const error = StorageException('Service Unavailable', statusCode: '503');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<TransientResult>());
     });
 
     test('StorageException 504 Gateway Timeout es transitorio', () {
-      final error = StorageException('Gateway Timeout', statusCode: '504');
+      const error = StorageException('Gateway Timeout', statusCode: '504');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<TransientResult>());
     });
 
     test('StorageException 429 Rate Limit es transitorio', () {
-      final error = StorageException('Too Many Requests', statusCode: '429');
+      const error = StorageException('Too Many Requests', statusCode: '429');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<TransientResult>());
     });
 
     test('StorageException con "connection" en mensaje es transitorio', () {
-      final error = StorageException('Connection reset by peer');
+      const error = StorageException('Connection reset by peer');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<TransientResult>());
     });
 
     test('StorageException con "timeout" en mensaje es transitorio', () {
-      final error = StorageException('Request timeout');
+      const error = StorageException('Request timeout');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<TransientResult>());
     });
 
     test('StorageException con "network" en mensaje es transitorio', () {
-      final error = StorageException('Network error occurred');
+      const error = StorageException('Network error occurred');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<TransientResult>());
     });
 
     test('StorageException 400 Bad Request es definitivo', () {
-      final error = StorageException('Bad Request', statusCode: '400');
+      const error = StorageException('Bad Request', statusCode: '400');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<PermanentResult>());
     });
 
     test('StorageException 401 Unauthorized es definitivo', () {
-      final error = StorageException('Unauthorized', statusCode: '401');
+      const error = StorageException('Unauthorized', statusCode: '401');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<PermanentResult>());
     });
 
     test('StorageException 403 Forbidden es definitivo', () {
-      final error = StorageException('Forbidden', statusCode: '403');
+      const error = StorageException('Forbidden', statusCode: '403');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<PermanentResult>());
     });
 
     test('StorageException 413 Payload Too Large es definitivo', () {
-      final error = StorageException('Payload Too Large', statusCode: '413');
+      const error = StorageException('Payload Too Large', statusCode: '413');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<PermanentResult>());
@@ -148,7 +148,7 @@ void main() {
     });
 
     test('StorageException 415 Unsupported Media Type es definitivo', () {
-      final error = StorageException('Unsupported Media Type', statusCode: '415');
+      const error = StorageException('Unsupported Media Type', statusCode: '415');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<PermanentResult>());
@@ -156,14 +156,14 @@ void main() {
     });
 
     test('StorageException 404 Not Found es definitivo', () {
-      final error = StorageException('Not Found', statusCode: '404');
+      const error = StorageException('Not Found', statusCode: '404');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       expect(result, isA<PermanentResult>());
     });
 
     test('StorageException sin código pero sin keywords de red es transitorio por defecto', () {
-      final error = StorageException('Unknown error');
+      const error = StorageException('Unknown error');
       final result = uploader.classifyStorageErrorForTest(error, '/path/img.jpg');
 
       // Por seguridad, preferimos reintentar

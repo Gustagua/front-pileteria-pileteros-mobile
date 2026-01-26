@@ -369,9 +369,7 @@ class ReportDraftService {
   Future<ReportDraftModel> markInProgress(String piscinaId, String cuentaId) async {
     var draft = getDraft(piscinaId);
     
-    if (draft == null) {
-      draft = getOrCreateDraft(piscinaId, cuentaId);
-    }
+    draft ??= getOrCreateDraft(piscinaId, cuentaId);
     
     final updated = draft.copyWith(
       status: DraftStatus.inProgress,

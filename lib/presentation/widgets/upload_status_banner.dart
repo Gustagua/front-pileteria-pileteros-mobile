@@ -289,7 +289,7 @@ class _UploadStatusBannerState extends State<UploadStatusBanner>
 
   Widget _buildStatusIcon(ThemeData theme, bool hasErrors, bool isUploading) {
     if (isUploading) {
-      return SizedBox(
+      return const SizedBox(
         width: 18,
         height: 18,
         child: CircularProgressIndicator(
@@ -300,7 +300,7 @@ class _UploadStatusBannerState extends State<UploadStatusBanner>
     }
     
     if (hasErrors) {
-      return Icon(
+      return const Icon(
         Icons.cloud_off,
         color: GustaguaColors.warning,
         size: 18,
@@ -367,7 +367,7 @@ class _UploadStatusBannerState extends State<UploadStatusBanner>
           color: GustaguaColors.error.withValues(alpha: 0.15),
           shape: BoxShape.circle,
         ),
-        child: Icon(
+        child: const Icon(
           Icons.warning_amber_rounded,
           color: GustaguaColors.error,
           size: 14,
@@ -451,7 +451,7 @@ class _SuccessBanner extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Icon(
+                const Icon(
                   Icons.check_circle,
                   color: GustaguaColors.success,
                   size: 18,

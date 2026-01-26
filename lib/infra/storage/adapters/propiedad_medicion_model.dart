@@ -50,9 +50,7 @@ class PropiedadMedicionModel extends HiveObject with SyncableModel {
       medicionTipoId: json['medicion_tipo_id'] as int,
       obligatoria: (json['obligatoria'] as bool?) ?? false,
       orden: (json['orden'] as int?) ?? 0,
-      rangosOverrideJson: json['rangos_override'] != null 
-          ? json['rangos_override'].toString() 
-          : null,
+      rangosOverrideJson: json['rangos_override']?.toString(),
       updatedAt: json['created_at'] != null 
           ? DateTime.parse(json['created_at'] as String)
           : DateTime.now(),

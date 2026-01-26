@@ -645,7 +645,7 @@ class _ReportDetailViewState extends State<ReportDetailView> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
+          const Icon(
             Icons.check_circle,
             color: Colors.green,
             size: 20,

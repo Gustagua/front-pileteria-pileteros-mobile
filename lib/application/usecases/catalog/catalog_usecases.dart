@@ -25,7 +25,7 @@ class GetPiscinaByIdUseCase {
   Future<Result<Piscina, Failure>> call(String piscinaId) {
     if (piscinaId.isEmpty) {
       return Future.value(
-        Result.failure(const ValidationFailure(message: 'ID de piscina requerido')),
+        const Result.failure(ValidationFailure(message: 'ID de piscina requerido')),
       );
     }
     return _catalogRepository.getPiscinaById(piscinaId);
@@ -42,7 +42,7 @@ class GetPropiedadesByPiscinaUseCase {
   Future<Result<List<PropiedadPiscina>, Failure>> call(String piscinaId) {
     if (piscinaId.isEmpty) {
       return Future.value(
-        Result.failure(const ValidationFailure(message: 'ID de piscina requerido')),
+        const Result.failure(ValidationFailure(message: 'ID de piscina requerido')),
       );
     }
     return _catalogRepository.getPropiedadesByPiscina(piscinaId);
@@ -59,7 +59,7 @@ class GetTareasByPiscinaUseCase {
   Future<Result<List<TareaPiscina>, Failure>> call(String piscinaId) {
     if (piscinaId.isEmpty) {
       return Future.value(
-        Result.failure(const ValidationFailure(message: 'ID de piscina requerido')),
+        const Result.failure(ValidationFailure(message: 'ID de piscina requerido')),
       );
     }
     return _catalogRepository.getTareasByPiscina(piscinaId);
@@ -112,7 +112,7 @@ class SyncCatalogUseCase {
   Future<Result<void, Failure>> call(String catalogName) {
     if (catalogName.isEmpty) {
       return Future.value(
-        Result.failure(const ValidationFailure(message: 'Nombre de catálogo requerido')),
+        const Result.failure(ValidationFailure(message: 'Nombre de catálogo requerido')),
       );
     }
     return _catalogRepository.syncCatalog(catalogName);

@@ -16,10 +16,10 @@ class SignInUseCase {
   }) async {
     // Validaciones básicas
     if (email.isEmpty) {
-      return Result.failure(const ValidationFailure(message: 'Email es requerido'));
+      return const Result.failure(ValidationFailure(message: 'Email es requerido'));
     }
     if (password.isEmpty) {
-      return Result.failure(const ValidationFailure(message: 'Contraseña es requerida'));
+      return const Result.failure(ValidationFailure(message: 'Contraseña es requerida'));
     }
 
     return _authRepository.signInWithEmail(email: email, password: password);

@@ -30,7 +30,7 @@ class SettingsViewModel extends ChangeNotifier {
 
   AuthUser? _user;
   Map<QueueItemStatus, int> _queueStats = {};
-  Map<String, DateTime?> _catalogDates = {};
+  final Map<String, DateTime?> _catalogDates = {};
   bool _isLoading = true;
   bool _isSyncing = false;
 

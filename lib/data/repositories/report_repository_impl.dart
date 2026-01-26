@@ -85,10 +85,6 @@ class ReportRepositoryImpl implements ReportRepository {
         
         // Verificar que cuentaId no sea null antes de buscar
         final cuentaId = piscina.cuentaId;
-        if (cuentaId == null) {
-          _logger.warn('Piscina has null cuentaId', ctx: {'piscinaId': piscina.id});
-          return r.copyWithRelated(piscinaNombre: piscina.nombre);
-        }
         
         final cuenta = _cuentasCache![cuentaId];
         if (cuenta == null) {
@@ -204,10 +200,6 @@ class ReportRepositoryImpl implements ReportRepository {
       
       // Verificar que cuentaId no sea null
       final cuentaId = piscina.cuentaId;
-      if (cuentaId == null) {
-        _logger.warn('Piscina has null cuentaId', ctx: {'piscinaId': piscina.id});
-        return reporte.copyWithRelated(piscinaNombre: piscina.nombre);
-      }
       
       final cuenta = _cuentasCache![cuentaId];
       if (cuenta == null) {

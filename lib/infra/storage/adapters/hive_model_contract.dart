@@ -2,6 +2,7 @@
 ///
 /// Estos mixins garantizan que los modelos locales implementen
 /// los métodos de conversión necesarios para interactuar con el dominio.
+library;
 
 /// Contrato para modelos que se pueden convertir a entidad de dominio.
 ///

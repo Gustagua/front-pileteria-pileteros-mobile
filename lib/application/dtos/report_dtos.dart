@@ -2,6 +2,7 @@
 ///
 /// Estos DTOs se usan para transferir datos entre la UI y los use cases,
 /// permitiendo una API más limpia que los modelos del dominio.
+library;
 
 /// DTO para crear un nuevo reporte borrador.
 class CreateReportDto {

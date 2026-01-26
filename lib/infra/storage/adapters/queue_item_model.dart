@@ -148,7 +148,7 @@ class QueueItemModel extends HiveObject with LocalOnlyModel, SyncableModel {
   /// Calcula el próximo tiempo de reintento con backoff exponencial.
   DateTime calculateNextRetry() {
     // Backoff exponencial: 30s, 1m, 2m, 4m, 8m...
-    final baseSeconds = 30;
+    const baseSeconds = 30;
     final multiplier = 1 << retryCount; // 2^retryCount
     final delaySeconds = baseSeconds * multiplier;
     return DateTime.now().add(Duration(seconds: delaySeconds));

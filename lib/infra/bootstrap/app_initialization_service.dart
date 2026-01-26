@@ -388,7 +388,7 @@ class AppInitializationService {
         'event': 'catalog_sync_complete',
         'duration_ms': elapsed,
       });
-    } catch (e, st) {
+    } catch (e) {
       sl.logger.error('Catalog sync failed', ctx: {
         'event': 'catalog_sync_error',
         'error': e.toString(),

@@ -422,7 +422,7 @@ class _HotelCard extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
+            const Icon(
               Icons.edit,
               size: 14,
               color: GustaguaColors.warning,
@@ -430,7 +430,7 @@ class _HotelCard extends StatelessWidget {
             const SizedBox(width: 4),
             Text(
               '$inProgressCount',
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
                 color: GustaguaColors.warning,
@@ -459,7 +459,7 @@ class _HotelCard extends StatelessWidget {
             ),
           ],
         ),
-        child: Icon(
+        child: const Icon(
           Icons.check,
           size: 16,
           color: GustaguaColors.success,
@@ -487,7 +487,7 @@ class _HotelCard extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
+          const Icon(
             Icons.check_circle_outline,
             size: 14,
             color: GustaguaColors.success,
@@ -495,7 +495,7 @@ class _HotelCard extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             '$completedCount/$piscinasCount',
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.bold,
               color: GustaguaColors.success,

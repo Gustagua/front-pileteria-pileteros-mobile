@@ -13,8 +13,8 @@ class CreateReportUseCase {
   Future<Result<Reporte, Failure>> call(ReporteCreate data) {
     if (data.piscinaId.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'ID de piscina requerido'),
+        const Result.failure(
+          ValidationFailure(message: 'ID de piscina requerido'),
         ),
       );
     }
@@ -32,8 +32,8 @@ class UpdateReportUseCase {
   Future<Result<Reporte, Failure>> call(ReporteUpdate data) {
     if (data.id.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'ID de reporte requerido'),
+        const Result.failure(
+          ValidationFailure(message: 'ID de reporte requerido'),
         ),
       );
     }
@@ -71,8 +71,8 @@ class GetReportByIdUseCase {
   Future<Result<Reporte, Failure>> call(String reporteId) {
     if (reporteId.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'ID de reporte requerido'),
+        const Result.failure(
+          ValidationFailure(message: 'ID de reporte requerido'),
         ),
       );
     }
@@ -90,8 +90,8 @@ class GetReportsByPiscinaUseCase {
   Future<Result<List<Reporte>, Failure>> call(String piscinaId) {
     if (piscinaId.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'ID de piscina requerido'),
+        const Result.failure(
+          ValidationFailure(message: 'ID de piscina requerido'),
         ),
       );
     }
@@ -109,8 +109,8 @@ class DeleteReportUseCase {
   Future<Result<void, Failure>> call(String reporteId) {
     if (reporteId.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'ID de reporte requerido'),
+        const Result.failure(
+          ValidationFailure(message: 'ID de reporte requerido'),
         ),
       );
     }
@@ -130,8 +130,8 @@ class SubmitReportUseCase {
   /// 2. Lo marca como enviado y agrega a la cola
   Future<Result<void, Failure>> call(String reporteId) async {
     if (reporteId.isEmpty) {
-      return Result.failure(
-        const ValidationFailure(message: 'ID de reporte requerido'),
+      return const Result.failure(
+        ValidationFailure(message: 'ID de reporte requerido'),
       );
     }
 
@@ -142,8 +142,8 @@ class SubmitReportUseCase {
     }
 
     if (!canSubmitResult.value) {
-      return Result.failure(
-        const ValidationFailure(
+      return const Result.failure(
+        ValidationFailure(
           message: 'El reporte no cumple los requisitos para ser enviado',
         ),
       );
@@ -169,15 +169,15 @@ class AddReportItemUseCase {
   }) {
     if (reporteId.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'ID de reporte requerido'),
+        const Result.failure(
+          ValidationFailure(message: 'ID de reporte requerido'),
         ),
       );
     }
     if (propiedadId.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'ID de propiedad requerido'),
+        const Result.failure(
+          ValidationFailure(message: 'ID de propiedad requerido'),
         ),
       );
     }
@@ -208,15 +208,15 @@ class AddReportTareaUseCase {
   }) {
     if (reporteId.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'ID de reporte requerido'),
+        const Result.failure(
+          ValidationFailure(message: 'ID de reporte requerido'),
         ),
       );
     }
     if (tareaId.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'ID de tarea requerido'),
+        const Result.failure(
+          ValidationFailure(message: 'ID de tarea requerido'),
         ),
       );
     }
@@ -245,15 +245,15 @@ class AddReportImageUseCase {
   }) {
     if (reporteId.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'ID de reporte requerido'),
+        const Result.failure(
+          ValidationFailure(message: 'ID de reporte requerido'),
         ),
       );
     }
     if (imagePath.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'Ruta de imagen requerida'),
+        const Result.failure(
+          ValidationFailure(message: 'Ruta de imagen requerida'),
         ),
       );
     }
@@ -274,8 +274,8 @@ class DeleteReportItemUseCase {
   }) {
     if (reporteId.isEmpty || itemId.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'IDs requeridos'),
+        const Result.failure(
+          ValidationFailure(message: 'IDs requeridos'),
         ),
       );
     }
@@ -296,8 +296,8 @@ class DeleteReportTareaUseCase {
   }) {
     if (reporteId.isEmpty || tareaId.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'IDs requeridos'),
+        const Result.failure(
+          ValidationFailure(message: 'IDs requeridos'),
         ),
       );
     }
@@ -318,8 +318,8 @@ class DeleteReportImageUseCase {
   }) {
     if (reporteId.isEmpty || imageId.isEmpty) {
       return Future.value(
-        Result.failure(
-          const ValidationFailure(message: 'IDs requeridos'),
+        const Result.failure(
+          ValidationFailure(message: 'IDs requeridos'),
         ),
       );
     }
