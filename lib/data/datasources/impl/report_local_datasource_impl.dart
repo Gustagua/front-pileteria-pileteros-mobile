@@ -161,7 +161,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
   @override
   Future<List<Reporte>> getDrafts() async {
     return _draftsBox.values
-        .where((m) => m.status != DraftStatus.submitted)
+        .where((m) => m.status != DraftStatus.complete)
         .map((m) => _draftToReporte(m))
         .toList();
   }
@@ -174,7 +174,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
     // Buscar borrador no enviado para esta piscina del día actual
     final draft = _draftsBox.values.where(
       (m) => m.piscinaId == piscinaId && 
-             m.status != DraftStatus.submitted &&
+             m.status != DraftStatus.complete &&
              m.fechaVisita.isAfter(todayStart.subtract(const Duration(seconds: 1))),
     ).firstOrNull;
     
@@ -392,7 +392,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
     final keysToDelete = <String>[];
     for (final entry in _draftsBox.toMap().entries) {
       if (entry.value.createdAt.isBefore(cutoff) &&
-          entry.value.status != DraftStatus.submitted) {
+          entry.value.status != DraftStatus.complete) {
         keysToDelete.add(entry.key);
         count++;
       }

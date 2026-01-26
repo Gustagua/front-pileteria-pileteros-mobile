@@ -276,8 +276,6 @@ class DraftStatusAdapter extends TypeAdapter<DraftStatus> {
         return DraftStatus.inProgress;
       case 2:
         return DraftStatus.complete;
-      case 3:
-        return DraftStatus.submitted;
       default:
         return DraftStatus.empty;
     }
@@ -294,9 +292,6 @@ class DraftStatusAdapter extends TypeAdapter<DraftStatus> {
         break;
       case DraftStatus.complete:
         writer.writeByte(2);
-        break;
-      case DraftStatus.submitted:
-        writer.writeByte(3);
         break;
     }
   }

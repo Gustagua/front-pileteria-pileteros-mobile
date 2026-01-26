@@ -371,7 +371,7 @@ class ReportRepositoryImpl implements ReportRepository {
 
       // Solo se pueden editar drafts no enviados
       final status = await _localDataSource.getDraftStatus(data.id);
-      if (status == DraftStatus.submitted) {
+      if (status == DraftStatus.complete) {
         return const Result.failure(
           ValidationFailure(message: 'Solo se pueden editar borradores'),
         );
@@ -616,7 +616,7 @@ class ReportRepositoryImpl implements ReportRepository {
       // IMPORTANTE: Solo actualizar el STATUS del draft, no recrearlo
       // saveReporte() crea un draft nuevo que pierde mediciones, tareas, etc.
       // Usamos updateDraftStatus() para preservar todos los datos
-      await _localDataSource.updateDraftStatus(id, DraftStatus.submitted);
+      await _localDataSource.updateDraftStatus(id, DraftStatus.complete);
 
       // Encolar para upload
       // NOTA: enqueue() ya llama a scheduleImmediateSync() internamente,
@@ -643,7 +643,7 @@ class ReportRepositoryImpl implements ReportRepository {
       // - Debe ser draft no enviado
       // - Debe tener piscina válida
       final status = await _localDataSource.getDraftStatus(id);
-      final isDraft = status != null && status != DraftStatus.submitted;
+      final isDraft = status != null && status != DraftStatus.complete;
       final hasBasicData = reporte.piscinaId > 0;
 
       return Result.success(isDraft && hasBasicData);

@@ -124,7 +124,7 @@ class ReportDraftService {
         
         // Ignorar drafts ya enviados si se solicita
         // 'complete' y 'submitted' se tratan como encolados para subir
-        if (excludeSubmitted && (draft.status == DraftStatus.complete || draft.status == DraftStatus.submitted)) continue;
+        if (excludeSubmitted && draft.status == DraftStatus.complete) continue;
         
         // Buscar el más reciente
         if (mostRecent == null || draft.createdAt.isAfter(mostRecent.createdAt)) {
@@ -158,7 +158,7 @@ class ReportDraftService {
     final existing = getDraft(piscinaId);
     if (existing != null && 
         existing.status != DraftStatus.complete && 
-        existing.status != DraftStatus.submitted) {
+        existing.status != DraftStatus.complete) {
       return existing;
     }
 
@@ -315,7 +315,7 @@ class ReportDraftService {
     return {
       'notStarted': drafts.where((d) => d.status == DraftStatus.empty).length,
       'inProgress': drafts.where((d) => d.status == DraftStatus.inProgress).length,
-      'completed': drafts.where((d) => d.status == DraftStatus.complete || d.status == DraftStatus.submitted).length,
+      'completed': drafts.where((d) => d.status == DraftStatus.complete).length,
     };
   }
 
@@ -328,7 +328,7 @@ class ReportDraftService {
     return {
       'notStarted': todayDrafts.where((d) => d.status == DraftStatus.empty).length,
       'inProgress': todayDrafts.where((d) => d.status == DraftStatus.inProgress).length,
-      'completed': todayDrafts.where((d) => d.status == DraftStatus.complete || d.status == DraftStatus.submitted).length,
+      'completed': todayDrafts.where((d) => d.status == DraftStatus.complete).length,
       'total': todayDrafts.length,
     };
   }
@@ -348,7 +348,6 @@ class ReportDraftService {
       DraftStatus.empty => ReportState.notStarted,
       DraftStatus.inProgress => ReportState.inProgress,
       DraftStatus.complete => ReportState.completed,
-      DraftStatus.submitted => ReportState.completed, // Legacy compatibility
     };
   }
 
@@ -399,7 +398,7 @@ class ReportDraftService {
     if (draft == null) return;
     
     final updated = draft.copyWith(
-      status: DraftStatus.submitted,
+      status: DraftStatus.complete,
       updatedAt: DateTime.now(),
     );
     
@@ -414,7 +413,7 @@ class ReportDraftService {
   Future<void> clearCompletedDrafts(String cuentaId) async {
     final drafts = getDraftsByCuenta(cuentaId);
     final completed = drafts.where(
-      (d) => d.status == DraftStatus.complete || d.status == DraftStatus.submitted,
+      (d) => d.status == DraftStatus.complete,
     );
     
     for (final draft in completed) {
@@ -454,7 +453,7 @@ class ReportDraftService {
     for (final draft in _box.values) {
       // Eliminar drafts completados/enviados muy antiguos
       if ((draft.status == DraftStatus.complete || 
-           draft.status == DraftStatus.submitted) &&
+           draft.status == DraftStatus.complete) &&
           draft.createdAt.isBefore(cutoff)) {
         keysToDelete.add(draft.localId);
       }

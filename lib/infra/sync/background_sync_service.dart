@@ -680,7 +680,7 @@ Future<bool> _processDraftCleanupTask() async {
       // Limpiar drafts completados antiguos (>7 días)
       if (draft.status == DraftStatus.complete ||
           // ignore: deprecated_member_use_from_same_package
-          draft.status == DraftStatus.submitted) {
+          draft.status == DraftStatus.complete) {
         final age = now.difference(draft.createdAt);
         if (age.inDays > 7) {
           keysToDelete.add(key);
