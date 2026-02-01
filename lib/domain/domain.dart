@@ -4,9 +4,13 @@ library;
 // Core
 export 'core/result.dart';
 
+// Entities
+export 'entities/notification.dart';
+
 // Repositories
 export 'repositories/auth_repository.dart';
 export 'repositories/catalog_repository.dart';
+export 'repositories/notification_repository.dart';
 export 'repositories/queue_repository.dart';
 export 'repositories/report_repository.dart';
 
