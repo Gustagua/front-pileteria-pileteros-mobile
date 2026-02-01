@@ -534,25 +534,148 @@ class _ReportFormViewState extends State<ReportFormView> {
               ],
             ),
             const SizedBox(height: GustaguaSpacing.sm),
-            ...viewModel.tareas.map((tp) {
-              final tarea = viewModel.getTareaById(tp.tareaId);
-              return CheckboxListTile(
-                value: viewModel.isTareaCompletada(tp.tareaId),
-                onChanged: (_) => viewModel.toggleTarea(tp.tareaId.toString()),
-                title: Text(tarea?.nombre ?? 'Tarea ${tp.tareaId}'),
-                subtitle: tarea?.descripcion != null
-                    ? Text(
-                        tarea!.descripcion!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      )
-                    : null,
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-              );
-            }),
+            
+            // Grupo 1: Tareas atrasadas (rojo)
+            if (viewModel.tareasAtrasadas.isNotEmpty) ...[
+              _buildTareaGroupHeader(
+                theme,
+                'Atrasadas',
+                Icons.warning_amber_rounded,
+                GustaguaColors.error,
+              ),
+              ...viewModel.tareasAtrasadas.map((tp) => 
+                _buildTareaItem(context, theme, viewModel, tp, isOverdue: true),
+              ),
+              const SizedBox(height: GustaguaSpacing.md),
+            ],
+            
+            // Grupo 2: Tareas de hoy (azul)
+            if (viewModel.tareasHoy.isNotEmpty) ...[
+              _buildTareaGroupHeader(
+                theme,
+                'Programadas para hoy',
+                Icons.today,
+                GustaguaColors.primaryCyan,
+              ),
+              ...viewModel.tareasHoy.map((tp) => 
+                _buildTareaItem(context, theme, viewModel, tp, isToday: true),
+              ),
+              const SizedBox(height: GustaguaSpacing.md),
+            ],
+            
+            // Grupo 3: Opcionales/Próximas
+            if (viewModel.tareasOpcionales.isNotEmpty) ...[
+              _buildTareaGroupHeader(
+                theme,
+                'Opcionales',
+                Icons.list_alt,
+                theme.colorScheme.onSurfaceVariant,
+              ),
+              ...viewModel.tareasOpcionales.map((tp) => 
+                _buildTareaItem(context, theme, viewModel, tp),
+              ),
+            ],
           ],
         ),
+      ),
+    );
+  }
+  
+  Widget _buildTareaGroupHeader(
+    ThemeData theme,
+    String title,
+    IconData icon,
+    Color color,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: GustaguaSpacing.xs),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: GustaguaSpacing.xs),
+          Text(
+            title,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  
+  Widget _buildTareaItem(
+    BuildContext context,
+    ThemeData theme,
+    ReportFormViewModel viewModel,
+    TareaPiscina tp, {
+    bool isOverdue = false,
+    bool isToday = false,
+  }) {
+    final tarea = viewModel.getTareaById(tp.tareaId);
+    final schedulingInfo = viewModel.schedulingService.getProximaFechaDisplay(
+      tp,
+      DateTime.now(),
+    );
+    
+    return Container(
+      margin: const EdgeInsets.only(bottom: GustaguaSpacing.xs),
+      decoration: isOverdue
+          ? BoxDecoration(
+              color: GustaguaColors.error.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(GustaguaRadius.sm),
+              border: Border.all(
+                color: GustaguaColors.error.withValues(alpha: 0.3),
+              ),
+            )
+          : isToday
+              ? BoxDecoration(
+                  color: GustaguaColors.primaryCyan.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(GustaguaRadius.sm),
+                  border: Border.all(
+                    color: GustaguaColors.primaryCyan.withValues(alpha: 0.3),
+                  ),
+                )
+              : null,
+      child: CheckboxListTile(
+        value: viewModel.isTareaCompletada(tp.tareaId),
+        onChanged: (_) => viewModel.toggleTarea(tp.tareaId.toString()),
+        title: Text(
+          tarea?.nombre ?? 'Tarea ${tp.tareaId}',
+          style: isOverdue
+              ? theme.textTheme.bodyMedium?.copyWith(
+                  color: GustaguaColors.error,
+                  fontWeight: FontWeight.w600,
+                )
+              : null,
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (schedulingInfo != null)
+              Text(
+                schedulingInfo,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: isOverdue 
+                      ? GustaguaColors.error 
+                      : theme.colorScheme.onSurfaceVariant,
+                  fontWeight: isOverdue ? FontWeight.w600 : null,
+                ),
+              ),
+            if (tarea?.descripcion != null)
+              Text(
+                tarea!.descripcion!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+        controlAffinity: ListTileControlAffinity.leading,
+        contentPadding: const EdgeInsets.symmetric(horizontal: GustaguaSpacing.xs),
       ),
     );
   }

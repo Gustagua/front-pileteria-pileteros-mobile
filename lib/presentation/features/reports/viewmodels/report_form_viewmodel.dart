@@ -11,6 +11,7 @@ import '../../../../domain/entities/photo_item.dart';
 import '../../../../domain/entities/producto_usado.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
+import '../../../../domain/services/task_scheduling_service.dart';
 import '../../../../infra/logging/console_logger.dart';
 import '../../../../infra/storage/adapters/report_draft_model.dart';
 
@@ -52,6 +53,7 @@ class ReportFormViewModel extends ChangeNotifier {
   final ReportDraftService _draftService;
   final ImagePicker _imagePicker = ImagePicker();
   final ConsoleLogger _logger = ConsoleLogger(tag: 'ReportFormVM');
+  final TaskSchedulingService _schedulingService = TaskSchedulingService();
   
   final String piscinaId;
   final String cuentaId;
@@ -67,6 +69,9 @@ class ReportFormViewModel extends ChangeNotifier {
   Map<int, Tarea> _tareasLookup = {};
   List<Item> _productos = [];
   List<Marca> _marcas = [];
+  
+  // Tareas agrupadas por clasificación de scheduling
+  Map<TaskClassification, List<TareaPiscina>> _tareasAgrupadas = {};
 
   // Productos usados en el reporte
   final List<ProductoUsado> _productosUsados = [];
@@ -102,8 +107,29 @@ class ReportFormViewModel extends ChangeNotifier {
   /// Tipos de medición habilitados para esta piscina.
   List<MedicionTipo> get medicionTipos => _medicionTipos;
 
-  /// Tareas a realizar.
+  /// Tareas a realizar (todas).
   List<TareaPiscina> get tareas => _tareas;
+
+  /// Tareas atrasadas (deberían haberse hecho antes).
+  List<TareaPiscina> get tareasAtrasadas => 
+      _tareasAgrupadas[TaskClassification.overdue] ?? [];
+  
+  /// Tareas programadas para hoy.
+  List<TareaPiscina> get tareasHoy =>
+      _tareasAgrupadas[TaskClassification.today] ?? [];
+  
+  /// Tareas opcionales o próximas.
+  List<TareaPiscina> get tareasOpcionales {
+    final upcoming = _tareasAgrupadas[TaskClassification.upcoming] ?? [];
+    final optional = _tareasAgrupadas[TaskClassification.optional] ?? [];
+    return [...upcoming, ...optional];
+  }
+  
+  /// True si hay tareas atrasadas.
+  bool get tieneTareasAtrasadas => tareasAtrasadas.isNotEmpty;
+
+  /// Servicio de scheduling para obtener info de fechas.
+  TaskSchedulingService get schedulingService => _schedulingService;
 
   /// Productos disponibles.
   List<Item> get productos => _productos;
@@ -293,6 +319,11 @@ class ReportFormViewModel extends ChangeNotifier {
       final tareasResult = await _catalogRepository.getTareasByPiscina(piscinaId);
       if (tareasResult.isSuccess) {
         _tareas = tareasResult.value;
+        // Agrupar tareas por clasificación de scheduling
+        _tareasAgrupadas = _schedulingService.groupByClassification(
+          _tareas,
+          DateTime.now(),
+        );
       }
 
       // Cargar catálogo de tareas para lookup de nombres
