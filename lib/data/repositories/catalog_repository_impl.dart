@@ -132,18 +132,6 @@ class CatalogRepositoryImpl implements CatalogRepository {
     }
   }
 
-  @override
-  Future<Result<List<TaskConfig>, Failure>> getTaskConfigs(
-    String piscinaId,
-  ) async {
-    try {
-      final configs = await _localDataSource.getTaskConfigs(piscinaId);
-      return Result.success(configs);
-    } catch (e) {
-      return Result.failure(UnexpectedFailure(message: e.toString()));
-    }
-  }
-
   // ══════════════════════════════════════════════════════════════════════════
   // MEDICIONES
   // ══════════════════════════════════════════════════════════════════════════

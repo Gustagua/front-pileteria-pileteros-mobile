@@ -5,10 +5,10 @@ import 'hive_model_contract.dart';
 
 part 'tarea_piscina_model.g.dart';
 
-/// Modelo Hive para relación tarea-piscina.
+/// Modelo Hive para relación tarea-piscina con configuración de scheduling.
 ///
-/// Refleja exactamente la entidad TareaPiscina del core:
-/// solo tareaId, piscinaId, obligatorio.
+/// Unifica los campos de la anterior `task_config` en esta relación.
+/// Incluye frecuencia, días de semana, y tracking de última ejecución.
 @HiveType(typeId: 20)
 class TareaPiscinaModel extends HiveObject
     with HiveEntityModel<TareaPiscina>, SyncableModel {
@@ -28,12 +28,37 @@ class TareaPiscinaModel extends HiveObject
   @HiveField(4)
   final int schemaVersion;
 
+  // Nuevos campos de scheduling (migrados desde task_config)
+  @HiveField(5)
+  final String? tipoFrecuencia; // 'diaria', 'semanal', 'bisemanal', 'mensual'
+
+  @HiveField(6)
+  final List<int>? diasSemana; // 0=domingo, 1=lunes, ..., 6=sábado
+
+  @HiveField(7)
+  final int intervalo; // cada N días/semanas/meses
+
+  @HiveField(8)
+  final int? prioridad; // para ordenar
+
+  @HiveField(9)
+  final DateTime? ultimaEjecucion; // auto-actualizado por trigger
+
+  @HiveField(10)
+  final bool activo;
+
   TareaPiscinaModel({
     required this.tareaId,
     required this.piscinaId,
     this.obligatorio = false,
     required this.updatedAt,
-    this.schemaVersion = 1,
+    this.schemaVersion = 2, // Incrementado por nuevos campos
+    this.tipoFrecuencia,
+    this.diasSemana,
+    this.intervalo = 1,
+    this.prioridad,
+    this.ultimaEjecucion,
+    this.activo = true,
   });
 
   /// Convierte desde entidad de dominio.
@@ -43,6 +68,12 @@ class TareaPiscinaModel extends HiveObject
       piscinaId: entity.piscinaId,
       obligatorio: entity.obligatorio,
       updatedAt: DateTime.now(),
+      tipoFrecuencia: entity.tipoFrecuencia?.value,
+      diasSemana: entity.diasSemana,
+      intervalo: entity.intervalo,
+      prioridad: entity.prioridad,
+      ultimaEjecucion: entity.ultimaEjecucion,
+      activo: entity.activo,
     );
   }
 
@@ -53,6 +84,14 @@ class TareaPiscinaModel extends HiveObject
       tareaId: tareaId,
       piscinaId: piscinaId,
       obligatorio: obligatorio,
+      tipoFrecuencia: tipoFrecuencia != null 
+          ? TipoFrecuencia.fromString(tipoFrecuencia!) 
+          : null,
+      diasSemana: diasSemana,
+      intervalo: intervalo,
+      prioridad: prioridad,
+      ultimaEjecucion: ultimaEjecucion,
+      activo: activo,
     );
   }
 }

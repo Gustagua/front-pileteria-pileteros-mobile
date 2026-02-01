@@ -32,11 +32,8 @@ abstract interface class CatalogRemoteDataSource {
   /// Obtiene todas las tareas.
   Future<List<Tarea>> fetchTareas();
 
-  /// Obtiene tareas de una piscina.
+  /// Obtiene tareas de una piscina (incluye campos de scheduling).
   Future<List<TareaPiscina>> fetchTareasByPiscina(String piscinaId);
-
-  /// Obtiene configuración de tareas para una piscina.
-  Future<List<TaskConfig>> fetchTaskConfigs(String piscinaId);
 
   /// Obtiene marcas activas.
   Future<List<Marca>> fetchMarcas();
@@ -116,14 +113,8 @@ abstract interface class CatalogLocalDataSource {
   /// Guarda relaciones tarea-piscina.
   Future<void> saveTareasPiscina(List<TareaPiscina> items);
 
-  /// Obtiene tareas de una piscina del caché.
+  /// Obtiene tareas de una piscina del caché (incluye campos de scheduling).
   Future<List<TareaPiscina>> getTareasByPiscina(String piscinaId);
-
-  /// Guarda configuración de tareas.
-  Future<void> saveTaskConfigs(List<TaskConfig> configs);
-
-  /// Obtiene configuración de tareas de una piscina.
-  Future<List<TaskConfig>> getTaskConfigs(String piscinaId);
 
   /// Guarda marcas en caché.
   Future<void> saveMarcas(List<Marca> marcas);

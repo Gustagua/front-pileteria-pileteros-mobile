@@ -18,7 +18,6 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     required Box<UnidadMedidaModel> unidadesBox,
     required Box<PropiedadPiscinaModel> propiedadesPiscinaBox,
     required Box<TareaPiscinaModel> tareasPiscinaBox,
-    required Box<TaskConfigModel> taskConfigsBox,
     required Box<MedicionTipoModel> medicionTiposBox,
     required Box<PropiedadMedicionModel> propiedadMedicionesBox,
     required Box<AccountModel> accountsBox,
@@ -32,7 +31,6 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         _unidadesBox = unidadesBox,
         _propiedadesPiscinaBox = propiedadesPiscinaBox,
         _tareasPiscinaBox = tareasPiscinaBox,
-        _taskConfigsBox = taskConfigsBox,
         _medicionTiposBox = medicionTiposBox,
         _propiedadMedicionesBox = propiedadMedicionesBox,
         _accountsBox = accountsBox,
@@ -48,7 +46,6 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
   final Box<UnidadMedidaModel> _unidadesBox;
   final Box<PropiedadPiscinaModel> _propiedadesPiscinaBox;
   final Box<TareaPiscinaModel> _tareasPiscinaBox;
-  final Box<TaskConfigModel> _taskConfigsBox;
   final Box<MedicionTipoModel> _medicionTiposBox;
   final Box<PropiedadMedicionModel> _propiedadMedicionesBox;
   final Box<AccountModel> _accountsBox;
@@ -179,30 +176,6 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
 
     return _tareasPiscinaBox.values
         .where((m) => m.piscinaId == piscinaIdInt)
-        .map((m) => m.toEntity())
-        .toList();
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // TASK CONFIGS
-  // ══════════════════════════════════════════════════════════════════════════
-
-  @override
-  Future<void> saveTaskConfigs(List<TaskConfig> configs) async {
-    final models = <String, TaskConfigModel>{};
-    for (final c in configs) {
-      models[c.id.toString()] = TaskConfigModel.fromEntity(c);
-    }
-    await _taskConfigsBox.putAll(models);
-  }
-
-  @override
-  Future<List<TaskConfig>> getTaskConfigs(String piscinaId) async {
-    final piscinaIdInt = int.tryParse(piscinaId);
-
-    // Retornar configs que aplican a esta piscina o a todas (piscinaId null)
-    return _taskConfigsBox.values
-        .where((m) => m.piscinaId == null || m.piscinaId == piscinaIdInt)
         .map((m) => m.toEntity())
         .toList();
   }
@@ -490,7 +463,6 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       case 'tareas':
         await _tareasBox.clear();
         await _tareasPiscinaBox.clear();
-        await _taskConfigsBox.clear();
       case 'items':
         await _productosBox.clear();
         await _marcasBox.clear();
@@ -514,7 +486,6 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     await _unidadesBox.clear();
     await _propiedadesPiscinaBox.clear();
     await _tareasPiscinaBox.clear();
-    await _taskConfigsBox.clear();
     await _medicionTiposBox.clear();
     await _propiedadMedicionesBox.clear();
     await _syncStateBox.clear();

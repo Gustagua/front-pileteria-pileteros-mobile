@@ -165,21 +165,6 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
         .toList();
   }
 
-  @override
-  Future<List<TaskConfig>> fetchTaskConfigs(String piscinaId) async {
-    final intId = int.tryParse(piscinaId);
-    if (intId == null) return [];
-
-    final response = await _pileteria('task_config')
-        .select()
-        .or('piscina_id.eq.$intId,piscina_id.is.null')
-        .eq('activo', true);
-
-    return (response as List)
-        .map((json) => TaskConfig.fromJson(json as Map<String, dynamic>))
-        .toList();
-  }
-
   // ══════════════════════════════════════════════════════════════════════════
   // STOCK (MARCAS E ITEMS)
   // ══════════════════════════════════════════════════════════════════════════

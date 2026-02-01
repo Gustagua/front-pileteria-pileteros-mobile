@@ -47,16 +47,10 @@ abstract interface class CatalogRepository {
   Future<Result<List<Tarea>, Failure>> getTareas();
 
   /// Obtiene las tareas configuradas para una piscina específica.
+  /// Incluye campos de scheduling (frecuencia, última ejecución, etc).
   Future<Result<List<TareaPiscina>, Failure>> getTareasByPiscina(
     String piscinaId,
   );
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // CONFIGURACIÓN DE TAREAS
-  // ══════════════════════════════════════════════════════════════════════════
-
-  /// Obtiene la configuración de tareas para una piscina.
-  Future<Result<List<TaskConfig>, Failure>> getTaskConfigs(String piscinaId);
 
   // ══════════════════════════════════════════════════════════════════════════
   // MEDICIONES (sistema configurable de mediciones)

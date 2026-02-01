@@ -54,7 +54,6 @@ class ServiceLocator {
   late final Box<UnidadMedidaModel> _unidadesBox;
   late final Box<PropiedadPiscinaModel> _propiedadesPiscinaBox;
   late final Box<TareaPiscinaModel> _tareasPiscinaBox;
-  late final Box<TaskConfigModel> _taskConfigsBox;
   late final Box<MedicionTipoModel> _medicionTiposBox;
   late final Box<PropiedadMedicionModel> _propiedadMedicionesBox;
   late final Box<AccountModel> _accountsBox;
@@ -216,7 +215,6 @@ class ServiceLocator {
       Hive.openBox<UnidadMedidaModel>('unidades'),
       Hive.openBox<PropiedadPiscinaModel>('propiedades_piscina'),
       Hive.openBox<TareaPiscinaModel>('tareas_piscina'),
-      Hive.openBox<TaskConfigModel>('task_configs'),
       Hive.openBox<MedicionTipoModel>('medicion_tipos'),
       Hive.openBox<PropiedadMedicionModel>('propiedad_mediciones'),
       Hive.openBox<AccountModel>('accounts'),
@@ -235,14 +233,13 @@ class ServiceLocator {
     _unidadesBox = results[6] as Box<UnidadMedidaModel>;
     _propiedadesPiscinaBox = results[7] as Box<PropiedadPiscinaModel>;
     _tareasPiscinaBox = results[8] as Box<TareaPiscinaModel>;
-    _taskConfigsBox = results[9] as Box<TaskConfigModel>;
-    _medicionTiposBox = results[10] as Box<MedicionTipoModel>;
-    _propiedadMedicionesBox = results[11] as Box<PropiedadMedicionModel>;
-    _accountsBox = results[12] as Box<AccountModel>;
-    _syncStateBox = results[13] as Box<SyncStateModel>;
-    _queueBox = results[14] as Box<QueueItemModel>;
-    _mappingsBox = results[15];
-    _draftsBox = results[16] as Box<ReportDraftModel>;
+    _medicionTiposBox = results[9] as Box<MedicionTipoModel>;
+    _propiedadMedicionesBox = results[10] as Box<PropiedadMedicionModel>;
+    _accountsBox = results[11] as Box<AccountModel>;
+    _syncStateBox = results[12] as Box<SyncStateModel>;
+    _queueBox = results[13] as Box<QueueItemModel>;
+    _mappingsBox = results[14];
+    _draftsBox = results[15] as Box<ReportDraftModel>;
   }
 
   /// Abre el box de drafts con manejo de corrupción.
@@ -325,9 +322,7 @@ class ServiceLocator {
     if (!Hive.isAdapterRegistered(20)) {
       Hive.registerAdapter(TareaPiscinaModelAdapter());
     }
-    if (!Hive.isAdapterRegistered(21)) {
-      Hive.registerAdapter(TaskConfigModelAdapter());
-    }
+    // typeId 21 was TaskConfigModel, now removed (unified into TareaPiscinaModel)
     if (!Hive.isAdapterRegistered(22)) {
       Hive.registerAdapter(PropiedadPiscinaModelAdapter());
     }
@@ -406,7 +401,6 @@ class ServiceLocator {
       unidadesBox: _unidadesBox,
       propiedadesPiscinaBox: _propiedadesPiscinaBox,
       tareasPiscinaBox: _tareasPiscinaBox,
-      taskConfigsBox: _taskConfigsBox,
       medicionTiposBox: _medicionTiposBox,
       propiedadMedicionesBox: _propiedadMedicionesBox,
       accountsBox: _accountsBox,
@@ -512,7 +506,6 @@ class ServiceLocator {
     await _unidadesBox.clear();
     await _propiedadesPiscinaBox.clear();
     await _tareasPiscinaBox.clear();
-    await _taskConfigsBox.clear();
     await _syncStateBox.clear();
     await _draftsBox.clear();
     await _queueBox.clear();

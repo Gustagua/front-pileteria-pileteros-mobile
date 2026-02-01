@@ -28,7 +28,6 @@ export 'propiedad_medicion_model.dart';
 // Modelos locales (sin entidad remota)
 export 'report_draft_model.dart';
 export 'queue_item_model.dart';
-export 'task_config_model.dart';
 export 'sync_state_model.dart';
 export 'session_model.dart';
 export 'user_preferences_model.dart';

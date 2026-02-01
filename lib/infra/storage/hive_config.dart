@@ -122,9 +122,7 @@ class HiveConfig {
     if (!Hive.isAdapterRegistered(20)) {
       Hive.registerAdapter(TareaPiscinaModelAdapter());
     }
-    if (!Hive.isAdapterRegistered(21)) {
-      Hive.registerAdapter(TaskConfigModelAdapter());
-    }
+    // typeId 21 was TaskConfigModel, now removed (unified into TareaPiscinaModel)
     if (!Hive.isAdapterRegistered(22)) {
       Hive.registerAdapter(PropiedadPiscinaModelAdapter());
     }
