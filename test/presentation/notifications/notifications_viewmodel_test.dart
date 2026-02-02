@@ -5,7 +5,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/domain/entities/notification.dart';
+import 'package:gpg/domain/entities/entities.dart';
 import 'package:gpg/domain/repositories/notification_repository.dart';
 import 'package:gpg/infra/notifications/notification_sync_service.dart';
 import 'package:gpg/presentation/features/notifications/viewmodels/notifications_viewmodel.dart';

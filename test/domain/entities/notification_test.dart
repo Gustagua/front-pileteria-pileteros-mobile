@@ -3,7 +3,7 @@
 // Tests unitarios para la entidad AppNotification.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/domain/entities/notification.dart';
+import 'package:gpg/domain/entities/entities.dart';
 
 void main() {
   group('[ENTITY] AppNotification', () {

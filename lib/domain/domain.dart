@@ -4,8 +4,8 @@ library;
 // Core
 export 'core/result.dart';
 
-// Entities
-export 'entities/notification.dart';
+// Entities - re-exporta desde entities barrel
+export 'entities/entities.dart' show AppNotification, NotificationPriority, NotificationStatus, NotificationChannel;
 
 // Repositories
 export 'repositories/auth_repository.dart';

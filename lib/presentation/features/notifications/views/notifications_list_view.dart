@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../domain/entities/notification.dart';
+import '../../../../domain/entities/entities.dart';
 import '../viewmodels/notifications_viewmodel.dart';
 
 /// Formatea una fecha de forma relativa ("hace 5 minutos", "ayer", etc.)

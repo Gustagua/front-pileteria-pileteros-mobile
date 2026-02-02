@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import '../../domain/entities/notification.dart';
+import '../../domain/entities/entities.dart';
 import '../../domain/repositories/notification_repository.dart';
 import '../../infra/logging/logger_port.dart';
 import '../datasources/notification_datasource.dart';

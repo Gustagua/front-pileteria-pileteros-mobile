@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../domain/entities/notification.dart';
+import '../../../domain/entities/entities.dart';
 import '../../../infra/logging/logger_port.dart';
 import '../notification_datasource.dart';
 

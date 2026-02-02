@@ -1,4 +1,4 @@
-import '../entities/notification.dart';
+import '../entities/entities.dart';
 
 /// Repositorio de notificaciones del dominio.
 ///

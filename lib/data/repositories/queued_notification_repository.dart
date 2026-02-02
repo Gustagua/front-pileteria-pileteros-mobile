@@ -4,7 +4,7 @@
 // Si una operación falla, se encola para reintento posterior.
 // El cache local permite UI optimista aunque no haya conexión.
 
-import 'package:gpg/domain/entities/notification.dart';
+import 'package:gpg/domain/entities/entities.dart';
 import 'package:gpg/domain/repositories/notification_repository.dart';
 import 'package:gpg/infra/cache/notification_local_cache.dart';
 import 'package:gpg/infra/logging/logger_port.dart';

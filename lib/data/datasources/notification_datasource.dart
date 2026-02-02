@@ -1,4 +1,4 @@
-import '../../domain/entities/notification.dart';
+import '../../domain/entities/entities.dart';
 
 /// DataSource remoto para notificaciones (Supabase).
 abstract interface class NotificationRemoteDataSource {

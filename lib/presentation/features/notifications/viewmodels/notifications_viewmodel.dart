@@ -6,7 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../../../../domain/entities/notification.dart';
+import '../../../../domain/entities/entities.dart';
 import '../../../../domain/repositories/notification_repository.dart';
 import '../../../../infra/logging/logger_port.dart';
 import '../../../../infra/notifications/notification_sync_service.dart';

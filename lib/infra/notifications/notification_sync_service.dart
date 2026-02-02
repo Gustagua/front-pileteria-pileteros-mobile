@@ -8,7 +8,7 @@ import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../data/datasources/impl/notification_remote_datasource_impl.dart';
-import '../../domain/entities/notification.dart';
+import '../../domain/entities/entities.dart';
 import '../logging/logger_port.dart';
 
 /// Servicio de sincronización de notificaciones in-app.
