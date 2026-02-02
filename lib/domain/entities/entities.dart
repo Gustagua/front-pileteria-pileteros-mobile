@@ -1,4 +1,4 @@
-/// Entidades del dominio para GPG Mobile.
+/// Entidades del dominio para GPGustagua.
 library;
 
 export 'catalog_sync_info.dart';

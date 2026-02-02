@@ -1,11 +1,11 @@
-/// Configuración de la aplicación GPG Mobile.
+/// Configuración de la aplicación GPGustagua.
 ///
 /// Valores que pueden cambiar entre environments pero no en runtime.
 class AppConfig {
   const AppConfig._();
 
   /// Nombre de la app para logs y analytics
-  static const String appName = 'GPG Mobile';
+  static const String appName = 'GPGustagua';
 
   /// Versión mínima de catálogos requerida para operar
   static const int minCatalogVersion = 1;

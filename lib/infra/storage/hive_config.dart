@@ -1,4 +1,4 @@
-/// Configuración de Hive para GPG Mobile.
+/// Configuración de Hive para GPGustagua.
 /// 
 /// Gestiona la inicialización de boxes cifradas y no cifradas para
 /// funcionamiento offline-first.

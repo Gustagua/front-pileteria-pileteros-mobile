@@ -6,7 +6,7 @@ import '../../../../domain/entities/medicion.dart';
 
 /// Widget para entrada de medición con visualización de estado por colores.
 ///
-/// Este widget es específico de GPG Mobile y usa [MedicionTipo] del dominio.
+/// Este widget es específico de GPGustagua y usa [MedicionTipo] del dominio.
 /// Internamente delega a los widgets genéricos de gustagua_ui.
 ///
 /// Soporta dos tipos de medición:
@@ -114,7 +114,7 @@ class MedicionInputWidget extends StatelessWidget {
 /// Widget para mostrar/seleccionar el estado de piscina.
 /// 
 /// Wrapper sobre [EstadoPiscinaSelector] de gustagua_ui para
-/// mantener compatibilidad con código existente de GPG Mobile.
+/// mantener compatibilidad con código existente de GPGustagua.
 class EstadoPiscinaWidget extends StatelessWidget {
   const EstadoPiscinaWidget({
     super.key,

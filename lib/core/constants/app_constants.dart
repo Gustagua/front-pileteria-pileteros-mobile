@@ -1,4 +1,4 @@
-/// Constantes de la aplicación GPG Mobile.
+/// Constantes de la aplicación GPGustagua.
 ///
 /// Valores inmutables usados en toda la app.
 class AppConstants {
