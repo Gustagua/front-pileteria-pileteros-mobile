@@ -37,6 +37,16 @@ abstract interface class NotificationRepository {
   /// Retorna `true` si se eliminó correctamente.
   Future<bool> deleteNotification(int notificationId);
 
+  /// Elimina todas las notificaciones.
+  ///
+  /// Retorna el número de notificaciones eliminadas.
+  Future<int> deleteAllNotifications();
+
+  /// Elimina solo las notificaciones leídas.
+  ///
+  /// Retorna el número de notificaciones eliminadas.
+  Future<int> deleteReadNotifications();
+
   /// Stream de nuevas notificaciones (realtime).
   ///
   /// Emite notificaciones nuevas conforme llegan.

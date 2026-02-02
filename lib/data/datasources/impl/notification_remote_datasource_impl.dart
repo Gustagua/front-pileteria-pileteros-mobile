@@ -205,6 +205,46 @@ class NotificationRemoteDataSourceImpl implements NotificationRemoteDataSource {
     }
   }
 
+  @override
+  Future<int> deleteAllNotifications(String userId) async {
+    _logger.debug('deleteAllNotifications', ctx: {'userId': userId});
+
+    try {
+      final response = await _supabase.schema('notifications').rpc(
+        'delete_all_notifications',
+        params: {'p_user_id': userId},
+      );
+
+      final count = (response as int?) ?? 0;
+      _logger.info('deleteAllNotifications: completado', ctx: {'count': count});
+
+      return count;
+    } catch (e) {
+      _logger.error('deleteAllNotifications: error', ctx: {'error': e.toString()});
+      rethrow;
+    }
+  }
+
+  @override
+  Future<int> deleteReadNotifications(String userId) async {
+    _logger.debug('deleteReadNotifications', ctx: {'userId': userId});
+
+    try {
+      final response = await _supabase.schema('notifications').rpc(
+        'delete_read_notifications',
+        params: {'p_user_id': userId},
+      );
+
+      final count = (response as int?) ?? 0;
+      _logger.info('deleteReadNotifications: completado', ctx: {'count': count});
+
+      return count;
+    } catch (e) {
+      _logger.error('deleteReadNotifications: error', ctx: {'error': e.toString()});
+      rethrow;
+    }
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // REALTIME
   // ══════════════════════════════════════════════════════════════════════════

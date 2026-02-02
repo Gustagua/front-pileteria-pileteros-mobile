@@ -44,11 +44,17 @@ class NotificationRepositoryImpl implements NotificationRepository {
     int limit = 50,
     int offset = 0,
   }) async {
-    _logger.debug('getAllNotifications', ctx: {'limit': limit, 'offset': offset});
-
     final userId = _getCurrentUserId();
+    _logger.debug('getAllNotifications', ctx: {
+      'limit': limit,
+      'offset': offset,
+      'userId': userId.isEmpty ? '<empty>' : userId.substring(0, 8),
+    });
+
     if (userId.isEmpty) {
-      _logger.warn('getAllNotifications: userId vacío, retornando lista vacía');
+      _logger.warn(
+        'getAllNotifications: userId vacío - posible race condition en inicialización',
+      );
       return [];
     }
     return _remoteDataSource.fetchAllNotifications(
@@ -130,6 +136,43 @@ class NotificationRepositoryImpl implements NotificationRepository {
     }
 
     return result;
+  }
+
+  @override
+  Future<int> deleteAllNotifications() async {
+    _logger.debug('deleteAllNotifications');
+
+    final userId = _getCurrentUserId();
+    if (userId.isEmpty) {
+      _logger.warn('deleteAllNotifications: userId vacío');
+      return 0;
+    }
+
+    final count = await _remoteDataSource.deleteAllNotifications(userId);
+
+    // Actualizar contador
+    if (_unreadCountController != null) {
+      _unreadCountController!.add(0);
+    }
+
+    return count;
+  }
+
+  @override
+  Future<int> deleteReadNotifications() async {
+    _logger.debug('deleteReadNotifications');
+
+    final userId = _getCurrentUserId();
+    if (userId.isEmpty) {
+      _logger.warn('deleteReadNotifications: userId vacío');
+      return 0;
+    }
+
+    final count = await _remoteDataSource.deleteReadNotifications(userId);
+
+    // No cambiar contador (solo se eliminaron las ya leídas)
+
+    return count;
   }
 
   @override
