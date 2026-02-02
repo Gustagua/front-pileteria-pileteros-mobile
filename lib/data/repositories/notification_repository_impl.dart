@@ -29,6 +29,10 @@ class NotificationRepositoryImpl implements NotificationRepository {
     _logger.debug('getUnreadNotifications', ctx: {'limit': limit});
 
     final userId = _getCurrentUserId();
+    if (userId.isEmpty) {
+      _logger.warn('getUnreadNotifications: userId vacío, retornando lista vacía');
+      return [];
+    }
     return _remoteDataSource.fetchUnreadNotifications(
       userId: userId,
       limit: limit,
@@ -43,6 +47,10 @@ class NotificationRepositoryImpl implements NotificationRepository {
     _logger.debug('getAllNotifications', ctx: {'limit': limit, 'offset': offset});
 
     final userId = _getCurrentUserId();
+    if (userId.isEmpty) {
+      _logger.warn('getAllNotifications: userId vacío, retornando lista vacía');
+      return [];
+    }
     return _remoteDataSource.fetchAllNotifications(
       userId: userId,
       limit: limit,
@@ -53,6 +61,10 @@ class NotificationRepositoryImpl implements NotificationRepository {
   @override
   Future<int> getUnreadCount() async {
     final userId = _getCurrentUserId();
+    if (userId.isEmpty) {
+      _logger.warn('getUnreadCount: userId vacío, retornando 0');
+      return 0;
+    }
     return _remoteDataSource.fetchUnreadCount(userId);
   }
 
@@ -61,6 +73,10 @@ class NotificationRepositoryImpl implements NotificationRepository {
     _logger.debug('markAsRead', ctx: {'notificationId': notificationId});
 
     final userId = _getCurrentUserId();
+    if (userId.isEmpty) {
+      _logger.warn('markAsRead: userId vacío');
+      return false;
+    }
     final result = await _remoteDataSource.markAsRead(
       notificationId: notificationId,
       userId: userId,
@@ -79,6 +95,10 @@ class NotificationRepositoryImpl implements NotificationRepository {
     _logger.debug('markAllAsRead');
 
     final userId = _getCurrentUserId();
+    if (userId.isEmpty) {
+      _logger.warn('markAllAsRead: userId vacío');
+      return 0;
+    }
     final count = await _remoteDataSource.markAllAsRead(userId);
 
     // Actualizar contador
@@ -94,6 +114,10 @@ class NotificationRepositoryImpl implements NotificationRepository {
     _logger.debug('watchNotifications');
 
     final userId = _getCurrentUserId();
+    if (userId.isEmpty) {
+      _logger.warn('watchNotifications: userId vacío, retornando stream vacío');
+      return const Stream.empty();
+    }
     final stream = _remoteDataSource.subscribeToNotifications(userId);
 
     // También actualizar contador cuando llega una nueva
