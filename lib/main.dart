@@ -4,6 +4,8 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'core/service_locator.dart';
+import 'domain/repositories/queue_repository.dart';
+import 'infra/notifications/notification_service.dart';
 import 'presentation/features/features.dart';
 
 void main() {
@@ -40,9 +42,73 @@ class _AppRoot extends StatefulWidget {
   State<_AppRoot> createState() => _AppRootState();
 }
 
-class _AppRootState extends State<_AppRoot> {
+class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   /// null = mostrando splash, true = autenticado, false = no autenticado
   bool? _isAuthenticated;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_isAuthenticated != true) return;
+
+    // Cuando la app va a background o se pausa
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _showPendingReportsNotification();
+    }
+    // Cuando la app vuelve (solo cancelar si no hay pendientes)
+    else if (state == AppLifecycleState.resumed) {
+      _onAppResumed();
+    }
+  }
+
+  /// Muestra notificación de reportes pendientes al salir de la app.
+  Future<void> _showPendingReportsNotification() async {
+    try {
+      final sl = ServiceLocator.instance;
+      final stats = await sl.queueRepository.getQueueStats();
+
+      stats.when(
+        success: (data) {
+          final pending = data[QueueItemStatus.pending] ?? 0;
+          final failed = data[QueueItemStatus.failed] ?? 0;
+          final total = pending + failed;
+
+          if (total > 0) {
+            NotificationService.instance.showQueueProgress(
+              pending: pending,
+              uploading: 0,
+              failed: failed,
+            );
+          }
+        },
+        failure: (_) {},
+      );
+    } catch (_) {
+      // Ignorar errores silenciosamente
+    }
+  }
+
+  /// Cuando la app vuelve, pausar notificación de sync si no hay pendientes.
+  Future<void> _onAppResumed() async {
+    try {
+      final sl = ServiceLocator.instance;
+      
+      // Refrescar notificaciones in-app
+      sl.notificationSync.resume();
+    } catch (_) {}
+  }
 
   void _handleInitComplete(bool isAuthenticated) {
     if (mounted) {
