@@ -52,6 +52,42 @@ class NotificationRetryItem extends HiveObject {
     );
   }
 
+  /// Factory para marcar todas como leídas.
+  factory NotificationRetryItem.markAllAsRead({
+    required String userId,
+  }) {
+    return NotificationRetryItem(
+      clientLocalId: const Uuid().v4(),
+      notificationId: 0, // No aplica para esta acción
+      userId: userId,
+      action: NotificationRetryAction.markAllAsRead,
+    );
+  }
+
+  /// Factory para eliminar todas.
+  factory NotificationRetryItem.deleteAll({
+    required String userId,
+  }) {
+    return NotificationRetryItem(
+      clientLocalId: const Uuid().v4(),
+      notificationId: 0, // No aplica para esta acción
+      userId: userId,
+      action: NotificationRetryAction.deleteAll,
+    );
+  }
+
+  /// Factory para eliminar solo las leídas.
+  factory NotificationRetryItem.deleteRead({
+    required String userId,
+  }) {
+    return NotificationRetryItem(
+      clientLocalId: const Uuid().v4(),
+      notificationId: 0, // No aplica para esta acción
+      userId: userId,
+      action: NotificationRetryAction.deleteRead,
+    );
+  }
+
   /// ID único del item en la cola.
   @HiveField(0)
   final String clientLocalId;

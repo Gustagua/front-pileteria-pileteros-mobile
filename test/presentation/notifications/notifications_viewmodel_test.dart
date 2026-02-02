@@ -66,6 +66,22 @@ class MockNotificationRepository implements NotificationRepository {
   }
 
   @override
+  Future<int> deleteAllNotifications() async {
+    if (shouldThrow) throw Exception('Mock error');
+    final count = notificationsToReturn.length;
+    notificationsToReturn.clear();
+    return count;
+  }
+
+  @override
+  Future<int> deleteReadNotifications() async {
+    if (shouldThrow) throw Exception('Mock error');
+    final readCount = notificationsToReturn.where((n) => n.isRead).length;
+    notificationsToReturn.removeWhere((n) => n.isRead);
+    return readCount;
+  }
+
+  @override
   Future<void> dispose() async {}
 }
 
