@@ -199,6 +199,9 @@ class AppInitializationService {
     // Inicializar boxes diferidos
     await sl.initDeferredBoxes();
     
+    // Inicializar notificaciones (ya tenemos userId del auth check previo)
+    await _initNotificationSync();
+    
     final elapsed = DateTime.now().difference(t0).inMilliseconds;
     sl.logger.info('AppInit: ready for Home', ctx: {
       'event': 'app_init_home_ready',
@@ -312,7 +315,7 @@ class AppInitializationService {
     sl.logger.debug('Encrypted boxes opened in ${elapsed}ms');
 
     // Iniciar servicios de background
-    _startBackgroundServices(encKey);
+    await _startBackgroundServices(encKey);
   }
 
   /// Deriva la clave de cifrado en un isolate separado.
@@ -345,10 +348,13 @@ class AppInitializationService {
   // BACKGROUND SERVICES
   // ══════════════════════════════════════════════════════════════════════════
 
-  void _startBackgroundServices(List<int> encKey) {
+  Future<void> _startBackgroundServices(List<int> encKey) async {
     if (_backgroundServicesStarted) return;
     
     sl.logger.debug('Starting background services...');
+
+    // Inicializar WorkManager primero (requerido antes de registrar tareas)
+    await sl.backgroundSync.initialize();
 
     // Registrar worker de upload
     _registerUploadWorker(encKey);
@@ -356,8 +362,8 @@ class AppInitializationService {
     // Iniciar sync engine
     sl.syncEngine.start();
 
-    // Iniciar servicio de notificaciones si hay usuario autenticado
-    _initNotificationSync();
+    // Nota: NotificationSync ya se inicializa en initForHome()
+    // No duplicar aquí para evitar race conditions
 
     _backgroundServicesStarted = true;
     sl.logger.info('Background services started', ctx: {
@@ -366,10 +372,26 @@ class AppInitializationService {
   }
 
   /// Inicializa el servicio de sincronización de notificaciones.
+  /// Inicializa el servicio de sincronización de notificaciones.
   Future<void> _initNotificationSync() async {
-    final userId = sl.authRepository.currentUserId;
+    var userId = sl.authRepository.currentUserId;
+    
+    // Fallback: si el cache está vacío, intentar refrescar
+    if (userId == null || userId.isEmpty) {
+      sl.logger.warn('NotificationSync: userId vacío, intentando refrescar auth');
+      final isAuth = await sl.authRepository.isAuthenticated();
+      if (isAuth) {
+        userId = sl.authRepository.currentUserId;
+      }
+    }
+    
     if (userId != null && userId.isNotEmpty) {
       await sl.notificationSync.initialize(userId);
+      sl.logger.debug('NotificationSync initialized', ctx: {
+        'userId': userId.substring(0, 8),
+      });
+    } else {
+      sl.logger.warn('NotificationSync: no se pudo obtener userId, servicio no inicializado');
     }
   }
 
