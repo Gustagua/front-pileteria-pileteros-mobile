@@ -60,6 +60,12 @@ class MockNotificationRepository implements NotificationRepository {
   Stream<int> watchUnreadCount() => Stream.value(unreadCountToReturn);
 
   @override
+  Future<bool> deleteNotification(int notificationId) async {
+    if (shouldThrow) throw Exception('Mock error');
+    return true;
+  }
+
+  @override
   Future<void> dispose() async {}
 }
 
@@ -94,6 +100,12 @@ class MockNotificationSyncService implements NotificationSyncService {
   @override
   void decrementUnreadCount([int by = 1]) {
     _unreadCount = (_unreadCount - by).clamp(0, 999);
+    _unreadCountController.add(_unreadCount);
+  }
+
+  @override
+  void incrementUnreadCount([int by = 1]) {
+    _unreadCount = (_unreadCount + by).clamp(0, 999);
     _unreadCountController.add(_unreadCount);
   }
 

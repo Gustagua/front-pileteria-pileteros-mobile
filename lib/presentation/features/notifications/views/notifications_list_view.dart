@@ -83,29 +83,122 @@ class _NotificationsListViewState extends State<NotificationsListView> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Notificaciones'),
         actions: [
+          // Botón marcar todas como leídas
           Consumer<NotificationsViewModel>(
             builder: (context, vm, _) {
               if (vm.unreadCount == 0) return const SizedBox.shrink();
 
-              return TextButton.icon(
+              return IconButton(
                 onPressed: vm.markAllAsRead,
-                icon: const Icon(Icons.done_all, size: 18),
-                label: const Text('Marcar todas'),
-                style: TextButton.styleFrom(
-                  foregroundColor: theme.colorScheme.primary,
-                ),
+                icon: const Icon(Icons.done_all),
+                tooltip: 'Marcar todas como leídas',
+              );
+            },
+          ),
+          // Menú de eliminar
+          Consumer<NotificationsViewModel>(
+            builder: (context, vm, _) {
+              if (vm.notifications.isEmpty) return const SizedBox.shrink();
+
+              return PopupMenuButton<String>(
+                icon: const Icon(Icons.delete_outline),
+                tooltip: 'Eliminar notificaciones',
+                onSelected: (value) async {
+                  switch (value) {
+                    case 'read':
+                      final readCount = vm.notifications.where((n) => n.isRead).length;
+                      if (readCount == 0) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('No hay notificaciones leídas')),
+                        );
+                        return;
+                      }
+                      final confirmRead = await _showConfirmDialog(
+                        context,
+                        'Eliminar leídas',
+                        '¿Eliminar las $readCount notificaciones leídas?',
+                      );
+                      if (confirmRead == true) {
+                        await vm.deleteReadNotifications();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('$readCount notificaciones eliminadas')),
+                          );
+                        }
+                      }
+                    case 'all':
+                      final confirmAll = await _showConfirmDialog(
+                        context,
+                        'Eliminar todas',
+                        '¿Eliminar todas las ${vm.notifications.length} notificaciones?',
+                      );
+                      if (confirmAll == true) {
+                        final count = vm.notifications.length;
+                        await vm.deleteAllNotifications();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('$count notificaciones eliminadas')),
+                          );
+                        }
+                      }
+                  }
+                },
+                itemBuilder: (context) => [
+                  const PopupMenuItem(
+                    value: 'read',
+                    child: Row(
+                      children: [
+                        Icon(Icons.mark_email_read_outlined, size: 20),
+                        SizedBox(width: 12),
+                        Text('Eliminar leídas'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'all',
+                    child: Row(
+                      children: [
+                        Icon(Icons.delete_forever_outlined, size: 20),
+                        SizedBox(width: 12),
+                        Text('Eliminar todas'),
+                      ],
+                    ),
+                  ),
+                ],
               );
             },
           ),
         ],
       ),
       body: _NotificationsViewContent(scrollController: _scrollController),
+    );
+  }
+
+  Future<bool?> _showConfirmDialog(
+    BuildContext context,
+    String title,
+    String message,
+  ) {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
     );
   }
 }

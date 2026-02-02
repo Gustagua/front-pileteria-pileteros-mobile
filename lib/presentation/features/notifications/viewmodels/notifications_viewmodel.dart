@@ -248,4 +248,60 @@ class NotificationsViewModel extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// Elimina todas las notificaciones.
+  Future<void> deleteAllNotifications() async {
+    // Guardar estado para rollback
+    final oldNotifications = List<AppNotification>.from(_notifications);
+    final oldUnreadCount = _unreadCount;
+
+    // Optimistic update
+    _notifications.clear();
+    _syncService.markAllAsReadLocally();
+    notifyListeners();
+
+    // Delete en servidor
+    try {
+      await _repository.deleteAllNotifications();
+      _logger.info('Todas las notificaciones eliminadas');
+    } catch (e) {
+      _logger.warn('Error deleting all notifications', ctx: {
+        'error': e.toString(),
+      });
+      // Revertir
+      _notifications.addAll(oldNotifications);
+      // Restaurar contador
+      for (var i = 0; i < oldUnreadCount; i++) {
+        _syncService.incrementUnreadCount();
+      }
+      notifyListeners();
+    }
+  }
+
+  /// Elimina solo las notificaciones leídas.
+  Future<void> deleteReadNotifications() async {
+    // Guardar notificaciones leídas para rollback
+    final readNotifications = _notifications.where((n) => n.isRead).toList();
+
+    // Optimistic update - remover las leídas
+    _notifications.removeWhere((n) => n.isRead);
+    notifyListeners();
+
+    // Delete en servidor
+    try {
+      await _repository.deleteReadNotifications();
+      _logger.info('Notificaciones leídas eliminadas', ctx: {
+        'count': readNotifications.length,
+      });
+    } catch (e) {
+      _logger.warn('Error deleting read notifications', ctx: {
+        'error': e.toString(),
+      });
+      // Revertir - agregar de vuelta las leídas
+      _notifications.addAll(readNotifications);
+      // Re-ordenar por fecha
+      _notifications.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      notifyListeners();
+    }
+  }
 }
