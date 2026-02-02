@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -10,6 +11,7 @@ import 'package:workmanager/workmanager.dart';
 import '../../core/constants/workmanager_ids.dart';
 import '../../core/service_locator.dart';
 import '../../infra/notifications/notification_service.dart';
+import '../../infra/notifications/push_notification_service.dart';
 import '../auth/lus_key_service.dart';
 import '../storage/encrypted_hive_service.dart';
 
@@ -99,14 +101,18 @@ class AppInitializationService {
 
       sl.logger.info('AppInit: start', ctx: {'event': 'app_init_start'});
 
-      // 2. Inicializar en paralelo: Supabase + DateFormat + Notificaciones
+      // 2. Inicializar en paralelo: Firebase + Supabase + DateFormat + Notificaciones
       await Future.wait([
+        _initializeFirebase(),
         _initializeSupabase(),
         initializeDateFormatting('es'),
         _initNotifications(),
       ]);
 
-      // 3. Check LUS provisioned
+      // 3. Inicializar push notifications (requiere Firebase)
+      await _initPushNotifications();
+
+      // 4. Check LUS provisioned
       _lusProvisioned = await LusKeyService().isProvisioned();
       sl.logger.debug('LUS provisioned: $_lusProvisioned');
 
@@ -140,6 +146,31 @@ class AppInitializationService {
       // No es crítico, continuar sin notificaciones
       if (_serviceLocatorLoaded) {
         sl.logger.warn('Notifications init failed', ctx: {'error': e.toString()});
+      }
+    }
+  }
+
+  /// Inicializa Firebase Core.
+  Future<void> _initializeFirebase() async {
+    try {
+      await Firebase.initializeApp();
+      sl.logger.debug('Firebase initialized');
+    } catch (e) {
+      // Ya inicializado (hot reload, etc)
+      if (!e.toString().contains('already initialized')) {
+        sl.logger.warn('Firebase init failed', ctx: {'error': e.toString()});
+      }
+    }
+  }
+
+  /// Inicializa push notifications (Firebase Messaging).
+  Future<void> _initPushNotifications() async {
+    try {
+      await PushNotificationService.instance.initialize();
+    } catch (e) {
+      // No es crítico, continuar sin push
+      if (_serviceLocatorLoaded) {
+        sl.logger.warn('Push notifications init failed', ctx: {'error': e.toString()});
       }
     }
   }
