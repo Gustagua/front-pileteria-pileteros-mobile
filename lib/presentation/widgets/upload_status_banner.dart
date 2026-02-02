@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 
 import '../../domain/repositories/queue_repository.dart';
-import '../../infra/notifications/notification_service.dart';
+import '../../infra/notifications/worker_notification_service.dart';
 
 /// Estado de la subida de reportes para mostrar en el banner.
 class UploadStatus {
@@ -138,7 +138,10 @@ class _UploadStatusBannerState extends State<UploadStatusBanner>
         // Detectar cuando terminó de procesar todo
         if (_wasProcessing && !newStatus.isProcessing && newStatus.allCompleted) {
           _showCompletedMessage();
-          NotificationService.instance.showUploadSuccess(count: _status.uploading);
+          // Usar servicio unificado - él muestra la notificación de éxito
+          WorkerNotificationService.showResult(
+            successCount: _status.uploading,
+          );
         }
         _wasProcessing = newStatus.isProcessing;
 
@@ -161,15 +164,21 @@ class _UploadStatusBannerState extends State<UploadStatusBanner>
   }
 
   void _updateSystemNotification(UploadStatus status) {
-    if (status.hasItems) {
-      NotificationService.instance.showQueueProgress(
-        pending: status.pending,
-        uploading: status.uploading,
-        failed: status.failed,
+    // Solo actualizar notificación cuando hay items y NO está procesando
+    // (cuando procesa, el worker maneja las notificaciones)
+    if (status.hasItems && !status.isProcessing) {
+      WorkerNotificationService.showProgress(
+        state: status.failed > 0 
+            ? QueueNotificationState.waitingConnection
+            : QueueNotificationState.waitingConnection,
+        pendingCount: status.pending,
+        failedCount: status.failed,
+        total: status.totalActive,
       );
-    } else {
-      NotificationService.instance.cancelQueueNotification();
+    } else if (!status.hasItems) {
+      WorkerNotificationService.cancelProgress();
     }
+    // Cuando está procesando (uploading > 0), el worker gestiona las notificaciones
   }
 
   void _showCompletedMessage() {

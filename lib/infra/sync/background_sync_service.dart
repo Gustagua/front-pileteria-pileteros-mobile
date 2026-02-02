@@ -6,7 +6,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:workmanager/workmanager.dart';
@@ -16,6 +15,7 @@ import '../../domain/repositories/queue_repository.dart' as domain;
 import '../logging/logger_port.dart';
 import '../logging/worker_logger.dart';
 import '../network/connectivity_service.dart';
+import '../notifications/worker_notification_service.dart';
 import '../storage/adapters/adapters.dart';
 import '../storage/hive_config.dart';
 import '../storage/worker_supabase_client.dart';
@@ -259,9 +259,13 @@ Future<bool> _processReportUploadTask() async {
       return true;
     }
 
-    // 2. Inicializar notificaciones
-    await _WorkerNotifications.initialize();
-    await _WorkerNotifications.showWaitingConnection(pendingItems.length);
+    // 2. Inicializar notificaciones unificadas y mostrar estado inicial
+    await WorkerNotificationService.initialize();
+    await WorkerNotificationService.showProgress(
+      state: QueueNotificationState.waitingConnection,
+      total: pendingItems.length,
+      pendingCount: pendingItems.length,
+    );
 
     // 3. Esperar conexión con backoff inteligente
     final hasConnection = await ConnectivityWaiter().waitForConnection(
@@ -270,7 +274,11 @@ Future<bool> _processReportUploadTask() async {
 
     if (!hasConnection) {
       _workerLogger.warn('No connection after timeout, will retry later');
-      await _WorkerNotifications.cancel();
+      // Mostrar estado "sin conexión" en vez de cancelar silenciosamente
+      await WorkerNotificationService.showProgress(
+        state: QueueNotificationState.noConnection,
+        pendingCount: pendingItems.length,
+      );
       await queueBox.close();
       return false; // WorkManager reintentará
     }
@@ -279,7 +287,8 @@ Future<bool> _processReportUploadTask() async {
     final supabase = await WorkerSupabaseClient.initialize();
     if (supabase == null) {
       _workerLogger.info('Could not authenticate - skipping upload');
-      await _WorkerNotifications.cancel();
+      // Cancelar notificación - sin auth no podemos hacer nada
+      await WorkerNotificationService.cancelProgress();
       await queueBox.close();
       return true; // No es error, simplemente no hay auth
     }
@@ -289,8 +298,12 @@ Future<bool> _processReportUploadTask() async {
     // 5. Abrir boxes adicionales
     final mappingsBox = await Hive.openBox<dynamic>(HiveBoxes.mappings);
 
-    // 6. Procesar items
-    await _WorkerNotifications.showUploading(0, pendingItems.length);
+    // 6. Procesar items - mostrar progreso inicial
+    await WorkerNotificationService.showProgress(
+      state: QueueNotificationState.uploading,
+      current: 0,
+      total: pendingItems.length,
+    );
 
     var successCount = 0;
     var failedCount = 0;
@@ -300,7 +313,12 @@ Future<bool> _processReportUploadTask() async {
     for (var i = 0; i < pendingItems.length; i++) {
       final item = pendingItems[i];
 
-      await _WorkerNotifications.showUploading(i + 1, pendingItems.length);
+      // Actualizar progreso con el servicio unificado
+      await WorkerNotificationService.showProgress(
+        state: QueueNotificationState.uploading,
+        current: i + 1,
+        total: pendingItems.length,
+      );
 
       final result = await _processItem(
         item: item,
@@ -340,16 +358,15 @@ Future<bool> _processReportUploadTask() async {
       await queueBox.delete(id);
     }
 
-    // 8. Notificación final
-    if (successCount > 0 && failedCount == 0) {
-      await _WorkerNotifications.showSuccess(successCount);
-    } else if (failedCount > 0) {
-      await _WorkerNotifications.showError(
+    // 8. Notificación final unificada
+    if (successCount > 0 || failedCount > 0) {
+      await WorkerNotificationService.showResult(
+        successCount: successCount,
         failedCount: failedCount,
-        message: '$failedCount reportes fallaron',
       );
     } else {
-      await _WorkerNotifications.cancel();
+      // No hubo cambios, cancelar notificación de progreso
+      await WorkerNotificationService.cancelProgress();
     }
 
     // 9. Notificar imágenes omitidas (si hay)
@@ -376,7 +393,10 @@ Future<bool> _processReportUploadTask() async {
       exception: e,
       stackTrace: st,
     );
-    await _WorkerNotifications.showError(message: 'Error: $e');
+    await WorkerNotificationService.showResult(
+      failedCount: 1,
+      errorMessage: 'Error inesperado: $e',
+    );
     return false;
   }
 }
@@ -735,152 +755,6 @@ class _UploadRetryLater extends _UploadResult {
 class _UploadPermanentFailure extends _UploadResult {
   const _UploadPermanentFailure({required this.reason});
   final String reason;
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-// WORKER NOTIFICATIONS
-// ══════════════════════════════════════════════════════════════════════════════
-
-/// Notificaciones del worker (funciona desde isolate).
-class _WorkerNotifications {
-  static FlutterLocalNotificationsPlugin? _plugin;
-  static bool _initialized = false;
-
-  static const _notificationId = 100;
-  static const _channelId = 'gpg_upload_channel';
-  static const _channelName = 'Subida de Reportes';
-  static const _channelDesc = 'Estado de subida de reportes';
-
-  static Future<void> initialize() async {
-    if (_initialized) return;
-
-    _plugin = FlutterLocalNotificationsPlugin();
-
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const iosSettings = DarwinInitializationSettings(
-      requestAlertPermission: false,
-      requestBadgePermission: false,
-      requestSoundPermission: false,
-    );
-
-    const initSettings = InitializationSettings(
-      android: androidSettings,
-      iOS: iosSettings,
-    );
-
-    await _plugin!.initialize(initSettings);
-
-    // Crear canal en Android
-    if (Platform.isAndroid) {
-      const channel = AndroidNotificationChannel(
-        _channelId,
-        _channelName,
-        description: _channelDesc,
-        importance: Importance.low,
-        showBadge: false,
-      );
-
-      await _plugin!
-          .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
-          ?.createNotificationChannel(channel);
-    }
-
-    _initialized = true;
-  }
-
-  static Future<void> showWaitingConnection(int pendingCount) async {
-    await _show(
-      title: 'Esperando conexión',
-      body: pendingCount == 1
-          ? '1 reporte pendiente de subir'
-          : '$pendingCount reportes pendientes de subir',
-      ongoing: true,
-      importance: Importance.low,
-    );
-  }
-
-  static Future<void> showUploading(int current, int total) async {
-    await _show(
-      title: 'Subiendo reportes',
-      body: '$current de $total',
-      ongoing: true,
-      showProgress: true,
-      progress: current,
-      maxProgress: total,
-      importance: Importance.low,
-    );
-  }
-
-  static Future<void> showSuccess(int count) async {
-    await _show(
-      title: 'Reportes subidos correctamente',
-      body: count == 1 ? '1 reporte enviado' : '$count reportes enviados',
-      ongoing: false,
-      importance: Importance.defaultImportance,
-    );
-
-    // Auto-cancelar después de 5 segundos
-    Future.delayed(const Duration(seconds: 5), cancel);
-  }
-
-  static Future<void> showError({
-    int failedCount = 1,
-    String? message,
-  }) async {
-    await _show(
-      title: 'Error al subir reportes',
-      body: message ??
-          (failedCount == 1
-              ? '1 reporte falló'
-              : '$failedCount reportes fallaron'),
-      ongoing: false,
-      importance: Importance.high,
-    );
-  }
-
-  static Future<void> cancel() async {
-    await _plugin?.cancel(_notificationId);
-  }
-
-  static Future<void> _show({
-    required String title,
-    required String body,
-    required bool ongoing,
-    Importance importance = Importance.low,
-    bool showProgress = false,
-    int progress = 0,
-    int maxProgress = 100,
-  }) async {
-    if (!_initialized || _plugin == null) return;
-
-    final androidDetails = AndroidNotificationDetails(
-      _channelId,
-      _channelName,
-      channelDescription: _channelDesc,
-      importance: importance,
-      priority: importance == Importance.high ? Priority.high : Priority.low,
-      ongoing: ongoing,
-      autoCancel: !ongoing,
-      showProgress: showProgress,
-      maxProgress: maxProgress,
-      progress: progress,
-      onlyAlertOnce: true,
-    );
-
-    final iosDetails = DarwinNotificationDetails(
-      presentAlert: importance == Importance.high,
-      presentBadge: false,
-      presentSound: importance == Importance.high,
-    );
-
-    await _plugin!.show(
-      _notificationId,
-      title,
-      body,
-      NotificationDetails(android: androidDetails, iOS: iosDetails),
-    );
-  }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

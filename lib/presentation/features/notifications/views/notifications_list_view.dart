@@ -225,6 +225,9 @@ class _NotificationsViewContentState extends State<_NotificationsViewContent> {
           NotificationsLoadState.initial ||
           NotificationsLoadState.loading =>
             const Center(child: CircularProgressIndicator()),
+          NotificationsLoadState.noConnection => _NoConnectionView(
+              onRetry: vm.loadNotifications,
+            ),
           NotificationsLoadState.error => _ErrorView(
               message: vm.errorMessage ?? 'Error desconocido',
               onRetry: vm.loadNotifications,
@@ -609,18 +612,28 @@ class _NotificationTileState extends State<_NotificationTile> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Indicador de no leída
-                    Container(
-                      width: 8,
-                      height: 8,
-                      margin: const EdgeInsets.only(top: 6, right: 12),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: isUnread
-                            ? _getPriorityColor(notification.priority)
-                            : Colors.transparent,
-                      ),
+                    // Indicador de estado: punto de color si no leída, doble tilde si leída
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: isUnread
+                          ? Container(
+                              width: 8,
+                              height: 8,
+                              margin: const EdgeInsets.only(top: 6, left: 6),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: _getPriorityColor(notification.priority),
+                              ),
+                            )
+                          : Icon(
+                              Icons.done_all,
+                              size: 16,
+                              color: _getPriorityColor(notification.priority)
+                                  .withValues(alpha: 0.7),
+                            ),
                     ),
+                    const SizedBox(width: 4),
 
                     // Ícono de categoría
                     _CategoryIcon(category: notification.category),
@@ -852,6 +865,45 @@ class _ErrorView extends StatelessWidget {
             ),
             const SizedBox(height: GustaguaSpacing.md),
             FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reintentar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NoConnectionView extends StatelessWidget {
+  const _NoConnectionView({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(GustaguaSpacing.lg),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.wifi_off,
+              size: 72,
+              color: theme.colorScheme.error,
+            ),
+            const SizedBox(height: GustaguaSpacing.md),
+            Text(
+              'Esta funcionalidad requiere conexión a internet',
+              style: theme.textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: GustaguaSpacing.md),
+            ElevatedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
               label: const Text('Reintentar'),

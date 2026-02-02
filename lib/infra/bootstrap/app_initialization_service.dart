@@ -12,6 +12,7 @@ import '../../core/constants/workmanager_ids.dart';
 import '../../core/service_locator.dart';
 import '../../infra/notifications/notification_service.dart';
 import '../../infra/notifications/push_notification_service.dart';
+import '../../infra/notifications/worker_notification_service.dart';
 import '../auth/lus_key_service.dart';
 import '../storage/encrypted_hive_service.dart';
 
@@ -142,6 +143,8 @@ class AppInitializationService {
   Future<void> _initNotifications() async {
     try {
       await NotificationService.instance.initialize();
+      // También inicializar servicio de notificaciones de cola
+      await WorkerNotificationService.initialize();
     } catch (e) {
       // No es crítico, continuar sin notificaciones
       if (_serviceLocatorLoaded) {

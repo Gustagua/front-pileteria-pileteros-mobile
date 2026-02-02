@@ -5,8 +5,8 @@ import 'package:provider/provider.dart';
 
 import 'core/service_locator.dart';
 import 'domain/repositories/queue_repository.dart';
-import 'infra/notifications/notification_service.dart';
 import 'infra/notifications/push_notification_service.dart';
+import 'infra/notifications/worker_notification_service.dart';
 import 'presentation/features/features.dart';
 
 void main() {
@@ -87,11 +87,16 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
           final total = pending + failed;
 
           if (total > 0) {
-            NotificationService.instance.showQueueProgress(
-              pending: pending,
-              uploading: 0,
-              failed: failed,
+            // Usar servicio unificado para evitar notificaciones duplicadas
+            WorkerNotificationService.showProgress(
+              state: QueueNotificationState.waitingConnection,
+              pendingCount: pending,
+              failedCount: failed,
+              total: total,
             );
+          } else {
+            // No hay pendientes - cancelar cualquier notificación previa
+            WorkerNotificationService.cancelProgress();
           }
         },
         failure: (_) {},

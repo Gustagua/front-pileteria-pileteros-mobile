@@ -3,6 +3,7 @@
 // ViewModel para la feature de notificaciones in-app.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -18,6 +19,8 @@ enum NotificationsLoadState {
   loaded,
   loadingMore,
   error,
+  /// Sin conexión a internet.
+  noConnection,
 }
 
 /// ViewModel para la pantalla de notificaciones.
@@ -123,10 +126,21 @@ class NotificationsViewModel extends ChangeNotifier {
       _notifications.addAll(notifications);
       _hasMore = notifications.length >= _pageSize;
       _loadState = NotificationsLoadState.loaded;
+    } on SocketException catch (_) {
+      _errorMessage = 'Esta funcionalidad requiere conexión a internet';
+      _loadState = NotificationsLoadState.noConnection;
     } catch (e) {
       _logger.error('Error loading notifications', ctx: {'error': e.toString()});
-      _errorMessage = 'Error cargando notificaciones';
-      _loadState = NotificationsLoadState.error;
+      // Detectar si es error de conexión por mensaje
+      if (e.toString().contains('SocketException') ||
+          e.toString().contains('connection') ||
+          e.toString().contains('network')) {
+        _errorMessage = 'Esta funcionalidad requiere conexión a internet';
+        _loadState = NotificationsLoadState.noConnection;
+      } else {
+        _errorMessage = 'Error cargando notificaciones';
+        _loadState = NotificationsLoadState.error;
+      }
     }
 
     notifyListeners();

@@ -717,6 +717,138 @@ void main() {
 
 **Mitigación**: La clase `BaseQueueProcessor` reduce significativamente el boilerplate.
 
+---
+
+## Sistema de Notificaciones Unificado
+
+### Problema Original
+
+El sistema anterior tenía **dos servicios de notificaciones compitiendo**:
+
+1. `_WorkerNotifications` - usaba desde el isolate del worker (ID 100)
+2. `NotificationService` - usaba desde la app principal (ID 1)
+
+**Resultado**: Notificaciones duplicadas o colgadas cuando:
+- El worker mostraba "Esperando conexión" 
+- Luego se cerraba por timeout
+- La app mostraba OTRA notificación con ID diferente
+- Al volver conexión, el worker actualizaba SU notificación pero la otra quedaba
+
+### Solución: WorkerNotificationService
+
+Un servicio unificado que usan TODOS los componentes:
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                     NOTIFICACIONES UNIFICADAS                            │
+├─────────────────────────────────────────────────────────────────────────┤
+│                                                                          │
+│   ┌──────────────┐  ┌──────────────┐  ┌──────────────┐                  │
+│   │  WorkManager │  │   main.dart  │  │    Banner    │                  │
+│   │   (isolate)  │  │  (lifecycle) │  │    (UI)      │                  │
+│   └──────┬───────┘  └──────┬───────┘  └──────┬───────┘                  │
+│          │                 │                 │                           │
+│          └─────────────────┼─────────────────┘                           │
+│                            │                                             │
+│                            ▼                                             │
+│              ┌─────────────────────────────┐                            │
+│              │  WorkerNotificationService  │                            │
+│              │                             │                            │
+│              │  IDs fijos:                 │                            │
+│              │  - Progress: 100            │                            │
+│              │  - Result: 101              │                            │
+│              │                             │                            │
+│              │  Estados:                   │                            │
+│              │  - waitingConnection        │                            │
+│              │  - uploading                │                            │
+│              │  - noConnection             │                            │
+│              │  - success                  │                            │
+│              │  - partialError             │                            │
+│              └─────────────────────────────┘                            │
+│                                                                          │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+### Flujo de Notificaciones
+
+```
+Usuario encola reporte
+        │
+        ▼
+┌───────────────────────┐
+│ WorkManager arranca   │
+│ showProgress(waiting) │  ← ID 100: "Reportes pendientes"
+└───────────┬───────────┘
+            │
+    ┌───────┴───────┐
+    │ ¿Hay conexión?│
+    └───────┬───────┘
+            │
+    ┌───────┴───────┐         ┌─────────────────────────┐
+    │     NO        │────────►│ showProgress(noConn)    │
+    └───────────────┘         │ ID 100: "Sin conexión"  │
+            │                 └─────────────────────────┘
+            │ SÍ
+            ▼
+┌───────────────────────┐
+│ showProgress(upload)  │  ← ID 100: "Subiendo 1/3"
+│ (actualiza mismo ID)  │
+└───────────┬───────────┘
+            │
+    ┌───────┴───────┐
+    │  ¿Terminó?    │
+    └───────┬───────┘
+            │
+    ┌───────┴───────┐
+    │     SÍ        │
+    └───────┬───────┘
+            │
+            ▼
+┌───────────────────────┐
+│ cancelProgress()      │  ← Cancela ID 100
+│ showResult(success)   │  ← ID 101: "¡Reportes enviados!"
+└───────────────────────┘
+```
+
+### Responsabilidades
+
+| Componente | Cuándo notifica | Método |
+|------------|-----------------|--------|
+| **Worker** | Durante procesamiento | `showProgress(uploading, n/m)` |
+| **Worker** | Al terminar | `showResult(success/failed)` |
+| **Worker** | Sin conexión después de timeout | `showProgress(noConnection)` |
+| **main.dart** | Al pausar app con pendientes | `showProgress(waitingConnection)` |
+| **Banner** | Cuando hay pendientes (no procesando) | `showProgress(waitingConnection)` |
+| **Banner** | Cuando cola vacía | `cancelProgress()` |
+
+### Regla de Oro
+
+> **El Worker tiene prioridad**: Cuando el worker está activo (uploading > 0), 
+> la app NO debe actualizar notificaciones porque el worker las gestiona.
+
+```dart
+void _updateSystemNotification(UploadStatus status) {
+  // Solo actualizar cuando hay items y NO está procesando
+  if (status.hasItems && !status.isProcessing) {
+    WorkerNotificationService.showProgress(...);
+  } else if (!status.hasItems) {
+    WorkerNotificationService.cancelProgress();
+  }
+  // Cuando procesa, el worker maneja las notificaciones
+}
+```
+
+### Ubicación del Código
+
+```
+lib/infra/notifications/
+├── notification_service.dart          # Notificaciones in-app (push locales)
+├── push_notification_service.dart     # FCM push remoto
+└── worker_notification_service.dart   # ← NUEVO: Cola de sync (unificado)
+```
+
+---
+
 ## Próximos Pasos
 
 1. Implementar `QueueOrchestrator` y `BaseQueueProcessor`

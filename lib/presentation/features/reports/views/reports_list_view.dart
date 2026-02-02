@@ -256,6 +256,9 @@ class _ReportsListContentState extends State<_ReportsListContent> {
       case ReportsState.loading:
         return const Center(child: CircularProgressIndicator());
 
+      case ReportsState.noConnection:
+        return _buildNoConnection(context, theme, viewModel);
+
       case ReportsState.error:
         return _buildError(context, theme, viewModel);
 
@@ -263,6 +266,36 @@ class _ReportsListContentState extends State<_ReportsListContent> {
       case ReportsState.loadingMore:
         return _buildList(context, theme, viewModel);
     }
+  }
+
+  Widget _buildNoConnection(
+    BuildContext context,
+    ThemeData theme,
+    ReportsListViewModel viewModel,
+  ) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.wifi_off, size: 72, color: theme.colorScheme.error),
+            const SizedBox(height: 16),
+            Text(
+              'Esta funcionalidad requiere conexión a internet',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reintentar'),
+              onPressed: viewModel.refresh,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildError(

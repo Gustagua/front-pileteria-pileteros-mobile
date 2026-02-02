@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
+import '../../../../domain/core/result.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
 
@@ -11,6 +12,8 @@ enum ReportsState {
   loaded,
   loadingMore,
   error,
+  /// Sin conexión a internet.
+  noConnection,
 }
 
 /// ViewModel para lista de reportes con filtros y paginación.
@@ -198,7 +201,12 @@ class ReportsListViewModel extends ChangeNotifier {
       _state = ReportsState.loaded;
     } else {
       _errorMessage = result.error.message;
-      _state = isInitial ? ReportsState.error : ReportsState.loaded;
+      // Distinguir error de conexión de otros errores
+      if (result.error is NetworkFailure) {
+        _state = isInitial ? ReportsState.noConnection : ReportsState.loaded;
+      } else {
+        _state = isInitial ? ReportsState.error : ReportsState.loaded;
+      }
     }
 
     notifyListeners();
