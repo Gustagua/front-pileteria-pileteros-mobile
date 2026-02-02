@@ -613,6 +613,21 @@ class _NotificationTileState extends State<_NotificationTile> {
                               ],
                             ],
                           ),
+
+                          // Más información (solo si existe action_url y está expandido)
+                          if (_isExpanded && notification.actionUrl != null) ...[
+                            const SizedBox(height: GustaguaSpacing.sm),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                // TODO: Navegar a action_url
+                              },
+                              icon: const Icon(Icons.open_in_new, size: 16),
+                              label: const Text('Más información'),
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
