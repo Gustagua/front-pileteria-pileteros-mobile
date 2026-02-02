@@ -98,6 +98,7 @@ class _LoginViewState extends State<LoginView> {
     } on AuthException catch (e) {
       _showError(_parseAuthError(e));
     } catch (e) {
+      // Parsear cualquier otro error inesperado
       _showError(_parseGenericError(e));
     } finally {
       if (mounted) {

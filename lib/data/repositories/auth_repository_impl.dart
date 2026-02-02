@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:gustagua_core/gustagua_core.dart' show EnvironmentConfig;
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/auth_repository.dart';
@@ -83,6 +84,9 @@ class AuthRepositoryImpl implements AuthRepository {
     final session = await _localDataSource.getSession();
     if (session != null && !session.isExpired) {
       _cachedUserId = session.userId;
+      _logger.debug('isAuthenticated: userId cacheado', ctx: {
+        'userId': session.userId.substring(0, 8),
+      });
       return true;
     }
 
@@ -90,10 +94,14 @@ class AuthRepositoryImpl implements AuthRepository {
     // si tenemos perfil local (para modo offline con LUS)
     if (session != null) {
       _cachedUserId = session.userId;
+      _logger.debug('isAuthenticated: sesión expirada pero con perfil', ctx: {
+        'userId': session.userId.substring(0, 8),
+      });
       final profile = await _localDataSource.getProfile();
       return profile != null;
     }
 
+    _logger.debug('isAuthenticated: sin sesión');
     return false;
   }
 
@@ -184,9 +192,91 @@ class AuthRepositoryImpl implements AuthRepository {
 
       _authStateController.add(user);
       return Result.success(user);
+    } on AuthException catch (e) {
+      _logger.warn('signInWithEmail: AuthException', ctx: {
+        'code': e.code,
+        'message': e.message,
+      });
+      return Result.failure(AuthFailure(
+        message: _parseAuthError(e),
+        code: e.code,
+      ));
     } catch (e) {
-      return Result.failure(AuthFailure(message: e.toString()));
+      _logger.error('signInWithEmail: error inesperado', ctx: {
+        'error': e.toString(),
+      });
+      return Result.failure(AuthFailure(message: _parseGenericError(e)));
     }
+  }
+
+  /// Convierte errores de AuthException a mensajes amigables.
+  String _parseAuthError(AuthException e) {
+    final msg = e.message.toLowerCase();
+    final code = e.code?.toLowerCase() ?? '';
+
+    // Credenciales inválidas
+    if (code == 'invalid_credentials' ||
+        msg.contains('invalid login') ||
+        msg.contains('invalid credentials')) {
+      return 'Email o contraseña incorrectos';
+    }
+
+    // Email no confirmado
+    if (msg.contains('email not confirmed')) {
+      return 'Email no confirmado. Revisa tu bandeja de entrada';
+    }
+
+    // Usuario no encontrado
+    if (msg.contains('user not found')) {
+      return 'No existe una cuenta con este email';
+    }
+
+    // Demasiados intentos
+    if (msg.contains('too many requests') || msg.contains('rate limit')) {
+      return 'Demasiados intentos. Espera unos minutos';
+    }
+
+    // Sesión expirada
+    if (msg.contains('session expired') || msg.contains('refresh token')) {
+      return 'Sesión expirada. Ingresa tus credenciales nuevamente';
+    }
+
+    // Error genérico de auth
+    return 'Error de autenticación. Intenta nuevamente';
+  }
+
+  /// Convierte errores genéricos a mensajes amigables.
+  String _parseGenericError(Object e) {
+    final msg = e.toString().toLowerCase();
+
+    // Sin conexión a internet
+    if (msg.contains('socketexception') ||
+        msg.contains('failed host lookup') ||
+        msg.contains('network is unreachable') ||
+        msg.contains('connection refused')) {
+      return 'Sin conexión a internet';
+    }
+
+    // Timeout
+    if (msg.contains('timeout') || msg.contains('timed out')) {
+      return 'La conexión tardó demasiado. Verifica tu internet';
+    }
+
+    // Error de servidor
+    if (msg.contains('500') ||
+        msg.contains('502') ||
+        msg.contains('503') ||
+        msg.contains('internal server')) {
+      return 'El servidor no está disponible. Intenta más tarde';
+    }
+
+    // Error de certificado SSL
+    if (msg.contains('certificate') || msg.contains('handshake')) {
+      return 'Error de seguridad en la conexión';
+    }
+
+    // Error desconocido
+    return 'Ocurrió un error inesperado';
   }
 
   @override
