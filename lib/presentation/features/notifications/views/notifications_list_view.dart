@@ -434,12 +434,16 @@ class _NotificationTile extends StatefulWidget {
 
 class _NotificationTileState extends State<_NotificationTile> {
   bool _isExpanded = false;
+  bool _needsExpansion = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final notification = widget.notification;
     final isUnread = !notification.isRead;
+    
+    // Determinar si el body necesita expansión (más de ~80 caracteres aprox 2 líneas)
+    _needsExpansion = notification.body.length > 80;
 
     return Dismissible(
       key: ValueKey(notification.id),
@@ -448,8 +452,41 @@ class _NotificationTileState extends State<_NotificationTile> {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: GustaguaSpacing.md),
         color: GustaguaColors.error,
-        child: const Icon(Icons.delete, color: Colors.white),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            Text(
+              'Eliminar',
+              style: theme.textTheme.labelLarge?.copyWith(color: Colors.white),
+            ),
+            const SizedBox(width: 8),
+            const Icon(Icons.delete, color: Colors.white),
+          ],
+        ),
       ),
+      confirmDismiss: (_) async {
+        // Mostrar confirmación
+        return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Eliminar notificación'),
+            content: const Text('¿Seguro que deseas eliminar esta notificación?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancelar'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: TextButton.styleFrom(
+                  foregroundColor: GustaguaColors.error,
+                ),
+                child: const Text('Eliminar'),
+              ),
+            ],
+          ),
+        ) ?? false;
+      },
       onDismissed: (_) => widget.onDelete(),
       child: Material(
         color: isUnread
@@ -461,8 +498,10 @@ class _NotificationTileState extends State<_NotificationTile> {
             if (isUnread) {
               widget.onTap();
             }
-            // Toggle expandido
-            setState(() => _isExpanded = !_isExpanded);
+            // Toggle expandido solo si es necesario
+            if (_needsExpansion) {
+              setState(() => _isExpanded = !_isExpanded);
+            }
           },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
@@ -500,7 +539,7 @@ class _NotificationTileState extends State<_NotificationTile> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Título
+                          // Título (siempre visible)
                           Text(
                             notification.title,
                             style: theme.textTheme.titleSmall?.copyWith(
@@ -511,27 +550,37 @@ class _NotificationTileState extends State<_NotificationTile> {
 
                           const SizedBox(height: 4),
 
-                          // Body (colapsado o expandido)
-                          AnimatedCrossFade(
-                            firstChild: Text(
+                          // Body - solo mostrar si está expandido o si es corto
+                          if (_needsExpansion) ...[
+                            AnimatedCrossFade(
+                              firstChild: Text(
+                                notification.body,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              secondChild: Text(
+                                notification.body,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              crossFadeState: _isExpanded
+                                  ? CrossFadeState.showSecond
+                                  : CrossFadeState.showFirst,
+                              duration: const Duration(milliseconds: 200),
+                            ),
+                          ] else ...[
+                            // Body corto - mostrar completo siempre
+                            Text(
                               notification.body,
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
                             ),
-                            secondChild: Text(
-                              notification.body,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            crossFadeState: _isExpanded
-                                ? CrossFadeState.showSecond
-                                : CrossFadeState.showFirst,
-                            duration: const Duration(milliseconds: 200),
-                          ),
+                          ],
 
                           const SizedBox(height: 4),
 
@@ -564,31 +613,17 @@ class _NotificationTileState extends State<_NotificationTile> {
                               ],
                             ],
                           ),
-
-                          // Detalles expandidos
-                          if (_isExpanded && notification.actionUrl != null) ...[
-                            const SizedBox(height: GustaguaSpacing.sm),
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                // TODO: Navegar a action_url
-                              },
-                              icon: const Icon(Icons.open_in_new, size: 16),
-                              label: const Text('Ver detalle'),
-                              style: OutlinedButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                     ),
 
-                    // Indicador de expandir/contraer
-                    Icon(
-                      _isExpanded ? Icons.expand_less : Icons.expand_more,
-                      size: 20,
-                      color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                    ),
+                    // Indicador de expandir/contraer - solo si es necesario
+                    if (_needsExpansion)
+                      Icon(
+                        _isExpanded ? Icons.expand_less : Icons.expand_more,
+                        size: 20,
+                        color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+                      ),
                   ],
                 ),
               ],
