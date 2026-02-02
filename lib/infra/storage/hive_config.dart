@@ -15,6 +15,8 @@ import '../sync/queue/queue_status.dart';
 import '../sync/queue/models/visita_queue_item.dart';
 import '../sync/queue/models/stock_usage_queue_item.dart';
 import '../sync/queue/models/notification_retry_item.dart';
+import '../cache/visita_state_cache.dart';
+import '../cache/notification_local_cache.dart';
 
 /// Nombres de boxes.
 abstract class HiveBoxes {
@@ -31,6 +33,11 @@ abstract class HiveBoxes {
   static const visitaQueue = 'visita_queue_box';
   static const stockUsageQueue = 'stock_usage_queue_box';
   static const notificationRetryQueue = 'notification_retry_queue_box';
+  
+  // Caches locales (estado UI offline)
+  static const visitaState = 'visita_state_box';
+  static const notificationStateCache = 'notification_state_cache_box';
+  static const notificationBatchCache = 'notification_batch_cache_box';
 }
 
 /// Versión actual del schema Hive.
@@ -60,6 +67,11 @@ class HiveConfig {
   Box<VisitaQueueItem>? _visitaQueueBox;
   Box<StockUsageQueueItem>? _stockUsageQueueBox;
   Box<NotificationRetryItem>? _notificationRetryQueueBox;
+  
+  // Caches locales (cifrados)
+  Box<VisitaActiva>? _visitaStateBox;
+  Box<NotificationLocalState>? _notificationStateCacheBox;
+  Box<NotificationBatchAction>? _notificationBatchCacheBox;
 
   bool get isInitialized => _initialized;
   bool get isUnlocked => _encryptionKey != null;
@@ -76,6 +88,11 @@ class HiveConfig {
   Box<VisitaQueueItem> get visitaQueueBox => _visitaQueueBox!;
   Box<StockUsageQueueItem> get stockUsageQueueBox => _stockUsageQueueBox!;
   Box<NotificationRetryItem> get notificationRetryQueueBox => _notificationRetryQueueBox!;
+  
+  // Getters para caches locales
+  Box<VisitaActiva> get visitaStateBox => _visitaStateBox!;
+  Box<NotificationLocalState> get notificationStateCacheBox => _notificationStateCacheBox!;
+  Box<NotificationBatchAction> get notificationBatchCacheBox => _notificationBatchCacheBox!;
 
   /// Inicializa Hive con adaptadores y boxes no cifradas.
   /// Llamar al inicio de la app.
@@ -201,6 +218,20 @@ class HiveConfig {
     if (!Hive.isAdapterRegistered(64)) {
       Hive.registerAdapter(QueueStatusAdapter());
     }
+    
+    // Caches locales para UI offline (65-69)
+    if (!Hive.isAdapterRegistered(65)) {
+      Hive.registerAdapter(VisitaActivaAdapter());
+    }
+    if (!Hive.isAdapterRegistered(66)) {
+      Hive.registerAdapter(NotificationLocalStateAdapter());
+    }
+    if (!Hive.isAdapterRegistered(67)) {
+      Hive.registerAdapter(NotificationBatchActionAdapter());
+    }
+    if (!Hive.isAdapterRegistered(68)) {
+      Hive.registerAdapter(NotificationBatchActionTypeAdapter());
+    }
   }
 
   /// Abre boxes públicas (no cifradas).
@@ -243,6 +274,20 @@ class HiveConfig {
       HiveBoxes.notificationRetryQueue,
       encryptionCipher: cipher,
     );
+    
+    // Caches locales (cifrados)
+    _visitaStateBox = await Hive.openBox<VisitaActiva>(
+      HiveBoxes.visitaState,
+      encryptionCipher: cipher,
+    );
+    _notificationStateCacheBox = await Hive.openBox<NotificationLocalState>(
+      HiveBoxes.notificationStateCache,
+      encryptionCipher: cipher,
+    );
+    _notificationBatchCacheBox = await Hive.openBox<NotificationBatchAction>(
+      HiveBoxes.notificationBatchCache,
+      encryptionCipher: cipher,
+    );
   }
 
   /// Obtiene o crea la clave de cifrado.
@@ -280,6 +325,9 @@ class HiveConfig {
     await _visitaQueueBox?.close();
     await _stockUsageQueueBox?.close();
     await _notificationRetryQueueBox?.close();
+    await _visitaStateBox?.close();
+    await _notificationStateCacheBox?.close();
+    await _notificationBatchCacheBox?.close();
     
     _catalogsBox = null;
     _relationsBox = null;
@@ -291,6 +339,9 @@ class HiveConfig {
     _visitaQueueBox = null;
     _stockUsageQueueBox = null;
     _notificationRetryQueueBox = null;
+    _visitaStateBox = null;
+    _notificationStateCacheBox = null;
+    _notificationBatchCacheBox = null;
     _encryptionKey = null;
     _initialized = false;
   }
@@ -303,5 +354,9 @@ class HiveConfig {
     await _visitaQueueBox?.clear();
     await _stockUsageQueueBox?.clear();
     await _notificationRetryQueueBox?.clear();
+    // Los caches locales también se limpian al cerrar sesión
+    await _visitaStateBox?.clear();
+    await _notificationStateCacheBox?.clear();
+    await _notificationBatchCacheBox?.clear();
   }
 }
