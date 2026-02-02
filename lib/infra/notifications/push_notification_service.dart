@@ -1,0 +1,340 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../logging/console_logger.dart';
+import 'notification_service.dart';
+
+/// Handler para mensajes en background (debe ser top-level function).
+/// 
+/// Esta función se ejecuta cuando la app está en background o terminada.
+/// Debe ser una función de nivel superior (no un método de clase).
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  // Asegurar que Firebase esté inicializado
+  await Firebase.initializeApp();
+  
+  // Log del mensaje recibido
+  // ignore: avoid_print
+  print('[FCM Background] Message: ${message.notification?.title}');
+  
+  // Mostrar notificación local si viene con datos
+  // El sistema ya muestra la notificación si viene con notification payload,
+  // pero si solo viene con data, la mostramos manualmente.
+  if (message.notification == null && message.data.isNotEmpty) {
+    await _showLocalNotification(message);
+  }
+}
+
+/// Muestra una notificación local desde un mensaje FCM data-only.
+Future<void> _showLocalNotification(RemoteMessage message) async {
+  final plugin = FlutterLocalNotificationsPlugin();
+  
+  const androidDetails = AndroidNotificationDetails(
+    'gpg_push_channel',
+    'Push Notifications',
+    channelDescription: 'Notificaciones push de Gustagua',
+    importance: Importance.high,
+    priority: Priority.high,
+  );
+  
+  const iosDetails = DarwinNotificationDetails(
+    presentAlert: true,
+    presentBadge: true,
+    presentSound: true,
+  );
+  
+  const details = NotificationDetails(
+    android: androidDetails,
+    iOS: iosDetails,
+  );
+  
+  await plugin.show(
+    message.hashCode,
+    message.data['title'] ?? 'Gustagua',
+    message.data['body'] ?? '',
+    details,
+    payload: message.data['action_url'],
+  );
+}
+
+/// Servicio de Push Notifications usando Firebase Cloud Messaging.
+/// 
+/// Responsabilidades:
+/// - Inicializar Firebase
+/// - Obtener y refrescar el token FCM
+/// - Manejar mensajes en foreground
+/// - Sincronizar token con Supabase
+/// - Crear canal de notificaciones en Android
+class PushNotificationService {
+  PushNotificationService._();
+  
+  static final PushNotificationService instance = PushNotificationService._();
+  
+  final _logger = ConsoleLogger(tag: 'PushNotifications');
+  final FirebaseMessaging _messaging = FirebaseMessaging.instance;
+  
+  bool _isInitialized = false;
+  String? _currentToken;
+  StreamSubscription<String>? _tokenSubscription;
+  StreamSubscription<RemoteMessage>? _foregroundSubscription;
+  
+  /// Callback para cuando se toca una notificación.
+  void Function(String? actionUrl)? onNotificationTapped;
+  
+  /// Token FCM actual.
+  String? get currentToken => _currentToken;
+  
+  /// Inicializa el servicio de push notifications.
+  /// 
+  /// Debe llamarse después de [Firebase.initializeApp].
+  Future<void> initialize() async {
+    if (_isInitialized) return;
+    
+    try {
+      // 1. Crear canal de notificaciones en Android
+      if (Platform.isAndroid) {
+        await _createAndroidChannel();
+      }
+      
+      // 2. Registrar handler de background
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+      
+      // 3. Solicitar permisos
+      final settings = await _messaging.requestPermission(
+        alert: true,
+        announcement: false,
+        badge: true,
+        carPlay: false,
+        criticalAlert: false,
+        provisional: false,
+        sound: true,
+      );
+      
+      _logger.info('Notification permission status', ctx: {
+        'status': settings.authorizationStatus.name,
+      });
+      
+      if (settings.authorizationStatus == AuthorizationStatus.denied) {
+        _logger.warn('Notification permissions denied');
+        return;
+      }
+      
+      // 4. Obtener token FCM
+      _currentToken = await _messaging.getToken();
+      _logger.info('FCM token obtained', ctx: {
+        'token': _currentToken?.substring(0, 20) ?? 'null',
+      });
+      
+      // 5. Escuchar cambios de token
+      _tokenSubscription = _messaging.onTokenRefresh.listen(_handleTokenRefresh);
+      
+      // 6. Manejar mensajes en foreground
+      _foregroundSubscription = FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
+      
+      // 7. Manejar tap en notificación cuando app estaba cerrada
+      final initialMessage = await _messaging.getInitialMessage();
+      if (initialMessage != null) {
+        _handleNotificationTap(initialMessage);
+      }
+      
+      // 8. Manejar tap en notificación cuando app estaba en background
+      FirebaseMessaging.onMessageOpenedApp.listen(_handleNotificationTap);
+      
+      _isInitialized = true;
+      _logger.info('Push notifications initialized');
+      
+    } catch (e, stack) {
+      _logger.error('Failed to initialize push notifications', ctx: {
+        'error': e.toString(),
+        'stack': stack.toString(),
+      });
+    }
+  }
+  
+  /// Crea el canal de notificaciones en Android.
+  Future<void> _createAndroidChannel() async {
+    const channel = AndroidNotificationChannel(
+      'gpg_push_channel',
+      'Push Notifications',
+      description: 'Notificaciones push de Gustagua',
+      importance: Importance.high,
+    );
+    
+    final plugin = FlutterLocalNotificationsPlugin();
+    await plugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        ?.createNotificationChannel(channel);
+  }
+  
+  /// Maneja el refresh del token FCM.
+  void _handleTokenRefresh(String newToken) {
+    _logger.info('FCM token refreshed', ctx: {
+      'token': newToken.substring(0, 20),
+    });
+    _currentToken = newToken;
+    
+    // Sincronizar con servidor
+    syncTokenWithServer();
+  }
+  
+  /// Maneja mensajes recibidos en foreground.
+  void _handleForegroundMessage(RemoteMessage message) {
+    _logger.debug('Foreground message received', ctx: {
+      'title': message.notification?.title,
+      'data': message.data,
+    });
+    
+    // Mostrar notificación local
+    _showForegroundNotification(message);
+  }
+  
+  /// Muestra una notificación local para un mensaje en foreground.
+  Future<void> _showForegroundNotification(RemoteMessage message) async {
+    final notification = message.notification;
+    if (notification == null) return;
+    
+    // Usar el servicio de notificaciones locales existente
+    await NotificationService.instance.initialize();
+    
+    final plugin = FlutterLocalNotificationsPlugin();
+    
+    final androidDetails = AndroidNotificationDetails(
+      'gpg_push_channel',
+      'Push Notifications',
+      channelDescription: 'Notificaciones push de Gustagua',
+      importance: Importance.high,
+      priority: Priority.high,
+      icon: '@mipmap/ic_launcher',
+    );
+    
+    const iosDetails = DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+    );
+    
+    final details = NotificationDetails(
+      android: androidDetails,
+      iOS: iosDetails,
+    );
+    
+    await plugin.show(
+      message.hashCode,
+      notification.title ?? 'Gustagua',
+      notification.body ?? '',
+      details,
+      payload: message.data['action_url'],
+    );
+  }
+  
+  /// Maneja el tap en una notificación.
+  void _handleNotificationTap(RemoteMessage message) {
+    _logger.debug('Notification tapped', ctx: {
+      'title': message.notification?.title,
+      'data': message.data,
+    });
+    
+    final actionUrl = message.data['action_url'] as String?;
+    onNotificationTapped?.call(actionUrl);
+  }
+  
+  /// Sincroniza el token FCM con el servidor.
+  /// 
+  /// Guarda el token en la tabla user_preferences del schema notifications.
+  Future<bool> syncTokenWithServer() async {
+    if (_currentToken == null) {
+      _logger.warn('No FCM token to sync');
+      return false;
+    }
+    
+    try {
+      final supabase = Supabase.instance.client;
+      final userId = supabase.auth.currentUser?.id;
+      
+      if (userId == null) {
+        _logger.warn('No authenticated user to sync token');
+        return false;
+      }
+      
+      // Upsert el token en user_preferences
+      await supabase.schema('notifications').from('user_preferences').upsert({
+        'user_id': userId,
+        'push_token': _currentToken,
+        'updated_at': DateTime.now().toIso8601String(),
+      }, onConflict: 'user_id');
+      
+      _logger.info('FCM token synced with server', ctx: {
+        'user_id': userId,
+        'token': _currentToken?.substring(0, 20),
+      });
+      
+      return true;
+      
+    } catch (e) {
+      _logger.error('Failed to sync FCM token', ctx: {
+        'error': e.toString(),
+      });
+      return false;
+    }
+  }
+  
+  /// Elimina el token del servidor al cerrar sesión.
+  Future<void> clearServerToken() async {
+    try {
+      final supabase = Supabase.instance.client;
+      final userId = supabase.auth.currentUser?.id;
+      
+      if (userId == null) return;
+      
+      await supabase.schema('notifications').from('user_preferences').update({
+        'push_token': null,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).eq('user_id', userId);
+      
+      _logger.info('FCM token cleared from server');
+      
+    } catch (e) {
+      _logger.error('Failed to clear FCM token', ctx: {
+        'error': e.toString(),
+      });
+    }
+  }
+  
+  /// Suscribe al usuario a un topic de FCM.
+  Future<void> subscribeToTopic(String topic) async {
+    try {
+      await _messaging.subscribeToTopic(topic);
+      _logger.debug('Subscribed to topic', ctx: {'topic': topic});
+    } catch (e) {
+      _logger.error('Failed to subscribe to topic', ctx: {
+        'topic': topic,
+        'error': e.toString(),
+      });
+    }
+  }
+  
+  /// Desuscribe al usuario de un topic de FCM.
+  Future<void> unsubscribeFromTopic(String topic) async {
+    try {
+      await _messaging.unsubscribeFromTopic(topic);
+      _logger.debug('Unsubscribed from topic', ctx: {'topic': topic});
+    } catch (e) {
+      _logger.error('Failed to unsubscribe from topic', ctx: {
+        'topic': topic,
+        'error': e.toString(),
+      });
+    }
+  }
+  
+  /// Libera recursos.
+  void dispose() {
+    _tokenSubscription?.cancel();
+    _foregroundSubscription?.cancel();
+    _isInitialized = false;
+  }
+}
