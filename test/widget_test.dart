@@ -1,6 +1,6 @@
 // test/widget_test.dart
 //
-// Widget tests básicos para GPG Mobile.
+// Widget tests básicos para GPGustagua.
 // Estos tests verifican el UI sin depender de servicios reales.
 
 import 'package:flutter/material.dart';
@@ -13,17 +13,17 @@ void main() {
       // Arrange & Act
       await tester.pumpWidget(
         MaterialApp(
-          title: 'GPG Test',
+          title: 'GPGustagua Test',
           theme: GustaguaTheme.light,
           darkTheme: GustaguaTheme.dark,
           home: const Scaffold(
-            body: Center(child: Text('GPG Mobile')),
+            body: Center(child: Text('GPGustagua')),
           ),
         ),
       );
 
       // Assert
-      expect(find.text('GPG Mobile'), findsOneWidget);
+      expect(find.text('GPGustagua'), findsOneWidget);
     });
 
     testWidgets('Tema light tiene colores de Gustagua', (tester) async {

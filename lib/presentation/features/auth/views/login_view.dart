@@ -360,8 +360,8 @@ class _LoginViewState extends State<LoginView> {
                     // Subtítulo con indicador de modo
                     Text(
                       _lusProvisioned
-                          ? 'GPG Mobile'
-                          : 'GPG Mobile · Primera vez',
+                          ? 'Gestor de Piletería Gustagua'
+                          : 'Gestor de Piletería Gustagua · Primera vez',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),

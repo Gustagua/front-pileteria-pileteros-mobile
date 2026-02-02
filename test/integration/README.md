@@ -1,4 +1,4 @@
-# Tests de Integración - GPG Mobile
+# Tests de Integración - GPGustagua
 
 Esta carpeta contiene tests de integración que verifican el flujo completo de sincronización de reportes con Supabase.
 

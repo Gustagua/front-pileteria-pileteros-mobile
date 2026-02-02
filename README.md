@@ -1,4 +1,6 @@
-# gpg_mobile
+# GPGustagua
+
+**Gestor de Piletería Gustagua** - Aplicación móvil para pileteros
 
 A new Flutter project.
 

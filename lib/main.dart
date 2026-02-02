@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'core/service_locator.dart';
 import 'domain/repositories/queue_repository.dart';
 import 'infra/notifications/notification_service.dart';
+import 'infra/notifications/push_notification_service.dart';
 import 'presentation/features/features.dart';
 
 void main() {
@@ -24,7 +25,7 @@ class GpgApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'GPG - Gestor Piletería',
+      title: 'GPGustagua',
       debugShowCheckedModeBanner: false,
       theme: GustaguaTheme.light,
       darkTheme: GustaguaTheme.dark,
@@ -118,9 +119,13 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
 
   void _handleLoginSuccess() {
     setState(() => _isAuthenticated = true);
+    // Sincronizar token FCM con servidor después del login
+    PushNotificationService.instance.syncTokenWithServer();
   }
 
   void _handleSignOut() {
+    // Limpiar token FCM del servidor al cerrar sesión
+    PushNotificationService.instance.clearServerToken();
     setState(() => _isAuthenticated = false);
   }
 
