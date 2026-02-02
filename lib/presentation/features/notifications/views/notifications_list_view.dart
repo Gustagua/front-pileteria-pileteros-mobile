@@ -105,29 +105,54 @@ class _NotificationsListViewState extends State<NotificationsListView> {
           ),
         ],
       ),
-      body: Consumer<NotificationsViewModel>(
-        builder: (context, vm, _) {
-          return switch (vm.loadState) {
-            NotificationsLoadState.initial ||
-            NotificationsLoadState.loading =>
-              const Center(child: CircularProgressIndicator()),
-            NotificationsLoadState.error => _ErrorView(
-                message: vm.errorMessage ?? 'Error desconocido',
-                onRetry: vm.loadNotifications,
-              ),
-            NotificationsLoadState.loaded ||
-            NotificationsLoadState.loadingMore =>
-              _NotificationsList(
-                notifications: vm.notifications,
-                isLoadingMore: vm.loadState == NotificationsLoadState.loadingMore,
-                hasMore: vm.hasMore,
-                scrollController: _scrollController,
-                onRefresh: vm.refresh,
-                onMarkAsRead: vm.markAsRead,
-              ),
-          };
-        },
-      ),
+      body: _NotificationsViewContent(scrollController: _scrollController),
+    );
+  }
+}
+
+/// Contenido principal de la vista de notificaciones.
+class _NotificationsViewContent extends StatefulWidget {
+  const _NotificationsViewContent({required this.scrollController});
+
+  final ScrollController scrollController;
+
+  @override
+  State<_NotificationsViewContent> createState() =>
+      _NotificationsViewContentState();
+}
+
+class _NotificationsViewContentState extends State<_NotificationsViewContent> {
+  NotificationPriority? _priorityFilter;
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<NotificationsViewModel>(
+      builder: (context, vm, _) {
+        return switch (vm.loadState) {
+          NotificationsLoadState.initial ||
+          NotificationsLoadState.loading =>
+            const Center(child: CircularProgressIndicator()),
+          NotificationsLoadState.error => _ErrorView(
+              message: vm.errorMessage ?? 'Error desconocido',
+              onRetry: vm.loadNotifications,
+            ),
+          NotificationsLoadState.loaded ||
+          NotificationsLoadState.loadingMore =>
+            _NotificationsList(
+              notifications: vm.notifications,
+              isLoadingMore: vm.loadState == NotificationsLoadState.loadingMore,
+              hasMore: vm.hasMore,
+              scrollController: widget.scrollController,
+              onRefresh: vm.refresh,
+              onMarkAsRead: vm.markAsRead,
+              onDelete: vm.deleteNotification,
+              priorityFilter: _priorityFilter,
+              onPriorityFilterChanged: (priority) {
+                setState(() => _priorityFilter = priority);
+              },
+            ),
+        };
+      },
     );
   }
 }
@@ -140,6 +165,9 @@ class _NotificationsList extends StatelessWidget {
     required this.scrollController,
     required this.onRefresh,
     required this.onMarkAsRead,
+    required this.onDelete,
+    required this.priorityFilter,
+    required this.onPriorityFilterChanged,
   });
 
   final List<AppNotification> notifications;
@@ -148,135 +176,423 @@ class _NotificationsList extends StatelessWidget {
   final ScrollController scrollController;
   final Future<void> Function() onRefresh;
   final void Function(int) onMarkAsRead;
+  final void Function(int) onDelete;
+  final NotificationPriority? priorityFilter;
+  final void Function(NotificationPriority?) onPriorityFilterChanged;
 
   @override
   Widget build(BuildContext context) {
+    // Filtrar notificaciones según prioridad seleccionada
+    final filtered = priorityFilter == null
+        ? notifications
+        : notifications.where((n) => n.priority == priorityFilter).toList();
+
     if (notifications.isEmpty) {
       return _EmptyView(onRefresh: onRefresh);
     }
 
-    return RefreshIndicator(
-      onRefresh: onRefresh,
-      child: ListView.builder(
-        controller: scrollController,
-        padding: const EdgeInsets.symmetric(vertical: GustaguaSpacing.sm),
-        itemCount: notifications.length + (isLoadingMore || hasMore ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index >= notifications.length) {
-            return const Padding(
-              padding: EdgeInsets.all(GustaguaSpacing.md),
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
+    return Column(
+      children: [
+        // Barra de filtros
+        _FilterBar(
+          selected: priorityFilter,
+          onChanged: onPriorityFilterChanged,
+          totalCount: notifications.length,
+          filteredCount: filtered.length,
+        ),
 
-          final notification = notifications[index];
-          return _NotificationTile(
-            notification: notification,
-            onTap: () => onMarkAsRead(notification.id),
-          );
-        },
+        // Lista
+        Expanded(
+          child: filtered.isEmpty
+              ? _NoResultsView(
+                  priorityFilter: priorityFilter!,
+                  onClear: () => onPriorityFilterChanged(null),
+                )
+              : RefreshIndicator(
+                  onRefresh: onRefresh,
+                  child: ListView.builder(
+                    controller: scrollController,
+                    padding:
+                        const EdgeInsets.symmetric(vertical: GustaguaSpacing.sm),
+                    itemCount:
+                        filtered.length + (isLoadingMore || hasMore ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (index >= filtered.length) {
+                        return const Padding(
+                          padding: EdgeInsets.all(GustaguaSpacing.md),
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      }
+
+                      final notification = filtered[index];
+                      return _NotificationTile(
+                        notification: notification,
+                        onTap: () => onMarkAsRead(notification.id),
+                        onDelete: () => onDelete(notification.id),
+                      );
+                    },
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Barra de filtros por prioridad.
+class _FilterBar extends StatelessWidget {
+  const _FilterBar({
+    required this.selected,
+    required this.onChanged,
+    required this.totalCount,
+    required this.filteredCount,
+  });
+
+  final NotificationPriority? selected;
+  final void Function(NotificationPriority?) onChanged;
+  final int totalCount;
+  final int filteredCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: GustaguaSpacing.md,
+        vertical: GustaguaSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        border: Border(
+          bottom: BorderSide(
+            color: theme.colorScheme.outlineVariant,
+            width: 0.5,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          // Chips de filtro
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _FilterChip(
+                    label: 'Todas',
+                    isSelected: selected == null,
+                    onTap: () => onChanged(null),
+                  ),
+                  const SizedBox(width: 8),
+                  _FilterChip(
+                    label: 'Críticas',
+                    color: GustaguaColors.error,
+                    isSelected: selected == NotificationPriority.critical,
+                    onTap: () => onChanged(NotificationPriority.critical),
+                  ),
+                  const SizedBox(width: 8),
+                  _FilterChip(
+                    label: 'Altas',
+                    color: GustaguaColors.warning,
+                    isSelected: selected == NotificationPriority.high,
+                    onTap: () => onChanged(NotificationPriority.high),
+                  ),
+                  const SizedBox(width: 8),
+                  _FilterChip(
+                    label: 'Normales',
+                    color: GustaguaColors.primaryCyan,
+                    isSelected: selected == NotificationPriority.normal,
+                    onTap: () => onChanged(NotificationPriority.normal),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // Contador
+          if (selected != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Text(
+                '$filteredCount/$totalCount',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
 }
 
-class _NotificationTile extends StatelessWidget {
-  const _NotificationTile({
-    required this.notification,
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({
+    required this.label,
+    required this.isSelected,
     required this.onTap,
+    this.color,
   });
 
-  final AppNotification notification;
+  final String label;
+  final bool isSelected;
   final VoidCallback onTap;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final chipColor = color ?? theme.colorScheme.primary;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: isSelected ? chipColor.withValues(alpha: 0.15) : null,
+          border: Border.all(
+            color: isSelected ? chipColor : theme.colorScheme.outline,
+            width: isSelected ? 1.5 : 1,
+          ),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: isSelected ? chipColor : theme.colorScheme.onSurfaceVariant,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Vista cuando no hay resultados para el filtro.
+class _NoResultsView extends StatelessWidget {
+  const _NoResultsView({
+    required this.priorityFilter,
+    required this.onClear,
+  });
+
+  final NotificationPriority priorityFilter;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final priorityName = switch (priorityFilter) {
+      NotificationPriority.critical => 'críticas',
+      NotificationPriority.high => 'de alta prioridad',
+      NotificationPriority.normal => 'normales',
+      NotificationPriority.low => 'de baja prioridad',
+    };
+
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.filter_list_off,
+            size: 48,
+            color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.3),
+          ),
+          const SizedBox(height: GustaguaSpacing.md),
+          Text(
+            'No hay notificaciones $priorityName',
+            style: theme.textTheme.bodyLarge?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: GustaguaSpacing.sm),
+          TextButton(
+            onPressed: onClear,
+            child: const Text('Mostrar todas'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NotificationTile extends StatefulWidget {
+  const _NotificationTile({
+    required this.notification,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  final AppNotification notification;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  @override
+  State<_NotificationTile> createState() => _NotificationTileState();
+}
+
+class _NotificationTileState extends State<_NotificationTile> {
+  bool _isExpanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final notification = widget.notification;
     final isUnread = !notification.isRead;
 
-    return Material(
-      color: isUnread
-          ? theme.colorScheme.primaryContainer.withValues(alpha: 0.1)
-          : null,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: GustaguaSpacing.md,
-            vertical: GustaguaSpacing.sm,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Indicador de no leída
-              Container(
-                width: 8,
-                height: 8,
-                margin: const EdgeInsets.only(top: 6, right: 12),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isUnread
-                      ? _getPriorityColor(notification.priority)
-                      : Colors.transparent,
-                ),
-              ),
-
-              // Ícono de categoría
-              _CategoryIcon(category: notification.category),
-
-              const SizedBox(width: GustaguaSpacing.sm),
-
-              // Contenido
-              Expanded(
-                child: Column(
+    return Dismissible(
+      key: ValueKey(notification.id),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: GustaguaSpacing.md),
+        color: GustaguaColors.error,
+        child: const Icon(Icons.delete, color: Colors.white),
+      ),
+      onDismissed: (_) => widget.onDelete(),
+      child: Material(
+        color: isUnread
+            ? theme.colorScheme.primaryContainer.withValues(alpha: 0.1)
+            : null,
+        child: InkWell(
+          onTap: () {
+            // Marcar como leída si no lo está
+            if (isUnread) {
+              widget.onTap();
+            }
+            // Toggle expandido
+            setState(() => _isExpanded = !_isExpanded);
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(
+              horizontal: GustaguaSpacing.md,
+              vertical: GustaguaSpacing.sm,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Fila principal
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Título
-                    Text(
-                      notification.title,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: isUnread ? FontWeight.bold : FontWeight.normal,
+                    // Indicador de no leída
+                    Container(
+                      width: 8,
+                      height: 8,
+                      margin: const EdgeInsets.only(top: 6, right: 12),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isUnread
+                            ? _getPriorityColor(notification.priority)
+                            : Colors.transparent,
                       ),
                     ),
 
-                    const SizedBox(height: 4),
+                    // Ícono de categoría
+                    _CategoryIcon(category: notification.category),
 
-                    // Body
-                    Text(
-                      notification.body,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                    const SizedBox(width: GustaguaSpacing.sm),
+
+                    // Contenido
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Título
+                          Text(
+                            notification.title,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight:
+                                  isUnread ? FontWeight.bold : FontWeight.normal,
+                            ),
+                          ),
+
+                          const SizedBox(height: 4),
+
+                          // Body (colapsado o expandido)
+                          AnimatedCrossFade(
+                            firstChild: Text(
+                              notification.body,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            secondChild: Text(
+                              notification.body,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            crossFadeState: _isExpanded
+                                ? CrossFadeState.showSecond
+                                : CrossFadeState.showFirst,
+                            duration: const Duration(milliseconds: 200),
+                          ),
+
+                          const SizedBox(height: 4),
+
+                          // Tiempo y categoría
+                          Row(
+                            children: [
+                              Text(
+                                _formatTimeAgo(notification.createdAt),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant
+                                      .withValues(alpha: 0.7),
+                                ),
+                              ),
+                              if (notification.category != null) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: theme.colorScheme.surfaceContainerHighest,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    notification.category!,
+                                    style: theme.textTheme.labelSmall,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+
+                          // Detalles expandidos
+                          if (_isExpanded && notification.actionUrl != null) ...[
+                            const SizedBox(height: GustaguaSpacing.sm),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                // TODO: Navegar a action_url
+                              },
+                              icon: const Icon(Icons.open_in_new, size: 16),
+                              label: const Text('Ver detalle'),
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                     ),
 
-                    const SizedBox(height: 4),
-
-                    // Tiempo
-                    Text(
-                      _formatTimeAgo(notification.createdAt),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant.withValues(
-                          alpha: 0.7,
-                        ),
-                      ),
+                    // Indicador de expandir/contraer
+                    Icon(
+                      _isExpanded ? Icons.expand_less : Icons.expand_more,
+                      size: 20,
+                      color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
                     ),
                   ],
                 ),
-              ),
-
-              // Indicador de prioridad alta
-              if (notification.isHighPriority)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Icon(
-                    Icons.priority_high,
-                    size: 18,
-                    color: _getPriorityColor(notification.priority),
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
