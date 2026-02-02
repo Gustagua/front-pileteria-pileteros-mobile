@@ -18,6 +18,10 @@ class WorkmanagerIds {
   /// Debe coincidir con Info.plist: com.gustagua.gpg.draftCleanup
   static const String draftCleanupTask = 'com.gustagua.gpg.draftCleanup';
 
+  /// Task identifier para sync de notificaciones in-app.
+  /// Debe coincidir con Info.plist: com.gustagua.gpg.notificationSync
+  static const String notificationSyncTask = 'com.gustagua.gpg.notificationSync';
+
   /// Unique identifier para el primer upload después de unlock.
   static const String initialUpload = 'com.gustagua.gpg.initialUpload';
 
@@ -26,4 +30,7 @@ class WorkmanagerIds {
 
   /// Unique identifier para limpieza periódica de drafts.
   static const String periodicDraftCleanup = 'com.gustagua.gpg.periodicDraftCleanup';
+
+  /// Unique identifier para sync periódico de notificaciones.
+  static const String periodicNotificationSync = 'com.gustagua.gpg.periodicNotificationSync';
 }

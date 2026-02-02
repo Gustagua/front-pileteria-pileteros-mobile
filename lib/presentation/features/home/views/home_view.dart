@@ -5,7 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/service_locator.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
+import '../../../widgets/notification_badge.dart';
 import '../../hotels/hotels.dart';
+import '../../notifications/notifications.dart';
 import '../../reports/reports.dart';
 import '../../settings/settings.dart';
 
@@ -97,6 +99,11 @@ class _HomeViewState extends State<HomeView> {
         ),
         centerTitle: false,
         actions: [
+          // Badge de notificaciones
+          NotificationBadge(
+            syncService: sl.notificationSync,
+            onTap: () => _navigateToNotifications(context),
+          ),
           // Indicador de sync
           if (_isSyncing)
             const Padding(
@@ -182,6 +189,21 @@ class _HomeViewState extends State<HomeView> {
             backgroundSyncService: sl.backgroundSync,
           ),
           child: SettingsView(onSignOut: widget.onSignOut),
+        ),
+      ),
+    );
+  }
+
+  void _navigateToNotifications(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChangeNotifierProvider(
+          create: (_) => NotificationsViewModel(
+            repository: sl.notificationRepository,
+            syncService: sl.notificationSync,
+            logger: sl.logger,
+          ),
+          child: const NotificationsListView(),
         ),
       ),
     );

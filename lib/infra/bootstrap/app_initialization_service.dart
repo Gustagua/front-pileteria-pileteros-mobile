@@ -325,10 +325,21 @@ class AppInitializationService {
     // Iniciar sync engine
     sl.syncEngine.start();
 
+    // Iniciar servicio de notificaciones si hay usuario autenticado
+    _initNotificationSync();
+
     _backgroundServicesStarted = true;
     sl.logger.info('Background services started', ctx: {
       'event': 'background_services_started',
     });
+  }
+
+  /// Inicializa el servicio de sincronización de notificaciones.
+  Future<void> _initNotificationSync() async {
+    final userId = sl.authRepository.currentUserId;
+    if (userId != null && userId.isNotEmpty) {
+      await sl.notificationSync.initialize(userId);
+    }
   }
 
   void _registerUploadWorker(List<int> encKey) {
