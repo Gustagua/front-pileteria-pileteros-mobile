@@ -563,7 +563,7 @@ class _ReportFormViewState extends State<ReportFormView> {
               const SizedBox(height: GustaguaSpacing.md),
             ],
             
-            // Grupo 3: Opcionales/Próximas
+            // Grupo 3: Opcionales/Próximas (incluyendo completadas hoy)
             if (viewModel.tareasOpcionales.isNotEmpty) ...[
               _buildTareaGroupHeader(
                 theme,
@@ -571,9 +571,14 @@ class _ReportFormViewState extends State<ReportFormView> {
                 Icons.list_alt,
                 theme.colorScheme.onSurfaceVariant,
               ),
-              ...viewModel.tareasOpcionales.map((tp) => 
-                _buildTareaItem(context, theme, viewModel, tp),
-              ),
+              ...viewModel.tareasOpcionales.map((tp) {
+                // Verificar si es una tarea completada hoy
+                final isCompletedToday = viewModel.tareasCompletadasHoy.contains(tp);
+                return _buildTareaItem(
+                  context, theme, viewModel, tp,
+                  isCompletedToday: isCompletedToday,
+                );
+              }),
             ],
           ],
         ),
@@ -612,6 +617,7 @@ class _ReportFormViewState extends State<ReportFormView> {
     TareaPiscina tp, {
     bool isOverdue = false,
     bool isToday = false,
+    bool isCompletedToday = false,
   }) {
     final tarea = viewModel.getTareaById(tp.tareaId);
     final schedulingInfo = viewModel.schedulingService.getProximaFechaDisplay(
@@ -637,7 +643,15 @@ class _ReportFormViewState extends State<ReportFormView> {
                     color: GustaguaColors.primaryCyan.withValues(alpha: 0.3),
                   ),
                 )
-              : null,
+              : isCompletedToday
+                  ? BoxDecoration(
+                      color: GustaguaColors.success.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(GustaguaRadius.sm),
+                      border: Border.all(
+                        color: GustaguaColors.success.withValues(alpha: 0.3),
+                      ),
+                    )
+                  : null,
       child: CheckboxListTile(
         value: viewModel.isTareaCompletada(tp.tareaId),
         onChanged: (_) => viewModel.toggleTarea(tp.tareaId.toString()),
@@ -648,7 +662,12 @@ class _ReportFormViewState extends State<ReportFormView> {
                   color: GustaguaColors.error,
                   fontWeight: FontWeight.w600,
                 )
-              : null,
+              : isCompletedToday
+                  ? theme.textTheme.bodyMedium?.copyWith(
+                      color: GustaguaColors.success,
+                      fontWeight: FontWeight.w500,
+                    )
+                  : null,
         ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -659,8 +678,10 @@ class _ReportFormViewState extends State<ReportFormView> {
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: isOverdue 
                       ? GustaguaColors.error 
-                      : theme.colorScheme.onSurfaceVariant,
-                  fontWeight: isOverdue ? FontWeight.w600 : null,
+                      : isCompletedToday
+                          ? GustaguaColors.success
+                          : theme.colorScheme.onSurfaceVariant,
+                  fontWeight: (isOverdue || isCompletedToday) ? FontWeight.w600 : null,
                 ),
               ),
             if (tarea?.descripcion != null)

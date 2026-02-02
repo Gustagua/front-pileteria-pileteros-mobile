@@ -114,15 +114,20 @@ class ReportFormViewModel extends ChangeNotifier {
   List<TareaPiscina> get tareasAtrasadas => 
       _tareasAgrupadas[TaskClassification.overdue] ?? [];
   
-  /// Tareas programadas para hoy.
+  /// Tareas programadas para hoy (aún no realizadas).
   List<TareaPiscina> get tareasHoy =>
       _tareasAgrupadas[TaskClassification.today] ?? [];
   
-  /// Tareas opcionales o próximas.
+  /// Tareas completadas hoy (mostrar en opcionales con checkmark).
+  List<TareaPiscina> get tareasCompletadasHoy =>
+      _tareasAgrupadas[TaskClassification.completedToday] ?? [];
+  
+  /// Tareas opcionales o próximas (incluyendo las completadas hoy al inicio).
   List<TareaPiscina> get tareasOpcionales {
+    final completedToday = _tareasAgrupadas[TaskClassification.completedToday] ?? [];
     final upcoming = _tareasAgrupadas[TaskClassification.upcoming] ?? [];
     final optional = _tareasAgrupadas[TaskClassification.optional] ?? [];
-    return [...upcoming, ...optional];
+    return [...completedToday, ...upcoming, ...optional];
   }
   
   /// True si hay tareas atrasadas.

@@ -5,8 +5,11 @@ enum TaskClassification {
   /// Tarea atrasada - debió ejecutarse pero no se hizo.
   overdue,
 
-  /// Tarea programada para hoy.
+  /// Tarea programada para hoy (aún no realizada).
   today,
+
+  /// Tarea ya completada hoy - mostrar en opcionales como "✓ Realizada hoy".
+  completedToday,
 
   /// Tarea programada para los próximos días.
   upcoming,
@@ -32,12 +35,25 @@ class TaskSchedulingService {
       return TaskClassification.optional;
     }
 
+    final today = DateTime(now.year, now.month, now.day);
+    
+    // Verificar si fue completada hoy
+    if (tarea.ultimaEjecucion != null) {
+      final lastExecDay = DateTime(
+        tarea.ultimaEjecucion!.year,
+        tarea.ultimaEjecucion!.month,
+        tarea.ultimaEjecucion!.day,
+      );
+      if (lastExecDay.isAtSameMomentAs(today)) {
+        return TaskClassification.completedToday;
+      }
+    }
+
     final nextDue = getNextDueDate(tarea, now);
     if (nextDue == null) {
       return TaskClassification.optional;
     }
 
-    final today = DateTime(now.year, now.month, now.day);
     final dueDay = DateTime(nextDue.year, nextDue.month, nextDue.day);
 
     if (dueDay.isBefore(today)) {
@@ -142,6 +158,7 @@ class TaskSchedulingService {
   /// 
   /// - "Atrasada 3 días"
   /// - "Hoy"
+  /// - "✓ Realizada hoy"
   /// - "Mañana"
   /// - "En 3 días"
   /// - null si no tiene programación
@@ -151,10 +168,14 @@ class TaskSchedulingService {
     switch (classification) {
       case TaskClassification.overdue:
         final days = getDaysOverdue(tarea, now);
+        if (days <= 0) return 'Atrasada'; // Fallback si el cálculo falla
         return days == 1 ? 'Atrasada 1 día' : 'Atrasada $days días';
 
       case TaskClassification.today:
         return 'Hoy';
+
+      case TaskClassification.completedToday:
+        return '✓ Realizada hoy';
 
       case TaskClassification.upcoming:
         final nextDue = getNextDueDate(tarea, now);
@@ -175,6 +196,7 @@ class TaskSchedulingService {
   /// Agrupa y ordena tareas por clasificación.
   /// 
   /// Retorna un mapa con listas ordenadas por prioridad dentro de cada grupo.
+  /// Las tareas completedToday se incluyen en optional.
   Map<TaskClassification, List<TareaPiscina>> groupByClassification(
     List<TareaPiscina> tareas,
     DateTime now,
@@ -182,6 +204,7 @@ class TaskSchedulingService {
     final groups = <TaskClassification, List<TareaPiscina>>{
       TaskClassification.overdue: [],
       TaskClassification.today: [],
+      TaskClassification.completedToday: [], // Nuevo grupo
       TaskClassification.upcoming: [],
       TaskClassification.optional: [],
     };
