@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'package:gpg_mobile/infra/sync/queue_worker/image_uploader.dart';
+import 'package:gpg/infra/sync/queue_worker/image_uploader.dart';
 
 // ══════════════════════════════════════════════════════════════════════════════
 // MOCKS

@@ -5,7 +5,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import 'package:gpg_mobile/infra/storage/worker_auth_storage.dart';
+import 'package:gpg/infra/storage/worker_auth_storage.dart';
 
 void main() {
   setUpAll(() async {

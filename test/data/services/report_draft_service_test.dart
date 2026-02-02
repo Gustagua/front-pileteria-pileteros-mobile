@@ -5,8 +5,8 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:gpg_mobile/data/services/report_draft_service.dart';
-import 'package:gpg_mobile/infra/storage/adapters/report_draft_model.dart';
+import 'package:gpg/data/services/report_draft_service.dart';
+import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 
 void main() {
   late Box<ReportDraftModel> mockBox;

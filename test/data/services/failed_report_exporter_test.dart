@@ -9,11 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
-import 'package:gpg_mobile/data/datasources/queue_datasource.dart';
-import 'package:gpg_mobile/data/datasources/report_datasource.dart';
-import 'package:gpg_mobile/data/services/failed_report_exporter.dart';
-import 'package:gpg_mobile/domain/repositories/queue_repository.dart';
-import 'package:gpg_mobile/infra/storage/adapters/report_draft_model.dart';
+import 'package:gpg/data/datasources/queue_datasource.dart';
+import 'package:gpg/data/datasources/report_datasource.dart';
+import 'package:gpg/data/services/failed_report_exporter.dart';
+import 'package:gpg/domain/repositories/queue_repository.dart';
+import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
 // Mocks

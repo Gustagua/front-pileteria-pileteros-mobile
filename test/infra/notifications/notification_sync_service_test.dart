@@ -5,9 +5,9 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg_mobile/domain/entities/notification.dart';
-import 'package:gpg_mobile/infra/logging/logger_port.dart';
-import 'package:gpg_mobile/infra/notifications/notification_sync_service.dart';
+import 'package:gpg/domain/entities/notification.dart';
+import 'package:gpg/infra/logging/logger_port.dart';
+import 'package:gpg/infra/notifications/notification_sync_service.dart';
 
 void main() {
   group('[SERVICE] NotificationSyncService', () {

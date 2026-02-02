@@ -5,10 +5,10 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg_mobile/domain/entities/notification.dart';
-import 'package:gpg_mobile/domain/repositories/notification_repository.dart';
-import 'package:gpg_mobile/infra/notifications/notification_sync_service.dart';
-import 'package:gpg_mobile/presentation/features/notifications/viewmodels/notifications_viewmodel.dart';
+import 'package:gpg/domain/entities/notification.dart';
+import 'package:gpg/domain/repositories/notification_repository.dart';
+import 'package:gpg/infra/notifications/notification_sync_service.dart';
+import 'package:gpg/presentation/features/notifications/viewmodels/notifications_viewmodel.dart';
 
 // Mock del repositorio
 class MockNotificationRepository implements NotificationRepository {

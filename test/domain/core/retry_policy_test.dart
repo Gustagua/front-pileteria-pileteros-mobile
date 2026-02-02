@@ -4,8 +4,8 @@
 // Verifica la lógica de decisiones de reintento y cálculo de backoff.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg_mobile/domain/core/result.dart';
-import 'package:gpg_mobile/domain/core/retry_policy.dart';
+import 'package:gpg/domain/core/result.dart';
+import 'package:gpg/domain/core/retry_policy.dart';
 
 void main() {
   // ════════════════════════════════════════════════════════════════════════════

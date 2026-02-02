@@ -8,10 +8,10 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import 'package:gpg_mobile/infra/storage/adapters/adapters.dart';
-import 'package:gpg_mobile/data/services/report_draft_service.dart';
-import 'package:gpg_mobile/data/datasources/impl/queue_local_datasource_impl.dart';
-import 'package:gpg_mobile/domain/repositories/queue_repository.dart' as domain;
+import 'package:gpg/infra/storage/adapters/adapters.dart';
+import 'package:gpg/data/services/report_draft_service.dart';
+import 'package:gpg/data/datasources/impl/queue_local_datasource_impl.dart';
+import 'package:gpg/domain/repositories/queue_repository.dart' as domain;
 
 void main() {
   late Box<ReportDraftModel> draftsBox;

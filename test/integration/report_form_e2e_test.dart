@@ -26,8 +26,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase/supabase.dart';
 
-import 'package:gpg_mobile/infra/storage/adapters/adapters.dart';
-import 'package:gpg_mobile/data/services/report_draft_service.dart';
+import 'package:gpg/infra/storage/adapters/adapters.dart';
+import 'package:gpg/data/services/report_draft_service.dart';
 
 // ============================================================================
 // CONFIGURACIÓN DE SUPABASE LOCAL

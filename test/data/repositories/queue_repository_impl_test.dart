@@ -7,13 +7,13 @@
 // Los tests de procesamiento están en background_sync_service_test.dart.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg_mobile/data/datasources/queue_datasource.dart';
-import 'package:gpg_mobile/data/repositories/queue_repository_impl.dart';
-import 'package:gpg_mobile/domain/core/result.dart';
-import 'package:gpg_mobile/domain/repositories/queue_repository.dart';
-import 'package:gpg_mobile/infra/logging/logger_port.dart';
-import 'package:gpg_mobile/infra/storage/adapters/report_draft_model.dart';
-import 'package:gpg_mobile/infra/sync/background_sync_service.dart';
+import 'package:gpg/data/datasources/queue_datasource.dart';
+import 'package:gpg/data/repositories/queue_repository_impl.dart';
+import 'package:gpg/domain/core/result.dart';
+import 'package:gpg/domain/repositories/queue_repository.dart';
+import 'package:gpg/infra/logging/logger_port.dart';
+import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
+import 'package:gpg/infra/sync/background_sync_service.dart';
 import 'package:hive/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
