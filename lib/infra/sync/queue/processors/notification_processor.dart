@@ -2,8 +2,6 @@
 //
 // Processor para la cola de retry de notificaciones.
 
-import 'dart:io';
-
 import 'package:hive/hive.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -11,11 +9,13 @@ import '../../../storage/hive_config.dart';
 import '../base_queue_processor.dart';
 import '../models/notification_retry_item.dart';
 import '../process_result.dart';
+import '../queue_retry_policy.dart';
 import '../queue_status.dart';
 
 /// Processor para retry de acciones de notificación.
 ///
 /// Prioridad: 10 (baja, no es crítico).
+/// Usa [QueueRetryPolicy.lowPriority] con menos reintentos.
 class NotificationProcessor extends BaseQueueProcessor<NotificationRetryItem> {
   NotificationProcessor({
     required SupabaseClient supabase,
@@ -26,8 +26,7 @@ class NotificationProcessor extends BaseQueueProcessor<NotificationRetryItem> {
           priority: 10,
           boxName: HiveBoxes.notificationRetryQueue,
           hiveTypeId: 62,
-          maxRetries: 3, // Menos reintentos, no es crítico
-          baseBackoffSeconds: 60,
+          retryPolicy: QueueRetryPolicy.lowPriority,
         );
 
   final SupabaseClient _supabase;
@@ -111,34 +110,10 @@ class NotificationProcessor extends BaseQueueProcessor<NotificationRetryItem> {
       // Éxito: eliminar de la cola
       await markCompleted(item);
       return const ProcessSuccess();
-    } on PostgrestException catch (e) {
-      return await _handlePostgrestError(item, e);
-    } on SocketException catch (e) {
-      return await handleTransientError(item, 'Sin conexión: $e');
     } catch (e) {
-      return await handleTransientError(item, e.toString());
+      // Usar política centralizada de retry
+      return handleException(item, e);
     }
-  }
-
-  Future<ProcessResult> _handlePostgrestError(
-    NotificationRetryItem item,
-    PostgrestException e,
-  ) async {
-    final code = e.code ?? '';
-
-    // 404 = notificación ya no existe, considerar éxito
-    if (code == '404' || e.message.contains('not found')) {
-      await markCompleted(item);
-      return const ProcessSuccess(alreadyExisted: true);
-    }
-
-    // Errores permanentes
-    if (['400', '422'].contains(code)) {
-      return await handlePermanentError(item, 'Error: ${e.message}');
-    }
-
-    // Otros = transitorios
-    return await handleTransientError(item, e.message);
   }
 
   @override

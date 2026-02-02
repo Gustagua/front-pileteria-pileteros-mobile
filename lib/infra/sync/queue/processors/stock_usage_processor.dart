@@ -2,8 +2,6 @@
 //
 // Processor para la cola de uso de stock.
 
-import 'dart:io';
-
 import 'package:hive/hive.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -26,8 +24,7 @@ class StockUsageProcessor extends BaseQueueProcessor<StockUsageQueueItem> {
           priority: 3,
           boxName: HiveBoxes.stockUsageQueue,
           hiveTypeId: 61,
-          maxRetries: 5,
-          baseBackoffSeconds: 30,
+          // Usa QueueRetryPolicy.standard por defecto
         );
 
   final SupabaseClient _supabase;
@@ -87,35 +84,10 @@ class StockUsageProcessor extends BaseQueueProcessor<StockUsageQueueItem> {
       // Éxito: eliminar de la cola
       await markCompleted(item);
       return const ProcessSuccess();
-    } on PostgrestException catch (e) {
-      return await _handlePostgrestError(item, e);
-    } on SocketException catch (e) {
-      return await handleTransientError(item, 'Sin conexión: $e');
     } catch (e) {
-      return await handleTransientError(item, e.toString());
+      // Usar política centralizada de retry
+      return handleException(item, e);
     }
-  }
-
-  Future<ProcessResult> _handlePostgrestError(
-    StockUsageQueueItem item,
-    PostgrestException e,
-  ) async {
-    final code = e.code ?? '';
-
-    // Duplicado = éxito (idempotencia)
-    if (code == '23505' || e.message.contains('duplicate')) {
-      await markCompleted(item);
-      return const ProcessSuccess(alreadyExisted: true);
-    }
-
-    // Errores permanentes
-    if (['400', '404', '422', '23503'].contains(code)) {
-      return await handlePermanentError(
-          item, 'Error de datos: ${e.message}');
-    }
-
-    // Otros = transitorios
-    return await handleTransientError(item, e.message);
   }
 
   @override

@@ -9,6 +9,7 @@ import 'package:hive/hive.dart';
 import '../../logging/logger_port.dart';
 import 'process_result.dart';
 import 'queue_processor.dart';
+import 'queue_retry_policy.dart';
 import 'queue_status.dart';
 
 /// Item base de cola.
@@ -53,11 +54,10 @@ mixin QueueItemMixin {
 /// - Estadísticas de procesamiento
 ///
 /// Las subclases implementan:
-/// - [adapter]: El adapter Hive para serialización
 /// - [getPendingItems]: Filtrado de items pendientes
 /// - [processItem]: Lógica específica de procesamiento
 /// - [updateItemStatus]: Actualización de estado en Hive
-/// - [markCompleted]: Limpieza post-éxito
+/// - [markCompleted]: Limpieza post-éxito (opcional)
 abstract class BaseQueueProcessor<T extends HiveObject>
     implements QueueProcessor {
   BaseQueueProcessor({
@@ -66,9 +66,9 @@ abstract class BaseQueueProcessor<T extends HiveObject>
     required this.boxName,
     required this.hiveTypeId,
     required LoggerPort logger,
-    this.maxRetries = 5,
-    this.baseBackoffSeconds = 30,
-  }) : _logger = logger;
+    QueueRetryPolicy? retryPolicy,
+  })  : _logger = logger,
+        _retryPolicy = retryPolicy ?? QueueRetryPolicy.standard;
 
   @override
   final String id;
@@ -82,11 +82,8 @@ abstract class BaseQueueProcessor<T extends HiveObject>
   @override
   final int hiveTypeId;
 
-  /// Máximo número de reintentos antes de marcar como failed.
-  final int maxRetries;
-
-  /// Segundos base para backoff exponencial (se duplica en cada intento).
-  final int baseBackoffSeconds;
+  /// Política de reintentos (configurable por processor).
+  final QueueRetryPolicy _retryPolicy;
 
   final LoggerPort _logger;
 
@@ -283,20 +280,87 @@ abstract class BaseQueueProcessor<T extends HiveObject>
   // HELPERS PARA SUBCLASES
   // ════════════════════════════════════════════════════════════════════════════
 
-  /// Calcula backoff exponencial.
-  ///
-  /// Fórmula: baseBackoffSeconds * 2^attemptCount
-  /// Limitado a 5 minutos máximo.
+  /// Calcula backoff exponencial usando la política configurada.
   Duration calculateBackoff(int attemptCount) {
-    final multiplier = 1 << attemptCount; // 2^attemptCount
-    final seconds = (baseBackoffSeconds * multiplier).clamp(30, 300);
-    return Duration(seconds: seconds);
+    return _retryPolicy.calculateDelayWithJitter(attemptCount);
   }
 
-  /// Maneja un error transitorio (red, timeout, etc.).
+  /// Maneja una excepción usando la política de retry unificada.
   ///
-  /// Incrementa attemptCount y programa retry.
-  /// Si excede maxRetries, marca como failed.
+  /// Este es el método principal que deben usar las subclases.
+  /// Clasifica el error y actualiza el estado del item apropiadamente.
+  Future<ProcessResult> handleException(T item, Object exception) async {
+    if (item is! QueueItemMixin) {
+      _logger.warn('Item does not implement QueueItemMixin', ctx: {
+        'processor': id,
+      });
+      return ProcessFailure(reason: exception.toString());
+    }
+
+    final mixin = item as QueueItemMixin;
+    final decision = _retryPolicy.decideFromException(
+      exception,
+      mixin.attemptCount,
+    );
+
+    _logger.debug('Retry decision', ctx: {
+      'processor': id,
+      'decision': decision.runtimeType.toString(),
+      'attemptCount': mixin.attemptCount,
+    });
+
+    switch (decision) {
+      case QueueRetryAfter(:final delay, :final reason):
+        final newAttemptCount = mixin.attemptCount + 1;
+        final nextRetry = DateTime.now().add(delay);
+
+        await updateItemStatus(
+          item,
+          QueueStatus.retrying,
+          error: reason,
+          attemptCount: newAttemptCount,
+          nextRetryAt: nextRetry,
+        );
+
+        return ProcessRetry(
+          reason: reason,
+          nextRetryAt: nextRetry,
+          attemptCount: newAttemptCount,
+        );
+
+      case QueueAbort(:final reason):
+        await updateItemStatus(
+          item,
+          QueueStatus.failed,
+          error: reason,
+          attemptCount: mixin.attemptCount + 1,
+        );
+        return ProcessFailure(reason: reason, shouldNotify: true);
+
+      case QueueTreatAsSuccess(:final existingId):
+        await markCompleted(item);
+        return ProcessSuccess(alreadyExisted: true, remoteId: existingId);
+
+      case QueueRefreshSession(:final reason):
+        // Las subclases pueden sobrescribir este comportamiento
+        // Por defecto, tratamos como retry
+        await updateItemStatus(
+          item,
+          QueueStatus.retrying,
+          error: 'Session refresh needed: $reason',
+          attemptCount: mixin.attemptCount,
+          nextRetryAt: DateTime.now().add(const Duration(seconds: 5)),
+        );
+        return ProcessRetry(
+          reason: reason,
+          nextRetryAt: DateTime.now().add(const Duration(seconds: 5)),
+          attemptCount: mixin.attemptCount,
+        );
+    }
+  }
+
+  /// @deprecated Usar [handleException] en su lugar.
+  /// Maneja un error transitorio (red, timeout, etc.).
   Future<ProcessResult> handleTransientError(T item, String reason) async {
     if (item is! QueueItemMixin) {
       _logger.warn('Item does not implement QueueItemMixin', ctx: {
@@ -308,14 +372,16 @@ abstract class BaseQueueProcessor<T extends HiveObject>
     final mixin = item as QueueItemMixin;
     final newAttemptCount = mixin.attemptCount + 1;
 
-    if (newAttemptCount >= maxRetries) {
+    if (_retryPolicy.maxRetries >= 0 &&
+        newAttemptCount >= _retryPolicy.maxRetries) {
       await updateItemStatus(
         item,
         QueueStatus.failed,
         error: 'Max retries exceeded: $reason',
         attemptCount: newAttemptCount,
       );
-      return ProcessFailure(reason: 'Max retries ($maxRetries) exceeded: $reason');
+      return ProcessFailure(
+          reason: 'Max retries (${_retryPolicy.maxRetries}) exceeded: $reason');
     }
 
     final backoff = calculateBackoff(newAttemptCount);
@@ -336,9 +402,8 @@ abstract class BaseQueueProcessor<T extends HiveObject>
     );
   }
 
+  /// @deprecated Usar [handleException] en su lugar.
   /// Maneja un error permanente (datos inválidos, etc.).
-  ///
-  /// Marca el item como failed sin retry.
   Future<ProcessResult> handlePermanentError(T item, String reason) async {
     if (item is QueueItemMixin) {
       await updateItemStatus(

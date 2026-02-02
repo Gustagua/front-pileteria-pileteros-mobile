@@ -2,8 +2,6 @@
 //
 // Processor para la cola de visitas (entradas/salidas).
 
-import 'dart:io';
-
 import 'package:hive/hive.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -26,8 +24,7 @@ class VisitaProcessor extends BaseQueueProcessor<VisitaQueueItem> {
           priority: 2,
           boxName: HiveBoxes.visitaQueue,
           hiveTypeId: 60,
-          maxRetries: 5,
-          baseBackoffSeconds: 30,
+          // Usa QueueRetryPolicy.standard por defecto
         );
 
   final SupabaseClient _supabase;
@@ -76,36 +73,10 @@ class VisitaProcessor extends BaseQueueProcessor<VisitaQueueItem> {
       // Éxito: eliminar de la cola
       await markCompleted(item);
       return const ProcessSuccess();
-    } on PostgrestException catch (e) {
-      return await _handlePostgrestError(item, e);
-    } on SocketException catch (e) {
-      return await handleTransientError(item, 'Sin conexión: $e');
     } catch (e) {
-      return await handleTransientError(item, e.toString());
+      // Usar política centralizada de retry
+      return handleException(item, e);
     }
-  }
-
-  Future<ProcessResult> _handlePostgrestError(
-    VisitaQueueItem item,
-    PostgrestException e,
-  ) async {
-    final code = e.code ?? '';
-
-    // Duplicado = éxito (idempotencia)
-    if (code == '23505' || e.message.contains('duplicate')) {
-      await markCompleted(item);
-      return const ProcessSuccess(alreadyExisted: true);
-    }
-
-    // Errores permanentes
-    if (['400', '404', '422', '23503'].contains(code)) {
-      // 23503 = FK violation (cuenta o piletero no existe)
-      return await handlePermanentError(
-          item, 'Error de datos: ${e.message}');
-    }
-
-    // Otros = transitorios (500, timeout, etc.)
-    return await handleTransientError(item, e.message);
   }
 
   @override
