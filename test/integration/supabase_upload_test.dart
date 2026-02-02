@@ -735,8 +735,9 @@ void main() {
   group('[FALLBACK] Recuperación de datos parciales', () {
     test(
         'SKIP: reporte parcial ya no es posible - la RPC es atómica',
-        skip: 'La RPC submit_reporte es atómica: inserta reporte + mediciones '
-            'en una sola transacción. No pueden existir reportes sin mediciones. '
+      skip: 'La RPC submit_reporte es atómica: inserta reporte y sus relaciones '
+        'en una sola transacción. Si falla, no queda nada. '
+        'Puede existir un reporte válido sin mediciones si se envía vacío. '
             'Ver worker_atomicity_test.dart para tests de atomicidad.',
         () async {
       // Escenario ANTIGUO (ya no posible):
