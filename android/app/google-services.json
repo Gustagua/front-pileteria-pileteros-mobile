@@ -1,0 +1,32 @@
+{
+  "___INSTRUCCIONES___": "REEMPLAZAR ESTE ARCHIVO CON EL google-services.json DESCARGADO DE FIREBASE CONSOLE",
+  "___PASOS___": [
+    "1. Ve a https://console.firebase.google.com",
+    "2. Crea un proyecto o selecciona gustagua",
+    "3. Agrega una app Android con package name: com.gustagua.gpg",
+    "4. Descarga google-services.json",
+    "5. Reemplaza este archivo con el descargado",
+    "6. Ejecuta flutter clean && flutter pub get"
+  ],
+  "project_info": {
+    "project_number": "000000000000",
+    "project_id": "gustagua-gpg",
+    "storage_bucket": "gustagua-gpg.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:000000000000:android:xxxxxxxxxxxxxxxx",
+        "android_client_info": {
+          "package_name": "com.gustagua.gpg"
+        }
+      },
+      "api_key": [
+        {
+          "current_key": "AIza_REEMPLAZAR_CON_TU_KEY"
+        }
+      ]
+    }
+  ],
+  "configuration_version": "1"
+}
