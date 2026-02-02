@@ -216,4 +216,36 @@ class NotificationsViewModel extends ChangeNotifier {
       await loadNotifications();
     }
   }
+
+  /// Elimina una notificación.
+  Future<void> deleteNotification(int notificationId) async {
+    // Optimistic update - guardar para posible rollback
+    final index = _notifications.indexWhere((n) => n.id == notificationId);
+    if (index == -1) return;
+
+    final removedNotification = _notifications[index];
+    final wasUnread = !removedNotification.isRead;
+
+    _notifications.removeAt(index);
+    if (wasUnread) {
+      _syncService.decrementUnreadCount();
+    }
+    notifyListeners();
+
+    // Delete en servidor
+    try {
+      await _repository.deleteNotification(notificationId);
+    } catch (e) {
+      _logger.warn('Error deleting notification', ctx: {
+        'id': notificationId,
+        'error': e.toString(),
+      });
+      // Revertir optimistic update
+      _notifications.insert(index, removedNotification);
+      if (wasUnread) {
+        _syncService.incrementUnreadCount();
+      }
+      notifyListeners();
+    }
+  }
 }
