@@ -73,7 +73,7 @@ Future<Map<String, dynamic>> submitReportViaRpc({
       await supabase.schema('pileteria').rpc('submit_reporte', params: {
     'p_piscina_id': int.parse(draft.piscinaId),
     'p_client_local_id': draft.localId,
-    'p_estado': 'enviado',
+    'p_estado': 'bueno',
     'p_observaciones': draft.observacionGeneral,
     'p_realizado_en': draft.createdAt.toIso8601String(),
     'p_mediciones': medicionesArray,
@@ -310,7 +310,7 @@ void main() {
       final savedReport = await fetchReportFromSupabase(supabase, localId);
       expect(savedReport, isNotNull);
       expect(savedReport!['piscina_id'], equals(int.parse(_testPiscinaId)));
-      expect(savedReport['estado'], equals('enviado'));
+      expect(savedReport['estado'], equals('bueno'));
       expect(savedReport['observaciones'], equals('Test de subida automatizado'));
       expect(savedReport['client_local_id'], equals(localId));
       // La RPC establece piletero_id automáticamente
@@ -352,7 +352,7 @@ void main() {
 
       // Assert
       expect(result['success'], isTrue);
-      expect(result['tareas_count'], equals(1));
+      expect((result['counts'] as Map)['tareas'], equals(1));
 
       final reporteId = result['reporte_id'] as int;
       final tareas = await fetchTareasFromSupabase(supabase, reporteId);

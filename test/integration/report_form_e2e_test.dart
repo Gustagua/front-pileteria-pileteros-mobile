@@ -415,7 +415,7 @@ void main() {
         final rpcPayload = {
           'p_piscina_id': int.tryParse(draftToUpload.piscinaId) ?? 0,
           'p_client_local_id': localId,
-          'p_estado': 'enviado',
+          'p_estado': 'excelente',
           'p_observaciones': draftToUpload.observacionGeneral,
           'p_realizado_en': draftToUpload.createdAt.toIso8601String(),
           'p_mediciones': medicionesArray,
@@ -448,7 +448,7 @@ void main() {
         expect(savedReport, isNotNull, reason: 'Reporte debe existir en Supabase');
         expect(savedReport!['id'], equals(reporteId));
         expect(savedReport['piscina_id'], equals(1));
-        expect(savedReport['estado'], equals('enviado'));
+        expect(savedReport['estado'], equals('excelente'));
         expect(savedReport['observaciones'], contains('editado'));
         print('  ✓ Reporte principal verificado');
 
@@ -542,7 +542,7 @@ void main() {
       final rpcPayload = {
         'p_piscina_id': int.tryParse(draft.piscinaId) ?? 0,
         'p_client_local_id': localId,
-        'p_estado': 'enviado',
+        'p_estado': 'regular',
         'p_observaciones': draft.observacionGeneral,
         'p_realizado_en': draft.createdAt.toIso8601String(),
         'p_mediciones': [
@@ -588,7 +588,7 @@ void main() {
       final rpcPayload = {
         'p_piscina_id': 1,
         'p_client_local_id': localId,
-        'p_estado': 'enviado',
+        'p_estado': 'bueno',
         'p_observaciones': 'Test tipos variados',
         'p_realizado_en': DateTime.now().toIso8601String(),
         'p_mediciones': [

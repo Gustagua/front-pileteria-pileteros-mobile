@@ -77,7 +77,7 @@ Future<Map<String, dynamic>> submitReportViaRpc({
       await supabase.schema('pileteria').rpc('submit_reporte', params: {
     'p_piscina_id': int.parse(draft.piscinaId),
     'p_client_local_id': draft.localId,
-    'p_estado': 'enviado',
+    'p_estado': 'bueno',
     'p_observaciones': draft.observacionGeneral,
     'p_realizado_en': draft.createdAt.toIso8601String(),
     'p_mediciones': medicionesArray,
@@ -104,7 +104,7 @@ Future<int> submitReportNonAtomic({
   // Estructura sin campos legacy
   final payload = {
     'piscina_id': int.parse(draft.piscinaId),
-    'estado': 'enviado',
+    'estado': 'bueno',
     'observaciones': draft.observacionGeneral,
     'realizado_en': draft.createdAt.toIso8601String(),
     'client_local_id': draft.localId,
@@ -358,8 +358,9 @@ void main() {
       expect(result['success'], isTrue);
       expect(result['already_exists'], isFalse);
       expect(result['reporte_id'], isA<int>());
-      expect(result['mediciones_count'], equals(2));
-      expect(result['tareas_count'], equals(1));
+      final counts = result['counts'] as Map;
+      expect(counts['mediciones'], equals(2));
+      expect(counts['tareas'], equals(1));
 
       // Verificar en DB
       final state = await checkReportState(supabase, localId);
