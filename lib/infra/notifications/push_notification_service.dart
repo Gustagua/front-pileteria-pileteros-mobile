@@ -245,7 +245,8 @@ class PushNotificationService {
   
   /// Sincroniza el token FCM con el servidor.
   /// 
-  /// Guarda el token en la tabla user_preferences del schema notifications.
+  /// Llama a la función RPC `register_push_token()` que maneja la lógica
+  /// de multi-dispositivo (máx 5 tokens por usuario).
   Future<bool> syncTokenWithServer() async {
     if (_currentToken == null) {
       _logger.warn('No FCM token to sync');
@@ -261,14 +262,19 @@ class PushNotificationService {
         return false;
       }
       
-      // Upsert el token en user_preferences
-      await supabase.schema('notifications').from('user_preferences').upsert({
-        'user_id': userId,
-        'push_token': _currentToken,
-        'updated_at': DateTime.now().toIso8601String(),
-      }, onConflict: 'user_id');
+      // Llamar a la función RPC pública que usa auth.uid() internamente
+      await supabase.rpc(
+        'register_push_token',
+        params: {
+          'p_token': _currentToken,
+          'p_device_info': {
+            'platform': Platform.operatingSystem,
+            'registered_at': DateTime.now().toIso8601String(),
+          },
+        },
+      );
       
-      _logger.info('FCM token synced with server', ctx: {
+      _logger.info('FCM token registered with server', ctx: {
         'user_id': userId,
         'token': _currentToken?.substring(0, 20),
       });
