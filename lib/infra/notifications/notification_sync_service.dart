@@ -114,6 +114,12 @@ class NotificationSyncService {
     _unreadCountController.add(_cachedUnreadCount);
   }
 
+  /// Incrementa el conteo local (rollback de optimistic update).
+  void incrementUnreadCount([int by = 1]) {
+    _cachedUnreadCount = _cachedUnreadCount + by;
+    _unreadCountController.add(_cachedUnreadCount);
+  }
+
   /// Marca todas como leídas (optimistic update).
   void markAllAsReadLocally() {
     _cachedUnreadCount = 0;
