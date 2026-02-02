@@ -110,6 +110,29 @@ class NotificationRepositoryImpl implements NotificationRepository {
   }
 
   @override
+  Future<bool> deleteNotification(int notificationId) async {
+    _logger.debug('deleteNotification', ctx: {'id': notificationId});
+
+    final userId = _getCurrentUserId();
+    if (userId.isEmpty) {
+      _logger.warn('deleteNotification: userId vacío');
+      return false;
+    }
+
+    final result = await _remoteDataSource.deleteNotification(
+      notificationId: notificationId,
+      userId: userId,
+    );
+
+    // Actualizar contador si hay stream activo
+    if (result && _unreadCountController != null) {
+      _refreshUnreadCount();
+    }
+
+    return result;
+  }
+
+  @override
   Stream<AppNotification> watchNotifications() {
     _logger.debug('watchNotifications');
 

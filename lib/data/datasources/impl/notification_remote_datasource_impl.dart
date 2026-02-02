@@ -178,6 +178,33 @@ class NotificationRemoteDataSourceImpl implements NotificationRemoteDataSource {
     }
   }
 
+  @override
+  Future<bool> deleteNotification({
+    required int notificationId,
+    required String userId,
+  }) async {
+    _logger.debug('deleteNotification', ctx: {
+      'notificationId': notificationId,
+      'userId': userId,
+    });
+
+    try {
+      await _notifications('notifications')
+          .delete()
+          .eq('id', notificationId)
+          .eq('recipient_id', userId);
+
+      _logger.info('deleteNotification: completado', ctx: {
+        'notificationId': notificationId,
+      });
+
+      return true;
+    } catch (e) {
+      _logger.error('deleteNotification: error', ctx: {'error': e.toString()});
+      return false;
+    }
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // REALTIME
   // ══════════════════════════════════════════════════════════════════════════

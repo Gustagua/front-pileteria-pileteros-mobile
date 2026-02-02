@@ -27,6 +27,12 @@ abstract interface class NotificationRemoteDataSource {
   /// Marca todas como leídas.
   Future<int> markAllAsRead(String userId);
 
+  /// Elimina una notificación.
+  Future<bool> deleteNotification({
+    required int notificationId,
+    required String userId,
+  });
+
   /// Stream de nuevas notificaciones (Supabase Realtime).
   Stream<AppNotification> subscribeToNotifications(String userId);
 

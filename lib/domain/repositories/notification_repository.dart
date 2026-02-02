@@ -32,6 +32,11 @@ abstract interface class NotificationRepository {
   /// Retorna el número de notificaciones marcadas.
   Future<int> markAllAsRead();
 
+  /// Elimina una notificación.
+  ///
+  /// Retorna `true` si se eliminó correctamente.
+  Future<bool> deleteNotification(int notificationId);
+
   /// Stream de nuevas notificaciones (realtime).
   ///
   /// Emite notificaciones nuevas conforme llegan.
