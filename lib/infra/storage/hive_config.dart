@@ -11,6 +11,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import 'adapters/adapters.dart';
+import '../sync/queue/queue_status.dart';
+import '../sync/queue/models/visita_queue_item.dart';
+import '../sync/queue/models/stock_usage_queue_item.dart';
+import '../sync/queue/models/notification_retry_item.dart';
 
 /// Nombres de boxes.
 abstract class HiveBoxes {
@@ -22,6 +26,11 @@ abstract class HiveBoxes {
   static const detailCache = 'report_detail_cache_box';
   static const settings = 'settings_box';
   static const session = 'session_box';
+
+  // Colas modulares (nuevas)
+  static const visitaQueue = 'visita_queue_box';
+  static const stockUsageQueue = 'stock_usage_queue_box';
+  static const notificationRetryQueue = 'notification_retry_queue_box';
 }
 
 /// Versión actual del schema Hive.
@@ -46,6 +55,11 @@ class HiveConfig {
   Box<dynamic>? _draftsBox;
   Box<dynamic>? _queueBox;
   Box<dynamic>? _sessionBox;
+  
+  // Colas modulares (cifradas)
+  Box<VisitaQueueItem>? _visitaQueueBox;
+  Box<StockUsageQueueItem>? _stockUsageQueueBox;
+  Box<NotificationRetryItem>? _notificationRetryQueueBox;
 
   bool get isInitialized => _initialized;
   bool get isUnlocked => _encryptionKey != null;
@@ -57,6 +71,11 @@ class HiveConfig {
   Box<dynamic> get draftsBox => _draftsBox!;
   Box<dynamic> get queueBox => _queueBox!;
   Box<dynamic> get sessionBox => _sessionBox!;
+  
+  // Getters para colas modulares
+  Box<VisitaQueueItem> get visitaQueueBox => _visitaQueueBox!;
+  Box<StockUsageQueueItem> get stockUsageQueueBox => _stockUsageQueueBox!;
+  Box<NotificationRetryItem> get notificationRetryQueueBox => _notificationRetryQueueBox!;
 
   /// Inicializa Hive con adaptadores y boxes no cifradas.
   /// Llamar al inicio de la app.
@@ -165,6 +184,23 @@ class HiveConfig {
     if (!Hive.isAdapterRegistered(54)) {
       Hive.registerAdapter(MedicionTipoModelAdapter());
     }
+
+    // Colas modulares (60-69)
+    if (!Hive.isAdapterRegistered(60)) {
+      Hive.registerAdapter(VisitaQueueItemAdapter());
+    }
+    if (!Hive.isAdapterRegistered(61)) {
+      Hive.registerAdapter(StockUsageQueueItemAdapter());
+    }
+    if (!Hive.isAdapterRegistered(62)) {
+      Hive.registerAdapter(NotificationRetryItemAdapter());
+    }
+    if (!Hive.isAdapterRegistered(63)) {
+      Hive.registerAdapter(NotificationRetryActionAdapter());
+    }
+    if (!Hive.isAdapterRegistered(64)) {
+      Hive.registerAdapter(QueueStatusAdapter());
+    }
   }
 
   /// Abre boxes públicas (no cifradas).
@@ -191,6 +227,20 @@ class HiveConfig {
     );
     _sessionBox = await Hive.openBox(
       HiveBoxes.session,
+      encryptionCipher: cipher,
+    );
+    
+    // Colas modulares (cifradas)
+    _visitaQueueBox = await Hive.openBox<VisitaQueueItem>(
+      HiveBoxes.visitaQueue,
+      encryptionCipher: cipher,
+    );
+    _stockUsageQueueBox = await Hive.openBox<StockUsageQueueItem>(
+      HiveBoxes.stockUsageQueue,
+      encryptionCipher: cipher,
+    );
+    _notificationRetryQueueBox = await Hive.openBox<NotificationRetryItem>(
+      HiveBoxes.notificationRetryQueue,
       encryptionCipher: cipher,
     );
   }
@@ -227,6 +277,9 @@ class HiveConfig {
     await _draftsBox?.close();
     await _queueBox?.close();
     await _sessionBox?.close();
+    await _visitaQueueBox?.close();
+    await _stockUsageQueueBox?.close();
+    await _notificationRetryQueueBox?.close();
     
     _catalogsBox = null;
     _relationsBox = null;
@@ -235,6 +288,9 @@ class HiveConfig {
     _draftsBox = null;
     _queueBox = null;
     _sessionBox = null;
+    _visitaQueueBox = null;
+    _stockUsageQueueBox = null;
+    _notificationRetryQueueBox = null;
     _encryptionKey = null;
     _initialized = false;
   }
@@ -244,5 +300,8 @@ class HiveConfig {
     await _sessionBox?.clear();
     await _draftsBox?.clear();
     await _queueBox?.clear();
+    await _visitaQueueBox?.clear();
+    await _stockUsageQueueBox?.clear();
+    await _notificationRetryQueueBox?.clear();
   }
 }
