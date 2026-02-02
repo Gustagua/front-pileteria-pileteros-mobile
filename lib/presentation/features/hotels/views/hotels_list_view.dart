@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/service_locator.dart';
 import '../../pools/pools.dart';
 import '../../reports/reports.dart';
+import '../../settings/settings.dart';
 import '../viewmodels/hotels_list_viewmodel.dart';
 
 /// Vista de lista de hoteles/cuentas.
@@ -37,6 +38,10 @@ class _HotelsListContent extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
         title: Row(
           children: [
             Icon(
@@ -47,6 +52,12 @@ class _HotelsListContent extends StatelessWidget {
             const Text('Hoteles'),
           ],
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.settings),
+            onPressed: () => _navigateToSettings(context),
+          ),
+        ],
       ),
       body: _buildBody(context, theme, viewModel),
     );
@@ -246,6 +257,14 @@ class _HotelsListContent extends StatelessWidget {
       ),
     );
     return changed ?? false;
+  }
+
+  void _navigateToSettings(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const SettingsView(),
+      ),
+    );
   }
 }
 

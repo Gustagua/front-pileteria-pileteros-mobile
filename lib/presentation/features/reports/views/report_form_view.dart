@@ -5,6 +5,7 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../domain/entities/medicion.dart';
+import '../../settings/settings.dart';
 import '../viewmodels/report_form_viewmodel.dart';
 
 /// Vista de formulario de reporte.
@@ -136,9 +137,9 @@ class _ReportFormViewState extends State<ReportFormView> {
             ),
           IconButton(
             icon: const Icon(Icons.settings),
-            onPressed: () {
-              // TODO: Navegar a settings
-            },
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SettingsView()),
+            ),
           ),
         ],
       ),

@@ -7,6 +7,7 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../domain/entities/entities.dart';
+import '../../settings/settings.dart';
 import '../viewmodels/notifications_viewmodel.dart';
 
 /// Formatea una fecha de forma relativa ("hace 5 minutos", "ayer", etc.)
@@ -171,6 +172,13 @@ class _NotificationsListViewState extends State<NotificationsListView> {
                 ],
               );
             },
+          ),
+          // Botón de configuración
+          IconButton(
+            icon: const Icon(Icons.settings),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SettingsView()),
+            ),
           ),
         ],
       ),

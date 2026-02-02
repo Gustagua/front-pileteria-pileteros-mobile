@@ -28,7 +28,6 @@ class HomeView extends StatefulWidget {
 
 class _HomeViewState extends State<HomeView> {
   String _greetingName = 'Piletero';
-  bool _isSyncing = false;
   int _pendingDraftsCount = 0;
 
   @override
@@ -60,43 +59,13 @@ class _HomeViewState extends State<HomeView> {
     }
   }
 
-  Future<void> _sync() async {
-    if (_isSyncing) return;
-
-    setState(() => _isSyncing = true);
-
-    try {
-      await sl.syncEngine.syncAll();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error sincronizando: $e'),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isSyncing = false);
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.home_outlined),
-            SizedBox(width: 8),
-            Text('Home'),
-          ],
-        ),
+        title: const Text('Home'),
         centerTitle: false,
         actions: [
           // Badge de notificaciones
@@ -104,22 +73,6 @@ class _HomeViewState extends State<HomeView> {
             syncService: sl.notificationSync,
             onTap: () => _navigateToNotifications(context),
           ),
-          // Indicador de sync
-          if (_isSyncing)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          else
-            IconButton(
-              icon: const Icon(Icons.sync),
-              tooltip: 'Sincronizar',
-              onPressed: _sync,
-            ),
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             tooltip: 'Configuración',

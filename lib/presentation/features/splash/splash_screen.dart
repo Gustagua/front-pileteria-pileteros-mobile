@@ -6,8 +6,10 @@ import '../../../infra/notifications/notification_service.dart';
 
 /// Pantalla de splash que se muestra mientras se inicializa la app.
 ///
-/// Ejecuta la inicialización en background mientras muestra
-/// el logo y un indicador de progreso al usuario.
+/// Diseño minimalista:
+/// - Logo centrado (marca Gustagua)
+/// - Barra de progreso lineal en la parte inferior
+/// - Fondo adaptativo según el tema (light/dark)
 class SplashScreen extends StatefulWidget {
   const SplashScreen({
     super.key,
@@ -23,7 +25,6 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
-  String _status = 'Iniciando...';
   bool _hasError = false;
   String? _errorMessage;
 
@@ -36,16 +37,13 @@ class _SplashScreenState extends State<SplashScreen> {
   Future<void> _runInitialization() async {
     try {
       // Paso 1: Inicialización mínima (Hive crítico + Supabase)
-      _updateStatus('Cargando configuración...');
       await appInit.initMinimalForLogin();
 
       // Paso 2: Verificar autenticación
-      _updateStatus('Verificando sesión...');
       final isAuth = await appInit.checkAuthStatus();
 
       // Paso 3: Si está autenticado, inicializar boxes diferidos
       if (isAuth) {
-        _updateStatus('Preparando datos...');
         await appInit.initForHome();
       }
 
@@ -63,12 +61,6 @@ class _SplashScreenState extends State<SplashScreen> {
           _errorMessage = e.toString();
         });
       }
-    }
-  }
-
-  void _updateStatus(String status) {
-    if (mounted) {
-      setState(() => _status = status);
     }
   }
 
@@ -91,100 +83,81 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return Scaffold(
-      backgroundColor: GustaguaColors.primaryCyan,
+      backgroundColor: theme.colorScheme.surface,
       body: SafeArea(
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Logo
-              const Icon(
-                Icons.water_drop,
-                size: 80,
-                color: Colors.white,
+        child: Column(
+          children: [
+            // Espacio superior flexible
+            const Spacer(flex: 2),
+            
+            // Logo centrado
+            const GustaguaLogo.mark(size: 120),
+            
+            // Espacio inferior flexible
+            const Spacer(flex: 3),
+            
+            // Estado de error o barra de carga
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: GustaguaSpacing.xl,
+                vertical: GustaguaSpacing.lg,
               ),
-              const SizedBox(height: GustaguaSpacing.lg),
-              
-              // Nombre de la app
-              Text(
-                'GPG',
-                style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Text(
-                'Gestor Piletería Gustagua',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Colors.white.withValues(alpha: 0.8),
-                ),
-              ),
-              
-              const SizedBox(height: GustaguaSpacing.xxl),
-              
-              // Estado o error
-              if (_hasError) ...[
-                Icon(
-                  Icons.error_outline,
-                  size: 48,
-                  color: Colors.white.withValues(alpha: 0.9),
-                ),
-                const SizedBox(height: GustaguaSpacing.md),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: GustaguaSpacing.xl),
-                  child: Text(
-                    'Error al iniciar la aplicación',
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: Colors.white,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-                const SizedBox(height: GustaguaSpacing.sm),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: GustaguaSpacing.xl),
-                  child: Text(
-                    _errorMessage ?? 'Error desconocido',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Colors.white.withValues(alpha: 0.7),
-                    ),
-                    textAlign: TextAlign.center,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(height: GustaguaSpacing.lg),
-                ElevatedButton.icon(
-                  onPressed: _retry,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Reintentar'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: GustaguaColors.primaryCyan,
-                  ),
-                ),
-              ] else ...[
-                const SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  ),
-                ),
-                const SizedBox(height: GustaguaSpacing.md),
-                Text(
-                  _status,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Colors.white.withValues(alpha: 0.8),
-                  ),
-                ),
-              ],
-            ],
-          ),
+              child: _hasError 
+                  ? _buildErrorContent(theme) 
+                  : _buildLoadingBar(theme),
+            ),
+            
+            const SizedBox(height: GustaguaSpacing.md),
+          ],
         ),
       ),
+    );
+  }
+
+  Widget _buildLoadingBar(ThemeData theme) {
+    return LinearProgressIndicator(
+      backgroundColor: theme.colorScheme.surfaceContainerHighest,
+      valueColor: AlwaysStoppedAnimation<Color>(theme.colorScheme.primary),
+    );
+  }
+
+  Widget _buildErrorContent(ThemeData theme) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Icons.error_outline,
+          size: 48,
+          color: theme.colorScheme.error,
+        ),
+        const SizedBox(height: GustaguaSpacing.md),
+        Text(
+          'Error al iniciar la aplicación',
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: theme.colorScheme.onSurface,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: GustaguaSpacing.sm),
+        Text(
+          _errorMessage ?? 'Error desconocido',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+          ),
+          textAlign: TextAlign.center,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: GustaguaSpacing.lg),
+        AdaptiveButton(
+          text: 'Reintentar',
+          icon: Icons.refresh,
+          onPressed: _retry,
+        ),
+      ],
     );
   }
 }
