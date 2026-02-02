@@ -8,11 +8,13 @@ import '../data/services/report_draft_service.dart';
 import '../domain/repositories/auth_repository.dart';
 import '../domain/repositories/catalog_repository.dart';
 import '../domain/repositories/image_upload_repository.dart';
+import '../domain/repositories/notification_repository.dart';
 import '../domain/repositories/queue_repository.dart';
 import '../domain/repositories/report_repository.dart';
 import '../infra/logging/logger_port.dart';
 import '../infra/logging/console_logger.dart';
 import '../infra/network/connectivity_service.dart';
+import '../infra/notifications/notification_sync_service.dart';
 import '../infra/storage/adapters/adapters.dart';
 import '../infra/storage/hive_config.dart';
 import '../infra/sync/sync_engine.dart';
@@ -75,6 +77,7 @@ class ServiceLocator {
   late final ReportLocalDataSourceImpl _reportLocalDataSource;
   late final ReportRemoteDataSourceImpl _reportRemoteDataSource;
   late final QueueLocalDataSourceImpl _queueLocalDataSource;
+  late final NotificationRemoteDataSourceImpl _notificationRemoteDataSource;
 
   // ══════════════════════════════════════════════════════════════════════════
   // REPOSITORIES
@@ -85,12 +88,14 @@ class ServiceLocator {
   late final ReportRepositoryImpl _reportRepository;
   late final QueueRepositoryImpl _queueRepository;
   late final ImageUploadRepositoryImpl _imageUploadRepository;
+  late final NotificationRepositoryImpl _notificationRepository;
 
   // ══════════════════════════════════════════════════════════════════════════
   // SERVICES
   // ══════════════════════════════════════════════════════════════════════════
 
   late final ReportDraftService _reportDraftService;
+  late final NotificationSyncService _notificationSyncService;
 
   // ══════════════════════════════════════════════════════════════════════════
   // SYNC
@@ -111,7 +116,9 @@ class ServiceLocator {
   ReportRepository get reportRepository => _reportRepository;
   QueueRepository get queueRepository => _queueRepository;
   ImageUploadRepository get imageUploadRepository => _imageUploadRepository;
+  NotificationRepository get notificationRepository => _notificationRepository;
   ReportDraftService get draftService => _reportDraftService;
+  NotificationSyncService get notificationSync => _notificationSyncService;
 
   // Datasources (para acceso directo en exportador)
   QueueLocalDataSourceImpl get queueLocalDataSource => _queueLocalDataSource;
@@ -422,6 +429,11 @@ class ServiceLocator {
 
     // Remote datasource para reportes (usa Supabase)
     _reportRemoteDataSource = ReportRemoteDataSourceImpl();
+
+    // Remote datasource para notificaciones
+    _notificationRemoteDataSource = NotificationRemoteDataSourceImpl(
+      logger: _logger,
+    );
   }
 
   /// Repositories diferidos para catálogos, drafts, queue.
@@ -474,6 +486,18 @@ class ServiceLocator {
         });
       }
     });
+
+    // Notification repository y sync service
+    _notificationRepository = NotificationRepositoryImpl(
+      remoteDataSource: _notificationRemoteDataSource,
+      getCurrentUserId: () => _authRepository.currentUserId ?? '',
+      logger: _logger,
+    );
+
+    _notificationSyncService = NotificationSyncService(
+      logger: _logger,
+      pollInterval: const Duration(minutes: 5),
+    );
   }
 
   void _createSyncServices() {
@@ -491,6 +515,7 @@ class ServiceLocator {
 
     _authRepository.dispose();
     _connectivityService.dispose();
+    _notificationSyncService.dispose();
 
     await Hive.close();
   }

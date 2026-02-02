@@ -37,6 +37,10 @@ abstract interface class AuthRepository {
   /// Obtiene el usuario actual si está autenticado.
   Future<Result<AuthUser?, Failure>> getCurrentUser();
 
+  /// ID del usuario actual (sync, para uso interno).
+  /// Retorna null si no hay sesión activa.
+  String? get currentUserId;
+
   /// True si hay una sesión activa.
   Future<bool> isAuthenticated();
 

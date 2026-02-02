@@ -25,13 +25,23 @@ class AuthRepositoryImpl implements AuthRepository {
 
   final _authStateController = StreamController<AuthUser?>.broadcast();
 
+  // Caché del userId para acceso síncrono
+  String? _cachedUserId;
+
+  @override
+  String? get currentUserId => _cachedUserId;
+
   @override
   Future<Result<AuthUser?, Failure>> getCurrentUser() async {
     try {
       final session = await _localDataSource.getSession();
       if (session == null) {
+        _cachedUserId = null;
         return const Result.success(null);
       }
+
+      // Actualizar caché
+      _cachedUserId = session.userId;
 
       // Verificar si el token está expirado
       if (session.isExpired) {
@@ -39,6 +49,7 @@ class AuthRepositoryImpl implements AuthRepository {
         final refreshResult = await refreshToken();
         if (refreshResult.isFailure) {
           await _localDataSource.clearAll();
+          _cachedUserId = null;
           _authStateController.add(null);
           return const Result.success(null);
         }
@@ -71,12 +82,14 @@ class AuthRepositoryImpl implements AuthRepository {
     // Primero verificar si hay sesión local guardada
     final session = await _localDataSource.getSession();
     if (session != null && !session.isExpired) {
+      _cachedUserId = session.userId;
       return true;
     }
 
     // Si hay sesión pero expirada, aún podemos considerar autenticado
     // si tenemos perfil local (para modo offline con LUS)
     if (session != null) {
+      _cachedUserId = session.userId;
       final profile = await _localDataSource.getProfile();
       return profile != null;
     }
@@ -191,6 +204,7 @@ class AuthRepositoryImpl implements AuthRepository {
       // Limpiar datos locales
       await _localDataSource.clearAll();
       await WorkerAuthStorage.clearCredentials();
+      _cachedUserId = null;
       _authStateController.add(null);
 
       return const Result.success(null);
