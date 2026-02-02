@@ -6,4 +6,7 @@ export 'catalog_repository_impl.dart';
 export 'image_upload_repository_impl.dart';
 export 'notification_repository_impl.dart';
 export 'queue_repository_impl.dart';
+export 'queued_notification_repository.dart';
+export 'queued_visita_repository.dart';
 export 'report_repository_impl.dart';
+export 'visita_repository_impl.dart';

@@ -9,3 +9,4 @@ export 'notification_repository.dart';
 export 'queue_repository.dart';
 export 'report_repository.dart';
 export 'sync_repository.dart';
+export 'visita_repository.dart';
