@@ -98,14 +98,74 @@ gustagua-reportes/
 - Implementado en la Edge Function sign-upload
 - Si se excede, retorna 429 Too Many Requests
 
+---
+
+## Arquitectura de Repositorios (DI)
+
+El sistema usa **Dependency Injection** para seleccionar la implementación según el entorno:
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    ImageUploadRepository (interface)                     │
+├─────────────────────────────────────────────────────────────────────────┤
+│  Future<Result<ImageUploadResult, ImageUploadFailure>> uploadImage()    │
+│  int get maxFileSizeBytes                                                │
+│  List<String> get allowedFormats                                         │
+└─────────────────────────────────────────────────────────────────────────┘
+                    ▲                              ▲
+                    │                              │
+     ┌──────────────┴──────────────┐    ┌─────────┴──────────────┐
+     │  R2ImageUploadRepository    │    │ SupabaseStorage        │
+     │  (prod / staging)           │    │ ImageUploadRepository  │
+     │                              │    │ (local)                │
+     │  - Llama sign-upload EF     │    │                        │
+     │  - PUT directo a R2         │    │  - Upload directo a    │
+     │  - Max 80 MB                │    │    Supabase Storage    │
+     └─────────────────────────────┘    │  - Max 10 MB           │
+                                         └────────────────────────┘
+                    │                              │
+                    └──────────────┬───────────────┘
+                                   │
+                          ┌────────▼────────┐
+                          │  ImageUploader  │
+                          │  (clasificación │
+                          │   de errores)   │
+                          └─────────────────┘
+```
+
+### Selección de Implementación
+
+```dart
+// En ServiceLocator y BackgroundSyncService
+ImageUploadRepository _createImageUploadRepository() {
+  if (EnvironmentConfig.current == GustaguaEnvironment.local) {
+    return SupabaseStorageImageUploadRepository(...);
+  }
+  return R2ImageUploadRepository(...);
+}
+```
+
+### Clasificación de Errores para la Cola
+
+`ImageUploader` envuelve al repositorio y clasifica errores para que la cola sepa si **reintentar** o **cancelar**:
+
+| Tipo | Acción | Códigos / Condiciones |
+|------|--------|----------------------|
+| **Transitorio** | 🔄 Reintenta | 5xx, 502, 503, 504, 429, 401 (token), 403 con "expired"/"signature", SocketException, TimeoutException |
+| **Definitivo** | ❌ Cancela | 400, 404, 422, 403 (sin keywords), 413, 415, ImageTooLargeFailure, ImageFormatNotAllowedFailure |
+
+---
+
 ## Archivos Relevantes
 
 | Archivo | Descripción |
 |---------|-------------|
 | `supabase/functions/sign-upload/index.ts` | Edge Function que genera URLs firmadas |
 | `lib/infra/edge_functions/edge_functions_service.dart` | Cliente de Edge Functions |
-| `lib/data/repositories/image_upload_repository_impl.dart` | Repositorio de imágenes |
-| `lib/infra/sync/queue_worker/image_uploader.dart` | Uploader con manejo de errores |
+| `lib/data/repositories/r2_image_upload_repository.dart` | Implementación R2 (prod/staging) |
+| `lib/data/repositories/supabase_storage_image_upload_repository.dart` | Implementación Storage (local) |
+| `lib/infra/sync/queue_worker/image_uploader.dart` | Wrapper con clasificación de errores |
+| `lib/core/service_locator.dart` | Factory que selecciona implementación |
 
 ## Testing Local
 
