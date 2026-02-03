@@ -1,31 +1,30 @@
 // lib/infra/sync/queue_worker/image_uploader.dart
 //
-// Módulo de subida de imágenes a Cloudflare R2 con clasificación de errores.
+// Módulo de subida de imágenes con clasificación de errores para el queue worker.
+// Usa ImageUploadRepository inyectado para la subida real.
 
 import 'dart:async';
 import 'dart:io';
 
-import 'package:gustagua_core/gustagua_core.dart';
-import 'package:http/http.dart' as http;
-import 'package:path/path.dart' as path;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../infra/edge_functions/edge_functions_service.dart';
+import '../../../domain/core/result.dart';
+import '../../../domain/repositories/image_upload_repository.dart';
 
-/// Resultado de subida de imágenes.
-sealed class ImageUploadResult {
-  const ImageUploadResult();
+/// Resultado de subida de imágenes para el queue worker.
+sealed class ImageUploaderResult {
+  const ImageUploaderResult();
 }
 
 /// Todas las imágenes subidas exitosamente.
-class ImageUploadSuccess extends ImageUploadResult {
+class ImageUploadSuccess extends ImageUploaderResult {
   const ImageUploadSuccess({required this.urls});
   final List<String> urls;
 }
 
 /// Error transitorio (conexión, timeout, servidor caído).
 /// El item completo debe reintentarse.
-class ImageUploadTransientError extends ImageUploadResult {
+class ImageUploadTransientError extends ImageUploaderResult {
   const ImageUploadTransientError({
     required this.reason,
     required this.failedPath,
@@ -36,7 +35,7 @@ class ImageUploadTransientError extends ImageUploadResult {
 
 /// Algunas imágenes tuvieron errores definitivos.
 /// El reporte puede subirse, pero hay que notificar las imágenes perdidas.
-class ImageUploadPartialSuccess extends ImageUploadResult {
+class ImageUploadPartialSuccess extends ImageUploaderResult {
   const ImageUploadPartialSuccess({
     required this.urls,
     required this.skippedImages,
@@ -55,28 +54,19 @@ class SkippedImage {
   final String reason;
 }
 
-/// Sube imágenes a Cloudflare R2 con clasificación de errores.
+/// Sube imágenes usando [ImageUploadRepository] con clasificación de errores.
 ///
-/// Flujo:
-/// 1. Solicita URLs firmadas a Edge Function sign-upload
-/// 2. Sube cada archivo directamente a R2 con PUT
-/// 3. Clasifica errores como transitorios o definitivos
+/// Este wrapper añade:
+/// - Clasificación de errores (transitorio vs definitivo)
+/// - Manejo especial para el queue worker (reintentar vs continuar)
+///
+/// La lógica de subida real (R2 o Storage) está en el repositorio inyectado.
 class ImageUploader {
   ImageUploader({
-    required this.supabase,
-    EdgeFunctionsService? edgeFunctions,
-    http.Client? httpClient,
-  })  : _edgeFunctions = edgeFunctions ?? EdgeFunctionsService(),
-        _httpClient = httpClient ?? http.Client();
+    required ImageUploadRepository repository,
+  }) : _repository = repository;
 
-  final SupabaseClient supabase;
-  final EdgeFunctionsService _edgeFunctions;
-  final http.Client _httpClient;
-
-  /// Bucket de Storage para reportes (local).
-  static const _bucket = 'reportes';
-
-  bool get _useR2 => EnvironmentConfig.current != GustaguaEnvironment.local;
+  final ImageUploadRepository _repository;
 
   /// Sube todas las imágenes del payload.
   ///
@@ -84,7 +74,7 @@ class ImageUploader {
   /// - [ImageUploadSuccess] si todas se subieron OK
   /// - [ImageUploadTransientError] si hay error de conexión (reintentar todo)
   /// - [ImageUploadPartialSuccess] si algunas fallaron definitivamente
-  Future<ImageUploadResult> uploadAll({
+  Future<ImageUploaderResult> uploadAll({
     required List<String> localPaths,
     required String reportLocalId,
   }) async {
@@ -122,7 +112,7 @@ class ImageUploader {
     }
   }
 
-  /// Sube una imagen individual usando R2 con URL firmada.
+  /// Sube una imagen individual usando el repositorio.
   Future<_SingleResult> _uploadSingle({
     required String localPath,
     required String reportLocalId,
@@ -142,59 +132,18 @@ class ImageUploader {
     }
 
     try {
-      if (!_useR2) {
-        final timestamp = DateTime.now().millisecondsSinceEpoch;
-        final ext = path.extension(localPath).toLowerCase();
-        final remotePath = 'reportes/$reportLocalId/${timestamp}_$index$ext';
-
-        await supabase.storage.from(_bucket).upload(remotePath, file);
-        final url = supabase.storage.from(_bucket).getPublicUrl(remotePath);
-
-        return _SingleSuccess(url: url);
-      }
-
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final ext = path.extension(localPath).toLowerCase();
-      final fileName = '${reportLocalId}_${index}_$timestamp$ext';
-      final mimeType = _getMimeType(ext) ?? 'image/jpeg';
-
-      final signedUrls = await _edgeFunctions.signUpload(
-        fileNames: [fileName],
+      final result = await _repository.uploadImage(
+        localPath: localPath,
         reportId: reportLocalId,
-        contentType: mimeType,
+        index: index,
       );
 
-      if (signedUrls.isEmpty) {
-        return _SingleTransient(reason: 'No se obtuvo URL firmada');
+      if (result.isSuccess) {
+        return _SingleSuccess(url: result.value.remoteUrl);
       }
 
-      final signed = signedUrls.first;
-
-      final bytes = await file.readAsBytes();
-      final headers = <String, String>{
-        'Content-Type': mimeType,
-      };
-
-      for (final entry in signed.headers.entries) {
-        final key = entry.key.toLowerCase();
-        if (key == 'authorization') {
-          headers['Authorization'] = entry.value;
-        } else if (key == 'x-amz-date' || key == 'x-amz-content-sha256') {
-          headers[entry.key] = entry.value;
-        }
-      }
-
-      final response = await _httpClient.put(
-        Uri.parse(signed.uploadUrl),
-        headers: headers,
-        body: bytes,
-      );
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        return _SingleSuccess(url: signed.publicUrl);
-      }
-
-      return _classifyR2Error(response.statusCode, response.body, localPath);
+      // Clasificar el error del repositorio
+      return _classifyFailure(result.error, localPath);
     } on SocketException catch (e) {
       // Sin conexión: transitorio
       return _SingleTransient(reason: 'Sin conexión: $e');
@@ -203,10 +152,7 @@ class ImageUploader {
       return _SingleTransient(reason: 'Timeout: $e');
     } on FunctionException catch (e) {
       // Error de Edge Function
-      return _classifyEdgeFunctionError(e, localPath);
-    } on EdgeFunctionException catch (e) {
-      // Error de nuestro wrapper
-      return _SingleTransient(reason: 'Error Edge Function: ${e.message}');
+      return _classifyFunctionError(e, localPath);
     } on StorageException catch (e) {
       return _classifyStorageError(e, localPath);
     } on HttpException catch (e) {
@@ -219,20 +165,29 @@ class ImageUploader {
     }
   }
 
-  /// Obtiene el MIME type por extensión.
-  String? _getMimeType(String extension) {
-    return switch (extension) {
-      '.jpg' || '.jpeg' => 'image/jpeg',
-      '.png' => 'image/png',
-      '.webp' => 'image/webp',
-      '.heic' => 'image/heic',
-      '.heif' => 'image/heif',
-      _ => null,
-    };
+  /// Clasifica errores de Failure del repositorio.
+  _SingleResult _classifyFailure(Failure failure, String localPath) {
+    // Errores definitivos por tipo
+    if (failure is ImageTooLargeFailure) {
+      return _SinglePermanent(reason: 'Imagen muy grande: $localPath');
+    }
+    if (failure is ImageFormatNotAllowedFailure) {
+      return _SinglePermanent(reason: 'Formato no soportado: $localPath');
+    }
+    if (failure is R2UploadFailure) {
+      return _classifyR2Error(
+        failure.statusCode ?? 0,
+        failure.message,
+        localPath,
+      );
+    }
+
+    // Por defecto, tratar como transitorio para reintentar
+    return _SingleTransient(reason: failure.message);
   }
 
   /// Clasifica errores de R2 (PUT directo).
-  _SingleResult _classifyR2Error(int statusCode, String body, String localPath) {
+  _SingleResult _classifyR2Error(int statusCode, String message, String localPath) {
     // Errores de servidor (5xx): transitorios
     if (statusCode >= 500) {
       return _SingleTransient(reason: 'Error servidor R2 ($statusCode)');
@@ -260,8 +215,8 @@ class ImageUploader {
 
     // Firma expirada o inválida: transitorio (pedir nueva firma)
     if (statusCode == 403) {
-      final lowerBody = body.toLowerCase();
-      if (lowerBody.contains('expired') || lowerBody.contains('signature')) {
+      final lowerMessage = message.toLowerCase();
+      if (lowerMessage.contains('expired') || lowerMessage.contains('signature')) {
         return _SingleTransient(reason: 'Firma R2 expirada, reintentar');
       }
       return _SinglePermanent(reason: 'Acceso denegado R2: $localPath');
@@ -326,7 +281,7 @@ class ImageUploader {
   }
 
   /// Clasifica errores de Edge Function (sign-upload).
-  _SingleResult _classifyEdgeFunctionError(FunctionException e, String localPath) {
+  _SingleResult _classifyFunctionError(FunctionException e, String localPath) {
     final status = e.status;
 
     // Errores de servidor: transitorios

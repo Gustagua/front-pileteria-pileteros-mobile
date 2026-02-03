@@ -6,11 +6,15 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../../core/constants/workmanager_ids.dart';
+import '../../data/repositories/r2_image_upload_repository.dart';
+import '../../data/repositories/supabase_storage_image_upload_repository.dart';
+import '../../domain/repositories/image_upload_repository.dart';
 import '../../domain/repositories/queue_repository.dart' as domain;
 import '../logging/logger_port.dart';
 import '../logging/worker_logger.dart';
@@ -298,7 +302,10 @@ Future<bool> _processReportUploadTask() async {
     // 5. Abrir boxes adicionales
     final mappingsBox = await Hive.openBox<dynamic>(HiveBoxes.mappings);
 
-    // 6. Procesar items - mostrar progreso inicial
+    // 6. Crear repositorio de imágenes según entorno
+    final imageUploadRepository = _createImageUploadRepository(supabase);
+
+    // 7. Procesar items - mostrar progreso inicial
     await WorkerNotificationService.showProgress(
       state: QueueNotificationState.uploading,
       current: 0,
@@ -324,6 +331,7 @@ Future<bool> _processReportUploadTask() async {
         item: item,
         queueBox: queueBox,
         mappingsBox: mappingsBox,
+        imageUploadRepository: imageUploadRepository,
         supabase: supabase,
         onImagesSkipped: (skipped) => skippedImages.addAll(skipped),
       );
@@ -401,6 +409,27 @@ Future<bool> _processReportUploadTask() async {
   }
 }
 
+/// Factory para crear el repositorio de imágenes según el entorno.
+/// Se usa en el worker donde no tenemos acceso al ServiceLocator.
+ImageUploadRepository _createImageUploadRepository(SupabaseClient supabase) {
+  final isLocal = EnvironmentConfig.current == GustaguaEnvironment.local;
+
+  if (isLocal) {
+    _workerLogger.info('Usando Supabase Storage para imágenes (local)', ctx: {
+      'event': 'image_repo_init',
+      'backend': 'supabase_storage',
+    });
+    return SupabaseStorageImageUploadRepository(client: supabase);
+  }
+
+  _workerLogger.info('Usando Cloudflare R2 para imágenes', ctx: {
+    'event': 'image_repo_init',
+    'backend': 'cloudflare_r2',
+    'environment': EnvironmentConfig.current.name,
+  });
+  return R2ImageUploadRepository();
+}
+
 /// Obtiene items pendientes de procesar.
 List<QueueItemModel> _getPendingItems(Box<QueueItemModel> box) {
   final items = <QueueItemModel>[];
@@ -436,6 +465,7 @@ Future<_UploadResult> _processItem({
   required QueueItemModel item,
   required Box<QueueItemModel> queueBox,
   required Box<dynamic> mappingsBox,
+  required ImageUploadRepository imageUploadRepository,
   required SupabaseClient supabase,
   void Function(List<SkippedImage>)? onImagesSkipped,
 }) async {
@@ -452,8 +482,8 @@ Future<_UploadResult> _processItem({
     // Deserializar payload
     final payload = domain.ReportUploadPayload.deserialize(item.payload);
 
-    // 1. Subir imágenes usando ImageUploader
-    final imageUploader = ImageUploader(supabase: supabase);
+    // 1. Subir imágenes usando ImageUploader con repositorio inyectado
+    final imageUploader = ImageUploader(repository: imageUploadRepository);
     final imageResult = await imageUploader.uploadAll(
       localPaths: payload.fotosPaths,
       reportLocalId: payload.localId,

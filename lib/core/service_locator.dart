@@ -1,5 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/datasources/auth_remote_datasource_impl.dart';
 import '../data/datasources/impl/impl.dart';
@@ -87,7 +89,7 @@ class ServiceLocator {
   late final CatalogRepositoryImpl _catalogRepository;
   late final ReportRepositoryImpl _reportRepository;
   late final QueueRepositoryImpl _queueRepository;
-  late final ImageUploadRepositoryImpl _imageUploadRepository;
+  late final ImageUploadRepository _imageUploadRepository;
   late final NotificationRepositoryImpl _notificationRepository;
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -456,8 +458,8 @@ class ServiceLocator {
       logger: _logger,
     );
 
-    // Image upload repository para Cloudflare R2
-    _imageUploadRepository = ImageUploadRepositoryImpl();
+    // Image upload repository: R2 para prod/staging, Supabase Storage para local
+    _imageUploadRepository = _createImageUploadRepository();
 
     // Queue repository primero (lo necesita report repository)
     _queueRepository = QueueRepositoryImpl(
@@ -507,6 +509,32 @@ class ServiceLocator {
       logger: _logger,
     );
     // BackgroundSyncService ya fue creado en _createDeferredRepositories
+  }
+
+  /// Factory method para crear el repositorio de imágenes según el entorno.
+  ///
+  /// - Local (develop): Supabase Storage
+  /// - Staging/Production: Cloudflare R2
+  ImageUploadRepository _createImageUploadRepository() {
+    final isLocal = EnvironmentConfig.current == GustaguaEnvironment.local;
+
+    if (isLocal) {
+      _logger.info('Usando Supabase Storage para imágenes (local)', ctx: {
+        'event': 'image_repo_init',
+        'backend': 'supabase_storage',
+      });
+      return SupabaseStorageImageUploadRepository(
+        client: Supabase.instance.client,
+        logger: _logger,
+      );
+    }
+
+    _logger.info('Usando Cloudflare R2 para imágenes', ctx: {
+      'event': 'image_repo_init',
+      'backend': 'cloudflare_r2',
+      'environment': EnvironmentConfig.current.name,
+    });
+    return R2ImageUploadRepository(logger: _logger);
   }
 
   /// Limpia todos los datos y cierra conexiones.
