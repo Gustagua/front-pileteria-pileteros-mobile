@@ -19,18 +19,6 @@ abstract interface class ReportRepository {
     ReporteQueryParams params,
   );
 
-  /// Obtiene reportes del piletero actual desde el servidor (legacy).
-  @Deprecated('Usar getReportesFiltered para filtros avanzados')
-  Future<Result<List<Reporte>, Failure>> getReportes({
-    DateTime? desde,
-    DateTime? hasta,
-    EstadoReporte? estado,
-    int offset = 0,
-    int limit = 20,
-    String orderBy = 'realizado_en',
-    bool ascending = false,
-  });
-
   /// Obtiene un reporte por ID (local o remoto).
   Future<Result<Reporte, Failure>> getReporteById(String id);
 

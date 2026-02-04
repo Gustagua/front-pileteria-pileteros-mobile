@@ -135,8 +135,7 @@ class WorkerNotificationService {
     final (title, body, ongoing, showProgress, importance) = switch (state) {
       QueueNotificationState.waitingConnection => (
           'Reportes pendientes',
-          _pluralize(pendingCount > 0 ? pendingCount : total, 'reporte', 'reportes') +
-              ' esperando conexión',
+          '${_pluralize(pendingCount > 0 ? pendingCount : total, 'reporte', 'reportes')} esperando conexión',
           true,
           false,
           Importance.low,

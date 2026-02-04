@@ -10,15 +10,6 @@ abstract interface class ReportRemoteDataSource {
   /// Los filtros se aplican en el servidor para soportar paginación.
   Future<List<Reporte>> fetchReportesFiltered(ReporteQueryParams params);
 
-  /// Obtiene reportes del piletero desde el servidor (legacy, usar fetchReportesFiltered).
-  @Deprecated('Usar fetchReportesFiltered para filtros avanzados')
-  Future<List<Reporte>> fetchReportes({
-    required String userId,
-    DateTime? desde,
-    DateTime? hasta,
-    EstadoReporte? estado,
-  });
-
   /// Obtiene un reporte por ID.
   Future<Reporte?> fetchReporteById(String id);
 

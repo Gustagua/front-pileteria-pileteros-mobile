@@ -206,10 +206,6 @@ class LusKeyService {
     );
   }
 
-  List<int> _pbkdf2(String password, List<int> salt) {
-    return _pbkdf2Static(password, salt, _pbkdf2Iterations, _hashLen);
-  }
-
   static List<int> _pbkdf2Static(
     String password,
     List<int> salt,

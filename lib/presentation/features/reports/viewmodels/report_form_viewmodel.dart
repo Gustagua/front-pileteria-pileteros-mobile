@@ -658,45 +658,6 @@ class ReportFormViewModel extends ChangeNotifier {
     }
   }
 
-  // TODO(cleanup): Estos métodos ya no se usan con el nuevo DraftService.
-  // Mantener temporalmente para posible rollback.
-  // ignore: unused_element
-  Future<void> _saveItems(String reporteId) async {
-    // Guardar mediciones usando saveReporteItem
-    for (final entry in _medicionValues.entries) {
-      if (entry.value != null) {
-        await _reportRepository.saveReporteItem(
-          reporteId,
-          ReporteItemData(
-            propiedadId: entry.key,
-            valor: entry.value!,
-          ),
-        );
-      }
-    }
-
-    // Guardar tareas usando saveReporteTarea
-    for (final entry in _tareaCompletada.entries) {
-      await _reportRepository.saveReporteTarea(
-        reporteId,
-        ReporteTareaData(
-          tareaId: entry.key,
-          completada: entry.value,
-          notas: _tareaObservaciones[entry.key],
-        ),
-      );
-    }
-  }
-  
-  // ignore: unused_element
-  Future<void> _savePhotos(String reporteId) async {
-    // Guardar paths de fotos al draft local
-    // Las fotos reales se subirán al hacer submit
-    for (final foto in _fotos) {
-      await _reportRepository.addImage(reporteId, foto.path);
-    }
-  }
-
   /// Envía el reporte para upload.
   Future<bool> submit() async {
     _logger.debug('submit() called', ctx: {

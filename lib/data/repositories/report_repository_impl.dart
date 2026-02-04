@@ -153,30 +153,6 @@ class ReportRepositoryImpl implements ReportRepository {
     }
   }
 
-  @override
-  @Deprecated('Usar getReportesFiltered para filtros avanzados')
-  Future<Result<List<Reporte>, Failure>> getReportes({
-    DateTime? desde,
-    DateTime? hasta,
-    EstadoReporte? estado,
-    int offset = 0,
-    int limit = 20,
-    String orderBy = 'realizado_en',
-    bool ascending = false,
-  }) async {
-    // Convertir a ReporteQueryParams y delegar
-    final params = ReporteQueryParams(
-      fechaDesde: desde,
-      fechaHasta: hasta,
-      estados: estado != null ? [estado.value] : null,
-      offset: offset,
-      limit: limit,
-      orderBy: orderBy,
-      ascending: ascending,
-    );
-    return getReportesFiltered(params);
-  }
-
   /// Resuelve nombres para un solo reporte.
   Future<Reporte> _resolveSingleReportNames(Reporte reporte) async {
     try {

@@ -150,41 +150,6 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
     return query;
   }
 
-  /// Aplica un filtro numérico con operador.
-  PostgrestFilterBuilder<List<Map<String, dynamic>>> _applyNumericFilter(
-    PostgrestFilterBuilder<List<Map<String, dynamic>>> query,
-    String column,
-    NumericFilter? filter,
-  ) {
-    if (filter == null) return query;
-
-    return switch (filter.operator) {
-      ComparisonOperator.lessThan => query.lt(column, filter.value),
-      ComparisonOperator.lessThanOrEqual => query.lte(column, filter.value),
-      ComparisonOperator.greaterThan => query.gt(column, filter.value),
-      ComparisonOperator.greaterThanOrEqual => query.gte(column, filter.value),
-      ComparisonOperator.equal => query.eq(column, filter.value),
-    };
-  }
-
-  @override
-  @Deprecated('Usar fetchReportesFiltered para filtros avanzados')
-  Future<List<Reporte>> fetchReportes({
-    required String userId,
-    DateTime? desde,
-    DateTime? hasta,
-    EstadoReporte? estado,
-  }) async {
-    // Convertir a ReporteQueryParams y delegar
-    final params = ReporteQueryParams(
-      pileteroIds: [userId],
-      fechaDesde: desde,
-      fechaHasta: hasta,
-      estados: estado != null ? [estado.value] : null,
-    );
-    return fetchReportesFiltered(params);
-  }
-
   @override
   Future<Reporte?> fetchReporteById(String id) async {
     final intId = int.tryParse(id);

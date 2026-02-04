@@ -41,26 +41,6 @@ class UpdateReportUseCase {
   }
 }
 
-/// Use case para obtener reportes del piletero.
-class GetReportsUseCase {
-  GetReportsUseCase(this._reportRepository);
-
-  final ReportRepository _reportRepository;
-
-  /// Obtiene reportes con filtros opcionales.
-  Future<Result<List<Reporte>, Failure>> call({
-    DateTime? desde,
-    DateTime? hasta,
-    EstadoReporte? estado,
-  }) {
-    return _reportRepository.getReportes(
-      desde: desde,
-      hasta: hasta,
-      estado: estado,
-    );
-  }
-}
-
 /// Use case para obtener un reporte por ID.
 class GetReportByIdUseCase {
   GetReportByIdUseCase(this._reportRepository);
