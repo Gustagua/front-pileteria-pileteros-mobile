@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
-import 'medicion.dart';
+import 'report_medicion_item.dart';
 
 /// Estado del reporte.
 enum ReportStatus {

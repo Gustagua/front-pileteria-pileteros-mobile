@@ -6,9 +6,7 @@ import 'package:gustagua_core/gustagua_core.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../data/services/report_draft_service.dart';
-import '../../../../domain/entities/medicion.dart';
 import '../../../../domain/entities/photo_item.dart';
-import '../../../../domain/entities/producto_usado.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
 import '../../../../domain/services/task_scheduling_service.dart';

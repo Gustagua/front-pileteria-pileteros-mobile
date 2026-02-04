@@ -1,7 +1,5 @@
 import 'package:gustagua_core/gustagua_core.dart';
 
-import '../../domain/entities/medicion.dart';
-
 /// DataSource remoto para catálogos (Supabase).
 ///
 /// Maneja la comunicación con el servidor para obtener datos de catálogos.

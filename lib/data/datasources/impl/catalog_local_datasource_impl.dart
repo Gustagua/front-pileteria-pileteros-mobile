@@ -1,7 +1,5 @@
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive/hive.dart';
-
-import '../../../domain/entities/medicion.dart';
 import '../../../infra/logging/console_logger.dart';
 import '../../../infra/storage/adapters/adapters.dart';
 import '../catalog_datasource.dart';
@@ -371,6 +369,8 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       icono: m.icono,
       orden: m.orden,
       activo: m.activo,
+      createdAt: m.createdAt,
+      updatedAt: m.updatedAt,
     );
   }
 

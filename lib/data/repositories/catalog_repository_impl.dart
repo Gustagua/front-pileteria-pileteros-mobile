@@ -2,7 +2,6 @@ import 'package:gustagua_core/gustagua_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/core/result.dart';
-import '../../domain/entities/medicion.dart';
 import '../../domain/repositories/catalog_repository.dart';
 import '../../infra/logging/logger_port.dart';
 import '../datasources/catalog_datasource.dart';

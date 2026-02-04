@@ -1,7 +1,5 @@
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../../../domain/entities/medicion.dart';
 import '../../../infra/logging/logger_port.dart';
 import '../catalog_datasource.dart';
 
@@ -238,6 +236,9 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
         ),
         icono: j['icono'] as String?,
         orden: j['orden'] as int? ?? 0,
+        activo: j['activo'] as bool? ?? true,
+        createdAt: DateTime.parse(j['created_at'] as String),
+        updatedAt: DateTime.parse(j['updated_at'] as String),
       );
     }).toList();
 

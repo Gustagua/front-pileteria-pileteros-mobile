@@ -3,8 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
-
-import '../../../../domain/entities/medicion.dart';
 import '../../settings/settings.dart';
 import '../viewmodels/report_form_viewmodel.dart';
 
