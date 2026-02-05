@@ -4,7 +4,9 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../../../domain/repositories/report_repository.dart';
 import '../../../../infra/logging/console_logger.dart';
+import '../../../widgets/product_selector.dart';
 
 /// Vista de detalle de un reporte existente (solo lectura).
 /// 
@@ -39,6 +41,11 @@ class _ReportDetailViewState extends State<ReportDetailView> {
   Map<int, Item> _itemsMap = {};
   Map<int, Marca> _marcasMap = {};
   Map<int, Tarea> _tareasMap = {};
+  
+  // Para añadir productos
+  AddProductPermission? _addProductPermission;
+  bool _checkingPermission = false;
+  bool _addingProduct = false;
 
   @override
   void initState() {
@@ -46,6 +53,36 @@ class _ReportDetailViewState extends State<ReportDetailView> {
     _reporte = widget.reporte;
     _loadCatalogs();
     _loadFullReport();
+    _checkAddProductPermission();
+  }
+
+  /// Verifica si se puede agregar productos a este reporte.
+  Future<void> _checkAddProductPermission() async {
+    if (_reporte.id <= 0) return; // Skip para reportes locales
+    
+    setState(() => _checkingPermission = true);
+    
+    try {
+      final result = await sl.reportRepository.canAddProduct(_reporte.id);
+      if (mounted) {
+        result.when(
+          success: (permission) {
+            setState(() {
+              _addProductPermission = permission;
+              _checkingPermission = false;
+            });
+          },
+          failure: (_) {
+            setState(() => _checkingPermission = false);
+          },
+        );
+      }
+    } catch (e) {
+      _logger.warn('Error checking add product permission', ctx: {'error': e.toString()});
+      if (mounted) {
+        setState(() => _checkingPermission = false);
+      }
+    }
   }
 
   /// Carga catálogos locales para resolver nombres.
@@ -759,6 +796,8 @@ class _ReportDetailViewState extends State<ReportDetailView> {
 
   Widget _buildProductosCard(ThemeData theme) {
     final items = _reporte.items ?? [];
+    final canAdd = _addProductPermission?.canAdd ?? false;
+    final hoursLeft = _addProductPermission?.hoursRemaining;
 
     return Card(
       child: Padding(
@@ -770,18 +809,152 @@ class _ReportDetailViewState extends State<ReportDetailView> {
               children: [
                 Icon(Icons.inventory_2, color: theme.colorScheme.primary, size: 20),
                 const SizedBox(width: 8),
-                Text(
-                  'Productos utilizados',
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                Expanded(
+                  child: Text(
+                    'Productos utilizados',
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                  ),
                 ),
+                // Botón para agregar producto (si tiene permiso)
+                if (canAdd && !_checkingPermission)
+                  TextButton.icon(
+                    onPressed: _addingProduct ? null : _showAddProductDialog,
+                    icon: _addingProduct
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.add, size: 18),
+                    label: const Text('Agregar'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                if (_checkingPermission)
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
               ],
             ),
+            // Info de tiempo restante
+            if (canAdd && hoursLeft != null && hoursLeft > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Puedes agregar productos por ${hoursLeft.toStringAsFixed(1)}h más',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
-            ...items.map((item) => _buildProductoRow(theme, item)),
+            if (items.isEmpty)
+              Text(
+                'No se registraron productos',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                  fontStyle: FontStyle.italic,
+                ),
+              )
+            else
+              ...items.map((item) => _buildProductoRow(theme, item)),
           ],
         ),
       ),
     );
+  }
+
+  /// Muestra el diálogo para agregar un producto al reporte.
+  Future<void> _showAddProductDialog() async {
+    // Obtener listas de productos y marcas
+    final productos = _itemsMap.values.toList();
+    final marcas = _marcasMap.values.toList();
+
+    if (productos.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No hay productos disponibles')),
+        );
+      }
+      return;
+    }
+
+    final selection = await showProductSelector(
+      context: context,
+      productos: productos,
+      marcas: marcas,
+      title: 'Agregar producto al reporte',
+    );
+
+    if (selection == null || !mounted) return;
+
+    setState(() => _addingProduct = true);
+
+    try {
+      final result = await sl.reportRepository.addProductToReport(
+        AddProductData(
+          reporteId: _reporte.id,
+          itemId: selection.item.id,
+          cantidadUsada: selection.cantidad,
+          nombreSnapshot: selection.nombreSnapshot,
+          marcaSnapshot: selection.marcaSnapshot,
+        ),
+      );
+
+      if (mounted) {
+        result.when(
+          success: (_) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Producto "${selection.item.nombre}" agregado. Se sincronizará pronto.',
+                ),
+                backgroundColor: Colors.green,
+              ),
+            );
+            // Agregar el item localmente a la UI
+            setState(() {
+              final newItem = ReporteItem(
+                reporteId: _reporte.id,
+                itemId: selection.item.id,
+                cantidadUsada: selection.cantidad,
+                nombreSnapshot: selection.nombreSnapshot,
+                marcaSnapshot: selection.marcaSnapshot,
+              );
+              // Crear nueva lista con el item añadido
+              final currentItems = List<ReporteItem>.from(_reporte.items ?? []);
+              currentItems.add(newItem);
+              _reporte = _reporte.copyWithRelated(items: currentItems);
+            });
+          },
+          failure: (failure) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Error: ${failure.message}'),
+                backgroundColor: Colors.red,
+              ),
+            );
+          },
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _addingProduct = false);
+      }
+    }
   }
 
   Widget _buildProductoRow(ThemeData theme, ReporteItem item) {
