@@ -1,10 +1,12 @@
 import 'package:gustagua_core/gustagua_core.dart';
+import 'package:hive/hive.dart';
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/report_repository.dart';
 import '../../domain/repositories/queue_repository.dart';
 import '../../infra/logging/console_logger.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
+import '../../infra/sync/queue/models/add_product_queue_item.dart';
 import '../datasources/catalog_datasource.dart';
 import '../datasources/report_datasource.dart';
 
@@ -20,17 +22,23 @@ class ReportRepositoryImpl implements ReportRepository {
     required ReportLocalDataSource localDataSource,
     required QueueRepository queueRepository,
     required CatalogLocalDataSource catalogLocalDataSource,
+    required Box<AddProductQueueItem> addProductQueueBox,
+    required String Function() getUserId,
     ReportRemoteDataSource? remoteDataSource,
   })  : _localDataSource = localDataSource,
         _remoteDataSource = remoteDataSource,
         _queueRepository = queueRepository,
-        _catalogLocalDataSource = catalogLocalDataSource;
+        _catalogLocalDataSource = catalogLocalDataSource,
+        _addProductQueueBox = addProductQueueBox,
+        _getUserId = getUserId;
 
   final _logger = ConsoleLogger(tag: 'ReportRepo');
   final ReportLocalDataSource _localDataSource;
   final ReportRemoteDataSource? _remoteDataSource;
   final QueueRepository _queueRepository;
   final CatalogLocalDataSource _catalogLocalDataSource;
+  final Box<AddProductQueueItem> _addProductQueueBox;
+  final String Function() _getUserId;
 
   // Cache de catálogos para resolver nombres (lazy load)
   Map<int, Piscina>? _piscinasCache;
@@ -660,5 +668,90 @@ class ReportRepositoryImpl implements ReportRepository {
       cuentaNombre: original.cuentaNombre,
       pileteroNombre: original.pileteroNombre,
     );
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // AÑADIR PRODUCTOS A REPORTES EXISTENTES
+  // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<Result<AddProductPermission, Failure>> canAddProduct(
+    int reporteId,
+  ) async {
+    _logger.debug('canAddProduct', ctx: {'reporteId': reporteId});
+
+    if (_remoteDataSource == null) {
+      return const Result.failure(
+        NetworkFailure(message: 'Sin conexión al servidor'),
+      );
+    }
+
+    try {
+      final response = await _remoteDataSource!.canAddProductToReport(reporteId);
+      
+      final canAdd = response['can_add'] as bool? ?? false;
+      final reason = response['reason'] as String?;
+      final hoursRemaining = (response['hours_remaining'] as num?)?.toDouble();
+      final deadlineStr = response['deadline'] as String?;
+      
+      DateTime? deadline;
+      if (deadlineStr != null) {
+        deadline = DateTime.tryParse(deadlineStr);
+      }
+      
+      return Result.success(AddProductPermission(
+        canAdd: canAdd,
+        hoursRemaining: hoursRemaining,
+        deadline: deadline,
+        reason: reason,
+      ));
+    } catch (e, st) {
+      _logger.error('Error in canAddProduct', exception: e, stackTrace: st);
+      return Result.failure(
+        NetworkFailure(message: 'Error verificando permisos: ${e.toString()}'),
+      );
+    }
+  }
+
+  @override
+  Future<Result<void, Failure>> addProductToReport(AddProductData data) async {
+    _logger.debug('addProductToReport', ctx: {
+      'reporteId': data.reporteId,
+      'itemId': data.itemId,
+      'cantidad': data.cantidadUsada,
+    });
+
+    try {
+      final userId = _getUserId();
+      if (userId.isEmpty) {
+        return const Result.failure(
+          AuthFailure(message: 'Usuario no autenticado'),
+        );
+      }
+
+      // Crear item de cola
+      final queueItem = AddProductQueueItem.create(
+        reporteId: data.reporteId,
+        itemId: data.itemId,
+        cantidadUsada: data.cantidadUsada,
+        nombreSnapshot: data.nombreSnapshot,
+        marcaSnapshot: data.marcaSnapshot,
+        pileteroId: userId,
+      );
+
+      // Guardar en la cola
+      await _addProductQueueBox.put(queueItem.clientLocalId, queueItem);
+      
+      _logger.info('Producto encolado para agregar a reporte', ctx: {
+        'clientLocalId': queueItem.clientLocalId,
+        'reporteId': data.reporteId,
+        'itemId': data.itemId,
+      });
+
+      return const Result.success(null);
+    } catch (e, st) {
+      _logger.error('Error in addProductToReport', exception: e, stackTrace: st);
+      return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
   }
 }

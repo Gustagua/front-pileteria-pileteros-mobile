@@ -27,6 +27,11 @@ abstract interface class ReportRemoteDataSource {
   /// [localPath] es la ruta local de la imagen.
   /// Retorna la URL del storage.
   Future<String> uploadImage(String reporteId, String localPath);
+
+  /// Verifica si se puede agregar productos a un reporte existente.
+  ///
+  /// Llama a la función RPC `pileteria.can_add_product_to_report`.
+  Future<Map<String, dynamic>> canAddProductToReport(int reporteId);
 }
 
 /// DataSource local para reportes (Hive).

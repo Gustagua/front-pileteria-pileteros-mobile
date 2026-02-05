@@ -275,4 +275,14 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
 
     return publicUrl;
   }
+
+  @override
+  Future<Map<String, dynamic>> canAddProductToReport(int reporteId) async {
+    final response = await _supabase.schema('pileteria').rpc(
+      'can_add_product_to_report',
+      params: {'p_reporte_id': reporteId},
+    );
+    
+    return response as Map<String, dynamic>;
+  }
 }
