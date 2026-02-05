@@ -57,15 +57,6 @@ class ReportDraftService {
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     return '${piscinaId}_$timestamp';
   }
-
-  /// Parsea piscinaId desde una key de draft.
-  String? _parsePiscinaIdFromKey(String key) {
-    final parts = key.split('_');
-    if (parts.length >= 2) {
-      return parts[0];
-    }
-    return null;
-  }
   
   /// Verifica si la key es del día de hoy.
   bool _isKeyFromToday(String key) {

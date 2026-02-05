@@ -19,18 +19,6 @@ abstract interface class ReportRepository {
     ReporteQueryParams params,
   );
 
-  /// Obtiene reportes del piletero actual desde el servidor (legacy).
-  @Deprecated('Usar getReportesFiltered para filtros avanzados')
-  Future<Result<List<Reporte>, Failure>> getReportes({
-    DateTime? desde,
-    DateTime? hasta,
-    EstadoReporte? estado,
-    int offset = 0,
-    int limit = 20,
-    String orderBy = 'realizado_en',
-    bool ascending = false,
-  });
-
   /// Obtiene un reporte por ID (local o remoto).
   Future<Result<Reporte, Failure>> getReporteById(String id);
 
@@ -87,6 +75,22 @@ abstract interface class ReportRepository {
     String reporteId,
     String tareaId,
   );
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // AÑADIR PRODUCTOS A REPORTES EXISTENTES
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Verifica si se puede agregar productos a un reporte existente.
+  ///
+  /// Retorna información sobre si se puede agregar y cuánto tiempo queda.
+  /// Solo el piletero dueño puede agregar, y máximo 24h desde creación.
+  Future<Result<AddProductPermission, Failure>> canAddProduct(int reporteId);
+
+  /// Añade un producto a un reporte existente.
+  ///
+  /// El producto se encola para sincronización. El timestamp local se guarda
+  /// en `added_at` y el reporte se marca como no revisado.
+  Future<Result<void, Failure>> addProductToReport(AddProductData data);
 
   // ══════════════════════════════════════════════════════════════════════════
   // IMÁGENES
@@ -171,4 +175,52 @@ class ReporteTareaData {
   final String tareaId;
   final bool completada;
   final String? notas;
+}
+
+/// Permiso para agregar productos a un reporte existente.
+class AddProductPermission {
+  const AddProductPermission({
+    required this.canAdd,
+    this.hoursRemaining,
+    this.deadline,
+    this.reason,
+  });
+
+  /// Si se puede agregar productos.
+  final bool canAdd;
+
+  /// Horas restantes hasta que expire (si canAdd es true).
+  final double? hoursRemaining;
+
+  /// Fecha límite para agregar productos.
+  final DateTime? deadline;
+
+  /// Razón por la que no se puede agregar (si canAdd es false).
+  final String? reason;
+}
+
+/// Datos para agregar un producto a un reporte existente.
+class AddProductData {
+  const AddProductData({
+    required this.reporteId,
+    required this.itemId,
+    required this.cantidadUsada,
+    required this.nombreSnapshot,
+    required this.marcaSnapshot,
+  });
+
+  /// ID del reporte al que se añade el producto.
+  final int reporteId;
+
+  /// ID del producto de stock.
+  final int itemId;
+
+  /// Cantidad usada.
+  final double cantidadUsada;
+
+  /// Nombre del producto (snapshot).
+  final String nombreSnapshot;
+
+  /// Marca del producto (snapshot).
+  final String marcaSnapshot;
 }

@@ -203,7 +203,7 @@ class PushNotificationService {
     
     final plugin = FlutterLocalNotificationsPlugin();
     
-    final androidDetails = AndroidNotificationDetails(
+    const androidDetails = AndroidNotificationDetails(
       'gpg_push_channel',
       'Push Notifications',
       channelDescription: 'Notificaciones push de Gustagua',
@@ -218,7 +218,7 @@ class PushNotificationService {
       presentSound: true,
     );
     
-    final details = NotificationDetails(
+    const details = NotificationDetails(
       android: androidDetails,
       iOS: iosDetails,
     );

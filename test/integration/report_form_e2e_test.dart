@@ -44,7 +44,7 @@ const _testPiscinaId = '1'; // Piscina Principal del Hotel Sol
 const _testMedicionTipoPhId = 1;
 const _testMedicionTipoCloroId = 2;
 const _testMedicionTipoSalId = 3;
-const _testMedicionTipoProduccionId = 4;
+// _testMedicionTipoProduccionId = 4 - no usado actualmente
 const _testMedicionTipoTempId = 5;
 const _testTareaBarrefondoId = 1;
 const _testTareaSkimmersId = 2;
@@ -152,6 +152,7 @@ void main() {
   late SupabaseClient supabase;
   late Box<ReportDraftModel> draftsBox;
   late Box<QueueItemModel> queueBox;
+  // ignore: unused_local_variable - preparado para tests de draft
   late ReportDraftService draftService;
 
   final createdLocalIds = <String>[];

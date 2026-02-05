@@ -1,7 +1,6 @@
 import 'package:gustagua_core/gustagua_core.dart';
 
 import '../core/result.dart';
-import '../entities/medicion.dart';
 
 /// Interfaz para gestión de catálogos (piscinas, propiedades, tareas, etc).
 ///

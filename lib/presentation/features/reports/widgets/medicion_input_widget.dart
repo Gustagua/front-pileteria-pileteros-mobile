@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 
-import '../../../../domain/entities/medicion.dart';
-
 /// Widget para entrada de medición con visualización de estado por colores.
 ///
 /// Este widget es específico de GPGustagua y usa [MedicionTipo] del dominio.

@@ -23,6 +23,8 @@ import '../notifications/worker_notification_service.dart';
 import '../storage/adapters/adapters.dart';
 import '../storage/hive_config.dart';
 import '../storage/worker_supabase_client.dart';
+import 'queue/models/add_product_queue_item.dart';
+import 'queue/queue_status.dart';
 import 'queue_worker/connectivity_waiter.dart';
 import 'queue_worker/image_uploader.dart';
 
@@ -238,6 +240,13 @@ void _registerHiveAdapters() {
   if (!Hive.isAdapterRegistered(19)) {
     Hive.registerAdapter(DraftStatusAdapter());
   }
+  // AddProductQueueItem (69)
+  if (!Hive.isAdapterRegistered(64)) {
+    Hive.registerAdapter(QueueStatusAdapter());
+  }
+  if (!Hive.isAdapterRegistered(69)) {
+    Hive.registerAdapter(AddProductQueueItemAdapter());
+  }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -385,7 +394,12 @@ Future<bool> _processReportUploadTask() async {
       });
     }
 
-    // 10. Cerrar recursos
+    // 10. Procesar cola de productos añadidos a reportes existentes
+    final addProductResults = await _processAddProductQueue(supabase);
+    successCount += addProductResults.success;
+    failedCount += addProductResults.failed;
+
+    // 11. Cerrar recursos
     await queueBox.close();
     await mappingsBox.close();
 
@@ -407,6 +421,209 @@ Future<bool> _processReportUploadTask() async {
     );
     return false;
   }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ADD PRODUCT TO REPORT TASK
+// ══════════════════════════════════════════════════════════════════════════════
+
+/// Resultado del procesamiento de cola de productos añadidos.
+class _AddProductResult {
+  const _AddProductResult({required this.success, required this.failed});
+  final int success;
+  final int failed;
+}
+
+/// Procesa la cola de productos añadidos a reportes existentes.
+/// 
+/// Se ejecuta después de procesar la cola de reportes, usando la misma
+/// conexión Supabase ya autenticada.
+Future<_AddProductResult> _processAddProductQueue(SupabaseClient supabase) async {
+  try {
+    _workerLogger.info('Processing add_product queue');
+
+    // 1. Abrir box
+    final box = await Hive.openBox<AddProductQueueItem>(HiveBoxes.addProductQueue);
+    final pendingItems = _getPendingAddProductItems(box);
+
+    if (pendingItems.isEmpty) {
+      _workerLogger.debug('No pending add_product items');
+      await box.close();
+      return const _AddProductResult(success: 0, failed: 0);
+    }
+
+    _workerLogger.info('Found pending add_product items', ctx: {
+      'count': pendingItems.length,
+    });
+
+    var successCount = 0;
+    var failedCount = 0;
+
+    // 2. Procesar cada item
+    for (final item in pendingItems) {
+      try {
+        // Marcar como procesando
+        await _updateAddProductStatus(box, item, QueueStatus.processing);
+
+        // Llamar al RPC
+        final response = await supabase.schema('pileteria').rpc(
+          'add_product_to_report',
+          params: {
+            'p_reporte_id': item.reporteId,
+            'p_item_id': item.itemId,
+            'p_cantidad_usada': item.cantidadUsada,
+            'p_nombre_snapshot': item.nombreSnapshot,
+            'p_marca_snapshot': item.marcaSnapshot,
+            'p_added_at': item.addedAt.toIso8601String(),
+            'p_client_local_id': item.clientLocalId,
+          },
+        );
+
+        final result = response as Map<String, dynamic>?;
+        
+        if (result == null) {
+          throw Exception('Respuesta vacía del servidor');
+        }
+
+        final success = result['success'] as bool? ?? false;
+        
+        if (!success) {
+          final error = result['error'] as String? ?? 'UNKNOWN';
+          final message = result['message'] as String? ?? 'Error desconocido';
+          
+          // Errores permanentes (no reintentar)
+          if (error == 'NOT_OWNER' || 
+              error == 'EXPIRED' || 
+              error == 'REPORT_NOT_FOUND' ||
+              error == 'INVALID_ITEM') {
+            await _updateAddProductStatus(
+              box, 
+              item, 
+              QueueStatus.failed,
+              error: '$error: $message',
+            );
+            failedCount++;
+            _workerLogger.warn('AddProduct permanent failure', ctx: {
+              'clientLocalId': item.clientLocalId,
+              'error': error,
+            });
+            continue;
+          }
+          
+          // Otros errores: reintentar
+          throw Exception('$error: $message');
+        }
+
+        // Éxito: eliminar de la cola
+        await box.delete(item.key);
+        successCount++;
+        
+        final idempotent = result['idempotent'] as bool? ?? false;
+        _workerLogger.info('AddProduct success', ctx: {
+          'clientLocalId': item.clientLocalId,
+          'idempotent': idempotent,
+        });
+
+      } catch (e) {
+        // Error transitorio: programar retry
+        final newAttempt = item.attemptCount + 1;
+        final maxAttempts = 5;
+
+        if (newAttempt >= maxAttempts) {
+          await _updateAddProductStatus(
+            box, 
+            item, 
+            QueueStatus.failed,
+            error: 'Max attempts reached: $e',
+            attemptCount: newAttempt,
+          );
+          failedCount++;
+          _workerLogger.warn('AddProduct max attempts', ctx: {
+            'clientLocalId': item.clientLocalId,
+          });
+        } else {
+          // Backoff exponencial: 1m, 2m, 4m, 8m, 16m
+          final backoff = Duration(minutes: 1 << (newAttempt - 1));
+          final nextRetry = DateTime.now().add(backoff);
+          
+          await _updateAddProductStatus(
+            box, 
+            item, 
+            QueueStatus.retrying,
+            error: e.toString(),
+            attemptCount: newAttempt,
+            nextRetryAt: nextRetry,
+          );
+          _workerLogger.info('AddProduct will retry', ctx: {
+            'clientLocalId': item.clientLocalId,
+            'attempt': newAttempt,
+            'nextRetry': nextRetry.toIso8601String(),
+          });
+        }
+      }
+    }
+
+    await box.close();
+
+    _workerLogger.info('AddProduct queue complete', ctx: {
+      'success': successCount,
+      'failed': failedCount,
+    });
+
+    return _AddProductResult(success: successCount, failed: failedCount);
+
+  } catch (e, st) {
+    _workerLogger.error(
+      'Error processing add_product queue',
+      exception: e,
+      stackTrace: st,
+    );
+    return const _AddProductResult(success: 0, failed: 0);
+  }
+}
+
+/// Obtiene items pendientes de la cola de productos añadidos.
+List<AddProductQueueItem> _getPendingAddProductItems(Box<AddProductQueueItem> box) {
+  final items = <AddProductQueueItem>[];
+  final now = DateTime.now();
+
+  for (final key in box.keys) {
+    final item = box.get(key);
+    if (item == null) continue;
+
+    if (item.status == QueueStatus.pending) {
+      items.add(item);
+      continue;
+    }
+
+    if (item.status == QueueStatus.retrying) {
+      final nextRetry = item.nextRetryAt;
+      if (nextRetry == null || nextRetry.isBefore(now)) {
+        items.add(item);
+      }
+    }
+  }
+
+  items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+  return items;
+}
+
+/// Actualiza el estado de un item de la cola de productos añadidos.
+Future<void> _updateAddProductStatus(
+  Box<AddProductQueueItem> box,
+  AddProductQueueItem item,
+  QueueStatus status, {
+  String? error,
+  int? attemptCount,
+  DateTime? nextRetryAt,
+}) async {
+  final updated = item.copyWith(
+    status: status,
+    lastError: error,
+    attemptCount: attemptCount ?? item.attemptCount,
+    nextRetryAt: nextRetryAt,
+  );
+  await box.put(item.key, updated);
 }
 
 /// Factory para crear el repositorio de imágenes según el entorno.

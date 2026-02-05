@@ -3,14 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../../../../data/services/report_draft_service.dart';
-import '../../../../domain/entities/medicion.dart';
 import '../../../../domain/entities/photo_item.dart';
-import '../../../../domain/entities/producto_usado.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
+import '../../../../domain/services/photo_capture_service.dart';
 import '../../../../domain/services/task_scheduling_service.dart';
 import '../../../../infra/logging/console_logger.dart';
 import '../../../../infra/storage/adapters/report_draft_model.dart';
@@ -51,7 +49,7 @@ class ReportFormViewModel extends ChangeNotifier {
   final ReportRepository _reportRepository;
   final CatalogRepository _catalogRepository;
   final ReportDraftService _draftService;
-  final ImagePicker _imagePicker = ImagePicker();
+  final PhotoCaptureService _photoCaptureService = PhotoCaptureService();
   final ConsoleLogger _logger = ConsoleLogger(tag: 'ReportFormVM');
   final TaskSchedulingService _schedulingService = TaskSchedulingService();
   
@@ -169,14 +167,8 @@ class ReportFormViewModel extends ChangeNotifier {
   /// Estado de la piscina (0-4).
   int? get estadoPiscina => _estadoPiscina;
 
-  /// Lista de estados de piscina.
-  static const estadosPiscina = [
-    'Muy malo',
-    'Malo',
-    'Regular',
-    'Bueno',
-    'Excelente',
-  ];
+  /// Lista de estados de piscina (usa enum de core).
+  static List<String> get estadosPiscina => EstadoReporte.allLabels;
 
   /// Establece el estado de la piscina.
   void setEstadoPiscina(int? value) {
@@ -518,46 +510,32 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Toma una foto con la cámara.
   Future<void> takePhoto() async {
-    try {
-      final XFile? photo = await _imagePicker.pickImage(
-        source: ImageSource.camera,
-        preferredCameraDevice: CameraDevice.rear,
-        imageQuality: 85,
-      );
-      
-      if (photo != null) {
-        final photoItem = PhotoItem.create(
-          file: File(photo.path),
-          reportId: reporteId ?? 'draft_$piscinaId',
-        );
-        _fotos.add(photoItem);
-        _markChanged();
-      }
-    } catch (e) {
-      _errorMessage = 'Error al tomar foto: $e';
-      notifyListeners();
-    }
+    final result = await _photoCaptureService.takePhoto(
+      reportId: reporteId ?? 'draft_$piscinaId',
+    );
+    _handlePhotoCaptureResult(result);
   }
 
   /// Selecciona una foto de la galería.
   Future<void> pickPhoto() async {
-    try {
-      final XFile? photo = await _imagePicker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 85,
-      );
-      
-      if (photo != null) {
-        final photoItem = PhotoItem.create(
-          file: File(photo.path),
-          reportId: reporteId ?? 'draft_$piscinaId',
-        );
-        _fotos.add(photoItem);
+    final result = await _photoCaptureService.pickFromGallery(
+      reportId: reporteId ?? 'draft_$piscinaId',
+    );
+    _handlePhotoCaptureResult(result);
+  }
+
+  /// Maneja el resultado de captura de foto.
+  void _handlePhotoCaptureResult(PhotoCaptureResult result) {
+    switch (result) {
+      case PhotoCaptureSuccess(:final photo):
+        _fotos.add(photo);
         _markChanged();
-      }
-    } catch (e) {
-      _errorMessage = 'Error al seleccionar foto: $e';
-      notifyListeners();
+      case PhotoCaptureCancelled():
+        // Usuario canceló, no hacer nada
+        break;
+      case PhotoCaptureError(:final message):
+        _errorMessage = message;
+        notifyListeners();
     }
   }
 
@@ -657,45 +635,6 @@ class ReportFormViewModel extends ChangeNotifier {
       _state = ReportFormState.error;
       notifyListeners();
       return false;
-    }
-  }
-
-  // TODO(cleanup): Estos métodos ya no se usan con el nuevo DraftService.
-  // Mantener temporalmente para posible rollback.
-  // ignore: unused_element
-  Future<void> _saveItems(String reporteId) async {
-    // Guardar mediciones usando saveReporteItem
-    for (final entry in _medicionValues.entries) {
-      if (entry.value != null) {
-        await _reportRepository.saveReporteItem(
-          reporteId,
-          ReporteItemData(
-            propiedadId: entry.key,
-            valor: entry.value!,
-          ),
-        );
-      }
-    }
-
-    // Guardar tareas usando saveReporteTarea
-    for (final entry in _tareaCompletada.entries) {
-      await _reportRepository.saveReporteTarea(
-        reporteId,
-        ReporteTareaData(
-          tareaId: entry.key,
-          completada: entry.value,
-          notas: _tareaObservaciones[entry.key],
-        ),
-      );
-    }
-  }
-  
-  // ignore: unused_element
-  Future<void> _savePhotos(String reporteId) async {
-    // Guardar paths de fotos al draft local
-    // Las fotos reales se subirán al hacer submit
-    for (final foto in _fotos) {
-      await _reportRepository.addImage(reporteId, foto.path);
     }
   }
 
