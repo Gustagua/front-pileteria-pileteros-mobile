@@ -15,6 +15,7 @@ import '../sync/queue/queue_status.dart';
 import '../sync/queue/models/visita_queue_item.dart';
 import '../sync/queue/models/stock_usage_queue_item.dart';
 import '../sync/queue/models/notification_retry_item.dart';
+import '../sync/queue/models/add_product_queue_item.dart';
 import '../cache/visita_state_cache.dart';
 import '../cache/notification_local_cache.dart';
 
@@ -33,6 +34,7 @@ abstract class HiveBoxes {
   static const visitaQueue = 'visita_queue_box';
   static const stockUsageQueue = 'stock_usage_queue_box';
   static const notificationRetryQueue = 'notification_retry_queue_box';
+  static const addProductQueue = 'add_product_queue_box';
   
   // Caches locales (estado UI offline)
   static const visitaState = 'visita_state_box';
@@ -67,6 +69,7 @@ class HiveConfig {
   Box<VisitaQueueItem>? _visitaQueueBox;
   Box<StockUsageQueueItem>? _stockUsageQueueBox;
   Box<NotificationRetryItem>? _notificationRetryQueueBox;
+  Box<AddProductQueueItem>? _addProductQueueBox;
   
   // Caches locales (cifrados)
   Box<VisitaActiva>? _visitaStateBox;
@@ -88,6 +91,7 @@ class HiveConfig {
   Box<VisitaQueueItem> get visitaQueueBox => _visitaQueueBox!;
   Box<StockUsageQueueItem> get stockUsageQueueBox => _stockUsageQueueBox!;
   Box<NotificationRetryItem> get notificationRetryQueueBox => _notificationRetryQueueBox!;
+  Box<AddProductQueueItem> get addProductQueueBox => _addProductQueueBox!;
   
   // Getters para caches locales
   Box<VisitaActiva> get visitaStateBox => _visitaStateBox!;
@@ -232,6 +236,9 @@ class HiveConfig {
     if (!Hive.isAdapterRegistered(68)) {
       Hive.registerAdapter(NotificationBatchActionTypeAdapter());
     }
+    if (!Hive.isAdapterRegistered(69)) {
+      Hive.registerAdapter(AddProductQueueItemAdapter());
+    }
   }
 
   /// Abre boxes públicas (no cifradas).
@@ -272,6 +279,10 @@ class HiveConfig {
     );
     _notificationRetryQueueBox = await Hive.openBox<NotificationRetryItem>(
       HiveBoxes.notificationRetryQueue,
+      encryptionCipher: cipher,
+    );
+    _addProductQueueBox = await Hive.openBox<AddProductQueueItem>(
+      HiveBoxes.addProductQueue,
       encryptionCipher: cipher,
     );
     

@@ -19,6 +19,7 @@ import '../infra/network/connectivity_service.dart';
 import '../infra/notifications/notification_sync_service.dart';
 import '../infra/storage/adapters/adapters.dart';
 import '../infra/storage/hive_config.dart';
+import '../infra/sync/queue/models/add_product_queue_item.dart';
 import '../infra/sync/sync_engine.dart';
 import '../infra/sync/background_sync_service.dart';
 
@@ -65,6 +66,7 @@ class ServiceLocator {
   late final Box<dynamic> _configBox;
   late final Box<ReportDraftModel> _draftsBox;
   late final Box<QueueItemModel> _queueBox;
+  late final Box<AddProductQueueItem> _addProductQueueBox;
   late final Box<SessionModel> _sessionBox;
   late final Box<WorkerProfileModel> _profileBox;
   late final Box<dynamic> _mappingsBox;
@@ -231,6 +233,7 @@ class ServiceLocator {
       Hive.openBox<QueueItemModel>(HiveBoxes.queue), // report_queue_box
       Hive.openBox<dynamic>(HiveBoxes.mappings),
       _openDraftsBoxSafe(),
+      Hive.openBox<AddProductQueueItem>(HiveBoxes.addProductQueue),
     ]);
 
     _piscinasBox = results[0] as Box<PiscinaModel>;
@@ -249,6 +252,7 @@ class ServiceLocator {
     _queueBox = results[13] as Box<QueueItemModel>;
     _mappingsBox = results[14];
     _draftsBox = results[15] as Box<ReportDraftModel>;
+    _addProductQueueBox = results[16] as Box<AddProductQueueItem>;
   }
 
   /// Abre el box de drafts con manejo de corrupción.
@@ -375,6 +379,11 @@ class ServiceLocator {
     if (!Hive.isAdapterRegistered(43)) {
       Hive.registerAdapter(CachedProductoItemAdapter());
     }
+    
+    // Add Product Queue (69)
+    if (!Hive.isAdapterRegistered(69)) {
+      Hive.registerAdapter(AddProductQueueItemAdapter());
+    }
   }
 
   /// Datasources críticos para auth.
@@ -474,6 +483,8 @@ class ServiceLocator {
       queueRepository: _queueRepository,
       remoteDataSource: _reportRemoteDataSource,
       catalogLocalDataSource: _catalogLocalDataSource,
+      addProductQueueBox: _addProductQueueBox,
+      getUserId: () => _authRepository.currentUserId ?? '',
     );
 
     // Servicio centralizado de drafts
