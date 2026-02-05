@@ -99,8 +99,8 @@ void main() {
         localPath: any(named: 'localPath'),
         reportId: any(named: 'reportId'),
         index: any(named: 'index'),
-      )).thenAnswer((_) async => Result.failure(
-        const ImageTooLargeFailure(
+      )).thenAnswer((_) async => const Result.failure(
+        ImageTooLargeFailure(
           message: 'Imagen demasiado grande',
           actualSize: 20000000,
           maxSize: 10000000,
