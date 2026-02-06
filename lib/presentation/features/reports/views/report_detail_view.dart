@@ -53,17 +53,20 @@ class _ReportDetailViewState extends State<ReportDetailView> {
     _reporte = widget.reporte;
     _loadCatalogs();
     _loadFullReport();
-    _checkAddProductPermission();
+    // La verificación de permisos se hace después de cargar el reporte completo
   }
 
   /// Verifica si se puede agregar productos a este reporte.
   Future<void> _checkAddProductPermission() async {
-    if (_reporte.id <= 0) return; // Skip para reportes locales
+    if (_reporte.id <= 0) {
+      return; // Skip para reportes locales
+    }
     
     setState(() => _checkingPermission = true);
     
     try {
       final result = await sl.reportRepository.canAddProduct(_reporte.id);
+      
       if (mounted) {
         result.when(
           success: (permission) {
@@ -72,7 +75,10 @@ class _ReportDetailViewState extends State<ReportDetailView> {
               _checkingPermission = false;
             });
           },
-          failure: (_) {
+          failure: (failure) {
+            _logger.warn('Permission check failed', ctx: {
+              'message': failure.message,
+            });
             setState(() => _checkingPermission = false);
           },
         );
@@ -138,6 +144,8 @@ class _ReportDetailViewState extends State<ReportDetailView> {
               _reporte = fullReport;
               _isLoading = false;
             });
+            // Verificar permisos después de cargar el reporte completo
+            _checkAddProductPermission();
           },
           failure: (failure) {
             _logger.warn('Failed to load report', ctx: {
@@ -460,7 +468,8 @@ class _ReportDetailViewState extends State<ReportDetailView> {
           const SizedBox(height: 12),
           _buildObservacionesCard(theme),
         ],
-        if (_reporte.tieneItems) ...[
+        // Mostrar productos si hay items O si se pueden agregar
+        if (_reporte.tieneItems || (_addProductPermission?.canAdd ?? false)) ...[
           const SizedBox(height: 12),
           _buildProductosCard(theme),
         ],
