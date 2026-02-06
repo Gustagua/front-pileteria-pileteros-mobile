@@ -7,6 +7,12 @@ import 'package:hive/hive.dart';
 
 part 'visita_state_cache.g.dart';
 
+/// Duración máxima de una visita activa antes de auto-expirar.
+///
+/// Si el piletero no registra salida en este tiempo, la visita se
+/// considera expirada y se limpia del cache automáticamente.
+const _maxVisitaDuration = Duration(hours: 24);
+
 /// Estado de la visita activa guardado localmente.
 ///
 /// Esto es INDEPENDIENTE de la cola de sync. La cola maneja la subida
@@ -19,7 +25,6 @@ class VisitaActiva extends HiveObject {
     required this.cuentaNombre,
     required this.pileteroId,
     required this.entradaTimestamp,
-    this.observacionEntrada,
   });
 
   /// ID único de la visita (UUID, compartido con la cola).
@@ -42,7 +47,8 @@ class VisitaActiva extends HiveObject {
   @HiveField(4)
   final DateTime entradaTimestamp;
 
-  /// Observación de entrada (opcional).
+  /// HiveField(5) reservado (antes: observacionEntrada, eliminado).
+  /// Se mantiene para no romper deserialización de datos existentes.
   @HiveField(5)
   final String? observacionEntrada;
 
@@ -92,10 +98,21 @@ class VisitaStateCache {
   static const _key = 'visita_activa';
 
   /// Obtiene la visita activa actual, si existe.
-  VisitaActiva? get visitaActiva => _box.get(_key);
+  ///
+  /// Auto-expira visitas de más de 24h: si la entrada fue hace
+  /// más de [_maxVisitaDuration], se limpia automáticamente.
+  VisitaActiva? get visitaActiva {
+    final v = _box.get(_key);
+    if (v != null && v.duracion > _maxVisitaDuration) {
+      // Expirada: limpiar silenciosamente
+      _box.delete(_key);
+      return null;
+    }
+    return v;
+  }
 
-  /// Verifica si hay una visita activa.
-  bool get hasVisitaActiva => _box.containsKey(_key);
+  /// Verifica si hay una visita activa (no expirada).
+  bool get hasVisitaActiva => visitaActiva != null;
 
   /// ID de la visita activa (para vincular con la cola).
   String? get visitaActivaId => visitaActiva?.visitaId;
@@ -114,7 +131,6 @@ class VisitaStateCache {
     required String cuentaId,
     required String cuentaNombre,
     required String pileteroId,
-    String? observacion,
   }) async {
     if (hasVisitaActiva) {
       throw StateError(
@@ -129,7 +145,6 @@ class VisitaStateCache {
       cuentaNombre: cuentaNombre,
       pileteroId: pileteroId,
       entradaTimestamp: DateTime.now(),
-      observacionEntrada: observacion,
     );
 
     await _box.put(_key, visita);
