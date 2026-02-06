@@ -5,6 +5,9 @@ import 'package:provider/provider.dart';
 
 import '../../settings/settings.dart';
 import '../viewmodels/pools_list_viewmodel.dart';
+import '../viewmodels/visita_viewmodel.dart';
+import 'check_out_bottom_sheet.dart';
+import 'visita_active_card.dart';
 
 /// Vista de lista de piscinas de una cuenta.
 ///
@@ -81,36 +84,19 @@ class PoolsListViewState extends State<PoolsListView> {
 
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, result) async {
+      onPopInvokedWithResult: (didPop, result) {
         if (!didPop) {
-          final shouldPop = await _handleBackPress(viewModel);
-          if (shouldPop && context.mounted) {
-            Navigator.of(context).pop();
-          }
+          _showCheckOut(context, viewModel);
         }
       },
       child: Scaffold(
         appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () async {
-              final shouldPop = await _handleBackPress(viewModel);
-              if (shouldPop && context.mounted) {
-                Navigator.of(context).pop();
-              }
-            },
-          ),
+          automaticallyImplyLeading: false,
           title: Row(
             children: [
-              Icon(
-                Icons.pool,
-                color: theme.appBarTheme.foregroundColor,
-                size: 24,
-              ),
-              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Piscinas - ${widget.cuentaNombre}',
+                  widget.cuentaNombre,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -130,123 +116,72 @@ class PoolsListViewState extends State<PoolsListView> {
           ],
         ),
         body: _buildBody(context, theme, viewModel),
+        floatingActionButton: _buildCheckOutFab(context, theme, viewModel),
       ),
     );
   }
 
-  /// Maneja el botón back/gesto de retroceso.
-  /// 
-  /// Casos:
-  /// 1. Todos sin iniciar: salir sin preguntar
-  /// 2. Hay reportes en progreso: preguntar si descartar
-  /// 3. Algunos completados, otros sin iniciar: preguntar si salir sin terminar
-  /// 4. Todos completados: salir normalmente
-  Future<bool> _handleBackPress(PoolsListViewModel viewModel) async {
-    final inProgressCount = viewModel.inProgressCount;
-    final completedCount = viewModel.completedCount;
-    final totalPools = viewModel.piscinas.length;
+  /// FAB para registrar salida del hotel.
+  ///
+  /// Se muestra solo si hay una visita activa.
+  /// Si hay piletas pendientes o borradores, pide confirmación.
+  Widget? _buildCheckOutFab(
+    BuildContext context,
+    ThemeData theme,
+    PoolsListViewModel viewModel,
+  ) {
+    // Solo mostrar si hay VisitaViewModel con visita activa
+    final visitaVm = context.watch<VisitaViewModel>();
+    if (!visitaVm.hasVisitaActiva) return null;
 
-    // Caso 1: Todos los reportes en estado 0 (notStarted) - salir sin problemas
-    if (inProgressCount == 0 && completedCount == 0) {
-      return true; // Salir directamente
-    }
+    final allCompleted = viewModel.completedCount == viewModel.piscinas.length &&
+        viewModel.piscinas.isNotEmpty;
 
-    // Caso 2: Hay reportes en estado 1 (inProgress) - preguntar para descartar
-    if (inProgressCount > 0) {
-      final shouldDiscard = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Reportes en Progreso'),
-          content: Text(
-            'Tienes $inProgressCount reportes sin completar. '
-            '¿Qué deseas hacer?\n\n'
-            '• Continuar: Volver para terminar los reportes\n'
-            '• Descartar reportes: Eliminar todos los reportes en progreso',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: TextButton.styleFrom(
-                foregroundColor: Colors.red,
-              ),
-              child: const Text('Descartar reportes'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Continuar'),
-            ),
-          ],
+    return FloatingActionButton.extended(
+      onPressed: () => _showCheckOut(context, viewModel),
+      backgroundColor:
+          allCompleted ? GustaguaColors.success : GustaguaColors.primaryCyan,
+      icon: const Icon(Icons.logout_rounded),
+      label: const Text('Registrar Salida'),
+    );
+  }
+
+  /// Muestra el bottom sheet de salida.
+  Future<void> _showCheckOut(
+    BuildContext context,
+    PoolsListViewModel viewModel,
+  ) async {
+    final total = viewModel.piscinas.length;
+    final completed = viewModel.completedCount;
+    final drafts = viewModel.inProgressCount;
+    final pending = total - completed - drafts;
+
+    final success = await CheckOutBottomSheet.show(
+      context,
+      cuentaNombre: widget.cuentaNombre,
+      pendingPools: pending,
+      draftsCount: drafts,
+      completedCount: completed,
+      totalPools: total,
+    );
+
+    if (success && mounted) {
+      // Limpiar todos los drafts de la cuenta al registrar salida
+      await viewModel.clearAllDrafts();
+
+      // Salida registrada: mostrar snackbar y volver
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Salida registrada correctamente'),
+          backgroundColor: GustaguaColors.success,
+          duration: Duration(seconds: 2),
         ),
       );
-
-      if (shouldDiscard == true) {
-        // Limpiar TODOS los reportes (en progreso + completados)
-        await viewModel.clearAllDrafts();
-        // Recargar estados después de limpiar
-        await viewModel.refresh();
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Todos los reportes han sido descartados'),
-              backgroundColor: Colors.orange,
-              duration: Duration(seconds: 2),
-            ),
-          );
-        }
-        return true; // Permitir salir
-      }
-
-      return false; // No salir, continuar trabajando
+      // Navegar al home
+      if (!context.mounted) return;
+      Navigator.of(context).pop(true);
     }
-
-    // Caso 3: Algunos reportes completados y otros no iniciados
-    if (completedCount > 0 && completedCount < totalPools) {
-      final shouldExit = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Reportes Incompletos'),
-          content: Text(
-            'Has completado $completedCount de $totalPools reportes.\n'
-            '¿Deseas salir sin terminar los restantes?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: TextButton.styleFrom(
-                foregroundColor: Colors.red,
-              ),
-              child: const Text('Salir sin terminar'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Continuar'),
-            ),
-          ],
-        ),
-      );
-
-      if (shouldExit == true) {
-        // Limpiar TODOS los reportes antes de salir
-        await viewModel.clearAllDrafts();
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Reportes descartados'),
-              backgroundColor: Colors.orange,
-              duration: Duration(seconds: 2),
-            ),
-          );
-        }
-        return true; // Permitir salir
-      }
-
-      return false; // No salir, continuar trabajando
-    }
-
-    // Caso 4: Todos completados - salir normalmente
-    return true;
   }
 
   /// Badge que muestra el progreso del día (completados/total).
@@ -377,9 +312,14 @@ class PoolsListViewState extends State<PoolsListView> {
       onRefresh: viewModel.refresh,
       child: ListView.builder(
         padding: const EdgeInsets.all(GustaguaSpacing.md),
-        itemCount: viewModel.piscinas.length,
+        // +1 para la tarjeta de visita activa al inicio
+        itemCount: viewModel.piscinas.length + 1,
         itemBuilder: (context, index) {
-          final piscina = viewModel.piscinas[index];
+          // Primer item: tarjeta de visita activa
+          if (index == 0) {
+            return const VisitaActiveCard();
+          }
+          final piscina = viewModel.piscinas[index - 1];
           return _buildPoolCard(context, theme, piscina, viewModel);
         },
       ),
