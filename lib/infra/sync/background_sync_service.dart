@@ -24,7 +24,15 @@ import '../storage/adapters/adapters.dart';
 import '../storage/hive_config.dart';
 import '../storage/worker_supabase_client.dart';
 import 'queue/models/add_product_queue_item.dart';
+import 'queue/models/visita_queue_item.dart';
+import 'queue/models/stock_usage_queue_item.dart';
+import 'queue/models/notification_retry_item.dart';
+import 'queue/queue_orchestrator.dart';
 import 'queue/queue_status.dart';
+import 'queue/processors/add_product_processor.dart';
+import 'queue/processors/visita_processor.dart';
+import 'queue/processors/stock_usage_processor.dart';
+import 'queue/processors/notification_processor.dart';
 import 'queue_worker/connectivity_waiter.dart';
 import 'queue_worker/image_uploader.dart';
 
@@ -240,9 +248,19 @@ void _registerHiveAdapters() {
   if (!Hive.isAdapterRegistered(19)) {
     Hive.registerAdapter(DraftStatusAdapter());
   }
-  // AddProductQueueItem (69)
+  // QueueStatus (64)
   if (!Hive.isAdapterRegistered(64)) {
     Hive.registerAdapter(QueueStatusAdapter());
+  }
+  // Colas modulares
+  if (!Hive.isAdapterRegistered(60)) {
+    Hive.registerAdapter(VisitaQueueItemAdapter());
+  }
+  if (!Hive.isAdapterRegistered(61)) {
+    Hive.registerAdapter(StockUsageQueueItemAdapter());
+  }
+  if (!Hive.isAdapterRegistered(62)) {
+    Hive.registerAdapter(NotificationRetryItemAdapter());
   }
   if (!Hive.isAdapterRegistered(69)) {
     Hive.registerAdapter(AddProductQueueItemAdapter());
@@ -253,155 +271,164 @@ void _registerHiveAdapters() {
 // REPORT UPLOAD TASK
 // ══════════════════════════════════════════════════════════════════════════════
 
-/// Procesa la tarea de upload de reportes.
-/// 
-/// Usa ImageUploader para el manejo inteligente de imágenes con
-/// clasificación de errores (transitorios vs permanentes).
+/// Procesa la tarea de upload de reportes y colas modulares.
 Future<bool> _processReportUploadTask() async {
   try {
     _workerLogger.info('Processing report upload task');
 
-    // 1. Abrir queue box y verificar si hay pendientes
+    // 1. Verificar reportes legacy (todavía usa sistema viejo)
     final queueBox = await Hive.openBox<QueueItemModel>(HiveBoxes.queue);
-    final pendingItems = _getPendingItems(queueBox);
+    final pendingReports = _getPendingItems(queueBox);
+    _workerLogger.info('Found pending legacy reports', ctx: {'count': pendingReports.length});
 
-    _workerLogger.info('Found pending items', ctx: {'count': pendingItems.length});
-
-    if (pendingItems.isEmpty) {
+    // 2. Inicializar Supabase primero (necesario para orchestrator)
+    final supabase = await WorkerSupabaseClient.initialize();
+    if (supabase == null) {
+      _workerLogger.info('Could not authenticate - skipping all uploads');
       await queueBox.close();
+      return true; // No es error, simplemente no hay auth
+    }
+    _workerLogger.info('Authenticated successfully');
+
+    // 3. Crear orchestrator con todos los processors modulares
+    final orchestrator = QueueOrchestrator(logger: _workerLogger);
+    
+    // Registrar processors (se procesan en orden de prioridad)
+    orchestrator.registerAll([
+      AddProductProcessor(supabase: supabase, logger: _workerLogger),
+      VisitaProcessor(supabase: supabase, logger: _workerLogger),
+      StockUsageProcessor(supabase: supabase, logger: _workerLogger),
+      NotificationProcessor(supabase: supabase, logger: _workerLogger),
+    ]);
+
+    await orchestrator.initialize();
+
+    // 4. Verificar si hay items pendientes en CUALQUIER cola
+    final hasPendingModular = await orchestrator.hasAnyPending();
+    final totalPending = pendingReports.length + (hasPendingModular ? 1 : 0);
+
+    if (totalPending == 0) {
+      _workerLogger.info('No pending items in any queue');
+      await queueBox.close();
+      await orchestrator.dispose();
       return true;
     }
 
-    // 2. Inicializar notificaciones unificadas y mostrar estado inicial
+    // 5. Inicializar notificaciones
     await WorkerNotificationService.initialize();
     await WorkerNotificationService.showProgress(
       state: QueueNotificationState.waitingConnection,
-      total: pendingItems.length,
-      pendingCount: pendingItems.length,
+      total: totalPending,
+      pendingCount: totalPending,
     );
 
-    // 3. Esperar conexión con backoff inteligente
+    // 6. Esperar conexión
     final hasConnection = await ConnectivityWaiter().waitForConnection(
       timeout: const Duration(minutes: 5),
     );
 
     if (!hasConnection) {
       _workerLogger.warn('No connection after timeout, will retry later');
-      // Mostrar estado "sin conexión" en vez de cancelar silenciosamente
       await WorkerNotificationService.showProgress(
         state: QueueNotificationState.noConnection,
-        pendingCount: pendingItems.length,
+        pendingCount: totalPending,
       );
       await queueBox.close();
-      return false; // WorkManager reintentará
+      await orchestrator.dispose();
+      return false;
     }
-
-    // 4. Inicializar Supabase
-    final supabase = await WorkerSupabaseClient.initialize();
-    if (supabase == null) {
-      _workerLogger.info('Could not authenticate - skipping upload');
-      // Cancelar notificación - sin auth no podemos hacer nada
-      await WorkerNotificationService.cancelProgress();
-      await queueBox.close();
-      return true; // No es error, simplemente no hay auth
-    }
-
-    _workerLogger.info('Authenticated successfully');
-
-    // 5. Abrir boxes adicionales
-    final mappingsBox = await Hive.openBox<dynamic>(HiveBoxes.mappings);
-
-    // 6. Crear repositorio de imágenes según entorno
-    final imageUploadRepository = _createImageUploadRepository(supabase);
-
-    // 7. Procesar items - mostrar progreso inicial
-    await WorkerNotificationService.showProgress(
-      state: QueueNotificationState.uploading,
-      current: 0,
-      total: pendingItems.length,
-    );
 
     var successCount = 0;
     var failedCount = 0;
-    final completedIds = <String>[];
-    final skippedImages = <SkippedImage>[];
 
-    for (var i = 0; i < pendingItems.length; i++) {
-      final item = pendingItems[i];
+    // 7. Procesar reportes legacy (si hay)
+    if (pendingReports.isNotEmpty) {
+      final mappingsBox = await Hive.openBox<dynamic>(HiveBoxes.mappings);
+      final imageUploadRepository = _createImageUploadRepository(supabase);
 
-      // Actualizar progreso con el servicio unificado
       await WorkerNotificationService.showProgress(
         state: QueueNotificationState.uploading,
-        current: i + 1,
-        total: pendingItems.length,
+        current: 0,
+        total: totalPending,
       );
 
-      final result = await _processItem(
-        item: item,
-        queueBox: queueBox,
-        mappingsBox: mappingsBox,
-        imageUploadRepository: imageUploadRepository,
-        supabase: supabase,
-        onImagesSkipped: (skipped) => skippedImages.addAll(skipped),
-      );
+      final completedIds = <String>[];
+      final skippedImages = <SkippedImage>[];
 
-      switch (result) {
-        case _UploadSuccess(:final remoteId, :final alreadyExists):
-          successCount++;
-          completedIds.add(item.id);
-          _workerLogger.info('Upload success', ctx: {
-            'local_id': item.localId,
-            'remote_id': remoteId,
-            'already_exists': alreadyExists,
-          });
+      for (var i = 0; i < pendingReports.length; i++) {
+        final item = pendingReports[i];
 
-        case _UploadRetryLater(:final reason):
-          _workerLogger.debug('Will retry later', ctx: {
-            'local_id': item.localId,
-            'reason': reason,
-          });
+        await WorkerNotificationService.showProgress(
+          state: QueueNotificationState.uploading,
+          current: i + 1,
+          total: totalPending,
+        );
 
-        case _UploadPermanentFailure(:final reason):
-          failedCount++;
-          _workerLogger.warn('Permanent failure', ctx: {
-            'local_id': item.localId,
-            'reason': reason,
-          });
+        final result = await _processItem(
+          item: item,
+          queueBox: queueBox,
+          mappingsBox: mappingsBox,
+          imageUploadRepository: imageUploadRepository,
+          supabase: supabase,
+          onImagesSkipped: (skipped) => skippedImages.addAll(skipped),
+        );
+
+        switch (result) {
+          case _UploadSuccess(:final remoteId, :final alreadyExists):
+            successCount++;
+            completedIds.add(item.id);
+            _workerLogger.info('Upload success', ctx: {
+              'local_id': item.localId,
+              'remote_id': remoteId,
+              'already_exists': alreadyExists,
+            });
+
+          case _UploadRetryLater():
+            break;
+
+          case _UploadPermanentFailure():
+            failedCount++;
+        }
       }
+
+      for (final id in completedIds) {
+        await queueBox.delete(id);
+      }
+
+      if (skippedImages.isNotEmpty) {
+        _workerLogger.info('Images were skipped', ctx: {
+          'count': skippedImages.length,
+        });
+      }
+
+      await mappingsBox.close();
     }
 
-    // 7. Eliminar items completados de la cola
-    for (final id in completedIds) {
-      await queueBox.delete(id);
+    // 8. Procesar TODAS las colas modulares con orchestrator
+    final summaries = await orchestrator.processAll();
+    
+    // Agregar resultados
+    for (final summary in summaries) {
+      successCount += summary.successCount;
+      failedCount += summary.failureCount;
     }
 
-    // 8. Notificación final unificada
+    // Limpiar items completados
+    await orchestrator.cleanupAll();
+
+    // 9. Notificación final
     if (successCount > 0 || failedCount > 0) {
       await WorkerNotificationService.showResult(
         successCount: successCount,
         failedCount: failedCount,
       );
     } else {
-      // No hubo cambios, cancelar notificación de progreso
       await WorkerNotificationService.cancelProgress();
     }
 
-    // 9. Notificar imágenes omitidas (si hay)
-    if (skippedImages.isNotEmpty) {
-      _workerLogger.info('Images were skipped', ctx: {
-        'count': skippedImages.length,
-        'details': skippedImages.map((s) => '${s.localPath}: ${s.reason}').toList(),
-      });
-    }
-
-    // 10. Procesar cola de productos añadidos a reportes existentes
-    final addProductResults = await _processAddProductQueue(supabase);
-    successCount += addProductResults.success;
-    failedCount += addProductResults.failed;
-
-    // 11. Cerrar recursos
+    // 10. Cerrar recursos
     await queueBox.close();
-    await mappingsBox.close();
+    await orchestrator.dispose();
 
     _workerLogger.info('Upload complete', ctx: {
       'success_count': successCount,
@@ -421,209 +448,6 @@ Future<bool> _processReportUploadTask() async {
     );
     return false;
   }
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-// ADD PRODUCT TO REPORT TASK
-// ══════════════════════════════════════════════════════════════════════════════
-
-/// Resultado del procesamiento de cola de productos añadidos.
-class _AddProductResult {
-  const _AddProductResult({required this.success, required this.failed});
-  final int success;
-  final int failed;
-}
-
-/// Procesa la cola de productos añadidos a reportes existentes.
-/// 
-/// Se ejecuta después de procesar la cola de reportes, usando la misma
-/// conexión Supabase ya autenticada.
-Future<_AddProductResult> _processAddProductQueue(SupabaseClient supabase) async {
-  try {
-    _workerLogger.info('Processing add_product queue');
-
-    // 1. Abrir box
-    final box = await Hive.openBox<AddProductQueueItem>(HiveBoxes.addProductQueue);
-    final pendingItems = _getPendingAddProductItems(box);
-
-    if (pendingItems.isEmpty) {
-      _workerLogger.debug('No pending add_product items');
-      await box.close();
-      return const _AddProductResult(success: 0, failed: 0);
-    }
-
-    _workerLogger.info('Found pending add_product items', ctx: {
-      'count': pendingItems.length,
-    });
-
-    var successCount = 0;
-    var failedCount = 0;
-
-    // 2. Procesar cada item
-    for (final item in pendingItems) {
-      try {
-        // Marcar como procesando
-        await _updateAddProductStatus(box, item, QueueStatus.processing);
-
-        // Llamar al RPC
-        final response = await supabase.schema('pileteria').rpc(
-          'add_product_to_report',
-          params: {
-            'p_reporte_id': item.reporteId,
-            'p_item_id': item.itemId,
-            'p_cantidad_usada': item.cantidadUsada,
-            'p_nombre_snapshot': item.nombreSnapshot,
-            'p_marca_snapshot': item.marcaSnapshot,
-            'p_added_at': item.addedAt.toIso8601String(),
-            'p_client_local_id': item.clientLocalId,
-          },
-        );
-
-        final result = response as Map<String, dynamic>?;
-        
-        if (result == null) {
-          throw Exception('Respuesta vacía del servidor');
-        }
-
-        final success = result['success'] as bool? ?? false;
-        
-        if (!success) {
-          final error = result['error'] as String? ?? 'UNKNOWN';
-          final message = result['message'] as String? ?? 'Error desconocido';
-          
-          // Errores permanentes (no reintentar)
-          if (error == 'NOT_OWNER' || 
-              error == 'EXPIRED' || 
-              error == 'REPORT_NOT_FOUND' ||
-              error == 'INVALID_ITEM') {
-            await _updateAddProductStatus(
-              box, 
-              item, 
-              QueueStatus.failed,
-              error: '$error: $message',
-            );
-            failedCount++;
-            _workerLogger.warn('AddProduct permanent failure', ctx: {
-              'clientLocalId': item.clientLocalId,
-              'error': error,
-            });
-            continue;
-          }
-          
-          // Otros errores: reintentar
-          throw Exception('$error: $message');
-        }
-
-        // Éxito: eliminar de la cola
-        await box.delete(item.key);
-        successCount++;
-        
-        final idempotent = result['idempotent'] as bool? ?? false;
-        _workerLogger.info('AddProduct success', ctx: {
-          'clientLocalId': item.clientLocalId,
-          'idempotent': idempotent,
-        });
-
-      } catch (e) {
-        // Error transitorio: programar retry
-        final newAttempt = item.attemptCount + 1;
-        const maxAttempts = 5;
-
-        if (newAttempt >= maxAttempts) {
-          await _updateAddProductStatus(
-            box, 
-            item, 
-            QueueStatus.failed,
-            error: 'Max attempts reached: $e',
-            attemptCount: newAttempt,
-          );
-          failedCount++;
-          _workerLogger.warn('AddProduct max attempts', ctx: {
-            'clientLocalId': item.clientLocalId,
-          });
-        } else {
-          // Backoff exponencial: 1m, 2m, 4m, 8m, 16m
-          final backoff = Duration(minutes: 1 << (newAttempt - 1));
-          final nextRetry = DateTime.now().add(backoff);
-          
-          await _updateAddProductStatus(
-            box, 
-            item, 
-            QueueStatus.retrying,
-            error: e.toString(),
-            attemptCount: newAttempt,
-            nextRetryAt: nextRetry,
-          );
-          _workerLogger.info('AddProduct will retry', ctx: {
-            'clientLocalId': item.clientLocalId,
-            'attempt': newAttempt,
-            'nextRetry': nextRetry.toIso8601String(),
-          });
-        }
-      }
-    }
-
-    await box.close();
-
-    _workerLogger.info('AddProduct queue complete', ctx: {
-      'success': successCount,
-      'failed': failedCount,
-    });
-
-    return _AddProductResult(success: successCount, failed: failedCount);
-
-  } catch (e, st) {
-    _workerLogger.error(
-      'Error processing add_product queue',
-      exception: e,
-      stackTrace: st,
-    );
-    return const _AddProductResult(success: 0, failed: 0);
-  }
-}
-
-/// Obtiene items pendientes de la cola de productos añadidos.
-List<AddProductQueueItem> _getPendingAddProductItems(Box<AddProductQueueItem> box) {
-  final items = <AddProductQueueItem>[];
-  final now = DateTime.now();
-
-  for (final key in box.keys) {
-    final item = box.get(key);
-    if (item == null) continue;
-
-    if (item.status == QueueStatus.pending) {
-      items.add(item);
-      continue;
-    }
-
-    if (item.status == QueueStatus.retrying) {
-      final nextRetry = item.nextRetryAt;
-      if (nextRetry == null || nextRetry.isBefore(now)) {
-        items.add(item);
-      }
-    }
-  }
-
-  items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-  return items;
-}
-
-/// Actualiza el estado de un item de la cola de productos añadidos.
-Future<void> _updateAddProductStatus(
-  Box<AddProductQueueItem> box,
-  AddProductQueueItem item,
-  QueueStatus status, {
-  String? error,
-  int? attemptCount,
-  DateTime? nextRetryAt,
-}) async {
-  final updated = item.copyWith(
-    status: status,
-    lastError: error,
-    attemptCount: attemptCount ?? item.attemptCount,
-    nextRetryAt: nextRetryAt,
-  );
-  await box.put(item.key, updated);
 }
 
 /// Factory para crear el repositorio de imágenes según el entorno.
