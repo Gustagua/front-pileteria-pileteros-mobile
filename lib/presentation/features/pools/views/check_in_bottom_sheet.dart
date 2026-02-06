@@ -6,8 +6,7 @@ import '../viewmodels/visita_viewmodel.dart';
 
 /// Bottom sheet para registrar la entrada (check-in) a un hotel.
 ///
-/// Se muestra al seleccionar un hotel, antes de navegar a las piletas.
-/// Incluye un campo opcional para observaciones y botón de confirmar.
+/// Permite seleccionar la hora de entrada y confirmar.
 class CheckInBottomSheet extends StatefulWidget {
   const CheckInBottomSheet({
     super.key,
@@ -39,12 +38,12 @@ class CheckInBottomSheet extends StatefulWidget {
 }
 
 class _CheckInBottomSheetState extends State<CheckInBottomSheet> {
-  final _observacionController = TextEditingController();
+  late TimeOfDay _selectedTime;
 
   @override
-  void dispose() {
-    _observacionController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _selectedTime = TimeOfDay.now();
   }
 
   @override
@@ -101,19 +100,8 @@ class _CheckInBottomSheetState extends State<CheckInBottomSheet> {
               ),
               const SizedBox(height: GustaguaSpacing.lg),
 
-              // Campo de observación (opcional)
-              TextField(
-                controller: _observacionController,
-                decoration: InputDecoration(
-                  labelText: 'Observación (opcional)',
-                  hintText: 'Ej: Llegada con retraso por tráfico',
-                  border: const OutlineInputBorder(),
-                  prefixIcon: const Icon(Icons.note_outlined),
-                  enabled: !isProcesando,
-                ),
-                maxLines: 2,
-                textCapitalization: TextCapitalization.sentences,
-              ),
+              // Selector de hora
+              _buildTimePicker(context, theme, isProcesando),
               const SizedBox(height: GustaguaSpacing.lg),
 
               // Error message
@@ -184,12 +172,90 @@ class _CheckInBottomSheetState extends State<CheckInBottomSheet> {
     );
   }
 
+  Widget _buildTimePicker(
+    BuildContext context,
+    ThemeData theme,
+    bool isDisabled,
+  ) {
+    final formattedTime = _selectedTime.format(context);
+
+    return InkWell(
+      onTap: isDisabled ? null : () => _pickTime(context),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: GustaguaSpacing.md,
+          vertical: GustaguaSpacing.md,
+        ),
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: theme.colorScheme.outline.withValues(alpha: 0.5),
+          ),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.schedule, color: GustaguaColors.primaryCyan),
+            const SizedBox(width: GustaguaSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Hora de entrada',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color:
+                          theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    formattedTime,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.edit_outlined,
+              size: 20,
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickTime(BuildContext context) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _selectedTime,
+      helpText: 'Hora de entrada',
+    );
+    if (picked != null) {
+      setState(() => _selectedTime = picked);
+    }
+  }
+
+  DateTime _buildTimestamp() {
+    final now = DateTime.now();
+    return DateTime(
+      now.year,
+      now.month,
+      now.day,
+      _selectedTime.hour,
+      _selectedTime.minute,
+    );
+  }
+
   Future<void> _registrarEntrada() async {
     final viewModel = context.read<VisitaViewModel>();
-    final observacion = _observacionController.text.trim();
 
     final success = await viewModel.registrarEntrada(
-      observacion: observacion.isEmpty ? null : observacion,
+      timestamp: _buildTimestamp(),
     );
 
     if (success && mounted) {

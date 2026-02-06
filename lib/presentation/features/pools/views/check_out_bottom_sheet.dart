@@ -6,8 +6,8 @@ import '../viewmodels/visita_viewmodel.dart';
 
 /// Bottom sheet para registrar la salida (check-out) de un hotel.
 ///
-/// Se muestra al presionar el FAB de salida en la lista de piletas.
 /// Si hay piletas pendientes o borradores, pide confirmación primero.
+/// Permite seleccionar la hora de salida.
 class CheckOutBottomSheet extends StatefulWidget {
   const CheckOutBottomSheet({
     super.key,
@@ -60,7 +60,7 @@ class CheckOutBottomSheet extends StatefulWidget {
 }
 
 class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
-  final _observacionController = TextEditingController();
+  late TimeOfDay _selectedTime;
   bool _confirmed = false;
 
   bool get _needsConfirmation =>
@@ -69,14 +69,9 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
   @override
   void initState() {
     super.initState();
+    _selectedTime = TimeOfDay.now();
     // Si no necesita confirmación extra, ir directo al formulario de salida
     _confirmed = !_needsConfirmation;
-  }
-
-  @override
-  void dispose() {
-    _observacionController.dispose();
-    super.dispose();
   }
 
   @override
@@ -301,19 +296,8 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
         ),
         const SizedBox(height: GustaguaSpacing.md),
 
-        // Campo de observación
-        TextField(
-          controller: _observacionController,
-          decoration: InputDecoration(
-            labelText: 'Observación de salida (opcional)',
-            hintText: 'Ej: Todo en orden, revisión completa',
-            border: const OutlineInputBorder(),
-            prefixIcon: const Icon(Icons.note_outlined),
-            enabled: !isProcesando,
-          ),
-          maxLines: 2,
-          textCapitalization: TextCapitalization.sentences,
-        ),
+        // Selector de hora de salida
+        _buildTimePicker(context, theme, isProcesando),
         const SizedBox(height: GustaguaSpacing.lg),
 
         // Error
@@ -379,6 +363,85 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
     );
   }
 
+  Widget _buildTimePicker(
+    BuildContext context,
+    ThemeData theme,
+    bool isDisabled,
+  ) {
+    final formattedTime = _selectedTime.format(context);
+
+    return InkWell(
+      onTap: isDisabled ? null : () => _pickTime(context),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: GustaguaSpacing.md,
+          vertical: GustaguaSpacing.md,
+        ),
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: theme.colorScheme.outline.withValues(alpha: 0.5),
+          ),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.schedule, color: GustaguaColors.primaryCyan),
+            const SizedBox(width: GustaguaSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Hora de salida',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color:
+                          theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    formattedTime,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.edit_outlined,
+              size: 20,
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickTime(BuildContext context) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _selectedTime,
+      helpText: 'Hora de salida',
+    );
+    if (picked != null) {
+      setState(() => _selectedTime = picked);
+    }
+  }
+
+  DateTime _buildTimestamp() {
+    final now = DateTime.now();
+    return DateTime(
+      now.year,
+      now.month,
+      now.day,
+      _selectedTime.hour,
+      _selectedTime.minute,
+    );
+  }
+
   Widget _buildStatusRow(
     BuildContext context, {
     required IconData icon,
@@ -409,10 +472,9 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
 
   Future<void> _registrarSalida() async {
     final viewModel = context.read<VisitaViewModel>();
-    final observacion = _observacionController.text.trim();
 
     final success = await viewModel.registrarSalida(
-      observacion: observacion.isEmpty ? null : observacion,
+      timestamp: _buildTimestamp(),
     );
 
     if (success && mounted) {
