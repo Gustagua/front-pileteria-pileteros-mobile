@@ -10,4 +10,3 @@ export 'report_location_card.dart';
 export 'report_mediciones_card.dart';
 export 'report_observaciones_card.dart';
 export 'report_productos_card.dart';
-export 'report_tareas_card.dart';

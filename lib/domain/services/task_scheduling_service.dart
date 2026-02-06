@@ -108,7 +108,7 @@ class TaskSchedulingService {
         nextDate = DateTime(
           ultima.year,
           ultima.month + intervalo,
-          ultima.day,
+          tarea.diaDelMes ?? ultima.day,
           ultima.hour,
           ultima.minute,
         );
@@ -246,5 +246,46 @@ class TaskSchedulingService {
     }
 
     return groups;
+  }
+
+  /// Describe la frecuencia de una tarea en texto legible.
+  ///
+  /// Ejemplos: "Diaria", "Semanal (L-M-V)", "Cada 3 días", "Mensual (día 15)".
+  String? describeFrequency(TareaPiscina tarea) {
+    if (tarea.tipoFrecuencia == null) return null;
+
+    switch (tarea.tipoFrecuencia!) {
+      case TipoFrecuencia.diaria:
+        return 'Diaria';
+      case TipoFrecuencia.semanal:
+        final dias = _formatDiasSemana(tarea.diasSemana);
+        return dias != null ? 'Semanal ($dias)' : 'Semanal';
+      case TipoFrecuencia.bisemanal:
+        final dias = _formatDiasSemana(tarea.diasSemana);
+        return dias != null ? 'Bisemanal ($dias)' : 'Bisemanal';
+      case TipoFrecuencia.mensual:
+        final dia = tarea.diaDelMes;
+        return dia != null ? 'Mensual (día $dia)' : 'Mensual';
+      case TipoFrecuencia.cadaXDias:
+        return 'Cada ${tarea.intervalo} días';
+      case TipoFrecuencia.cadaXSemanas:
+        final dias = _formatDiasSemana(tarea.diasSemana);
+        final base = 'Cada ${tarea.intervalo} semanas';
+        return dias != null ? '$base ($dias)' : base;
+      case TipoFrecuencia.cadaXMeses:
+        final dia = tarea.diaDelMes;
+        final base = 'Cada ${tarea.intervalo} meses';
+        return dia != null ? '$base (día $dia)' : base;
+    }
+  }
+
+  /// Formatea los días de la semana como texto corto.
+  /// [0=Dom, 1=Lun, 2=Mar, 3=Mié, 4=Jue, 5=Vie, 6=Sáb]
+  String? _formatDiasSemana(List<int>? dias) {
+    if (dias == null || dias.isEmpty) return null;
+
+    const nombres = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    final sorted = [...dias]..sort();
+    return sorted.map((d) => nombres[d % 7]).join('-');
   }
 }

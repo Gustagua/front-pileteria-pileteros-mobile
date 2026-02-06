@@ -153,6 +153,9 @@ class _TareaItem extends StatelessWidget {
       tareaPiscina,
       DateTime.now(),
     );
+    final frequencyInfo = viewModel.schedulingService.describeFrequency(
+      tareaPiscina,
+    );
 
     return Container(
       margin: const EdgeInsets.only(bottom: GustaguaSpacing.xs),
@@ -167,9 +170,12 @@ class _TareaItem extends StatelessWidget {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (schedulingInfo != null)
+            if (schedulingInfo != null || frequencyInfo != null)
               Text(
-                schedulingInfo,
+                [
+                  if (schedulingInfo != null) schedulingInfo,
+                  if (frequencyInfo != null) frequencyInfo,
+                ].join(' · '),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: isOverdue
                       ? GustaguaColors.error
