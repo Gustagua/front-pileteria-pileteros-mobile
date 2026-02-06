@@ -122,8 +122,8 @@ class VisitaViewModel extends ChangeNotifier {
 
   /// Registra la entrada (check-in) al hotel.
   ///
-  /// [observacion] Nota opcional del piletero.
-  Future<bool> registrarEntrada({String? observacion}) async {
+  /// [timestamp] Momento del check-in (por defecto `DateTime.now()`).
+  Future<bool> registrarEntrada({DateTime? timestamp}) async {
     if (_state == VisitaUiState.procesando) return false;
 
     _state = VisitaUiState.procesando;
@@ -132,19 +132,18 @@ class VisitaViewModel extends ChangeNotifier {
 
     try {
       final visitaId = _uuid.v4();
-      final now = DateTime.now();
+      final ts = timestamp ?? DateTime.now();
 
       await _visitaRepository.registrarEntrada(
         visitaId: visitaId,
         pileteroId: _pileteroId,
         cuentaId: _cuentaId,
         cuentaNombre: _cuentaNombre,
-        timestamp: now,
-        observacion: observacion,
+        timestamp: ts,
       );
 
       _visitaId = visitaId;
-      _entradaTimestamp = now;
+      _entradaTimestamp = ts;
       _state = VisitaUiState.visitaActiva;
 
       _logger.info('Entrada registrada', ctx: {
@@ -173,8 +172,8 @@ class VisitaViewModel extends ChangeNotifier {
 
   /// Registra la salida (check-out) del hotel.
   ///
-  /// [observacion] Nota opcional del piletero.
-  Future<bool> registrarSalida({String? observacion}) async {
+  /// [timestamp] Momento del check-out (por defecto `DateTime.now()`).
+  Future<bool> registrarSalida({DateTime? timestamp}) async {
     if (_state == VisitaUiState.procesando) return false;
     if (_visitaId == null) return false;
 
@@ -186,8 +185,7 @@ class VisitaViewModel extends ChangeNotifier {
       await _visitaRepository.registrarSalida(
         visitaId: _visitaId!,
         pileteroId: _pileteroId,
-        timestamp: DateTime.now(),
-        observacion: observacion,
+        timestamp: timestamp ?? DateTime.now(),
       );
 
       _logger.info('Salida registrada', ctx: {

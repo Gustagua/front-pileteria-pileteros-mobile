@@ -36,7 +36,6 @@ class VisitaQueueItem extends HiveObject {
   factory VisitaQueueItem.entrada({
     required String pileteroId,
     required String cuentaId,
-    String? observacion,
     double? latitud,
     double? longitud,
     int? precisionMetros,
@@ -49,7 +48,6 @@ class VisitaQueueItem extends HiveObject {
       cuentaId: cuentaId,
       tipo: 'entrada',
       timestamp: DateTime.now(),
-      observacion: observacion,
       latitud: latitud,
       longitud: longitud,
       precisionMetros: precisionMetros,
@@ -61,7 +59,6 @@ class VisitaQueueItem extends HiveObject {
     required String visitaId, // El mismo que la entrada
     required String pileteroId,
     required String cuentaId,
-    String? observacion,
     double? latitud,
     double? longitud,
     int? precisionMetros,
@@ -73,7 +70,6 @@ class VisitaQueueItem extends HiveObject {
       cuentaId: cuentaId,
       tipo: 'salida',
       timestamp: DateTime.now(),
-      observacion: observacion,
       latitud: latitud,
       longitud: longitud,
       precisionMetros: precisionMetros,
@@ -104,7 +100,8 @@ class VisitaQueueItem extends HiveObject {
   @HiveField(5)
   final DateTime timestamp;
 
-  /// Observaciones opcionales.
+  /// HiveField(6) reservado (antes: observacion, eliminado).
+  /// Se mantiene para no romper deserialización de items existentes.
   @HiveField(6)
   final String? observacion;
 

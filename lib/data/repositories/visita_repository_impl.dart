@@ -75,7 +75,6 @@ class VisitaRepositoryImpl implements VisitaRepository {
     String? cuentaNombre,
     double? latitud,
     double? longitud,
-    String? observacion,
   }) async {
     _logger.info('registrarEntrada', ctx: {
       'visitaId': visitaId,
@@ -93,7 +92,6 @@ class VisitaRepositoryImpl implements VisitaRepository {
         timestamp: timestamp,
         latitud: latitud,
         longitud: longitud,
-        observacion: observacion,
       );
 
       await _supabase.from('pileteria.ingresos').insert(ingreso.toJson());
@@ -117,7 +115,6 @@ class VisitaRepositoryImpl implements VisitaRepository {
     required DateTime timestamp,
     double? latitud,
     double? longitud,
-    String? observacion,
   }) async {
     _logger.info('registrarSalida', ctx: {
       'visitaId': visitaId,
@@ -144,7 +141,6 @@ class VisitaRepositoryImpl implements VisitaRepository {
         timestamp: timestamp,
         latitud: latitud,
         longitud: longitud,
-        observacion: observacion,
       );
 
       await _supabase.from('pileteria.ingresos').insert(ingreso.toJson());

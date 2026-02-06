@@ -21,7 +21,6 @@ abstract interface class VisitaRepository {
   /// - [cuentaId] ID de la cuenta/hotel.
   /// - [timestamp] Momento del check-in.
   /// - [latitud], [longitud] Ubicación GPS opcional.
-  /// - [observacion] Nota opcional.
   ///
   /// Retorna el [Ingreso] creado.
   Future<Ingreso> registrarEntrada({
@@ -32,7 +31,6 @@ abstract interface class VisitaRepository {
     String? cuentaNombre,
     double? latitud,
     double? longitud,
-    String? observacion,
   });
 
   /// Registra una salida (check-out) de la visita activa.
@@ -41,7 +39,6 @@ abstract interface class VisitaRepository {
   /// - [pileteroId] ID del piletero.
   /// - [timestamp] Momento del check-out.
   /// - [latitud], [longitud] Ubicación GPS opcional.
-  /// - [observacion] Nota opcional.
   ///
   /// Retorna el [Ingreso] de salida creado.
   Future<Ingreso> registrarSalida({
@@ -50,7 +47,6 @@ abstract interface class VisitaRepository {
     required DateTime timestamp,
     double? latitud,
     double? longitud,
-    String? observacion,
   });
 
   /// Obtiene el historial de visitas del piletero.

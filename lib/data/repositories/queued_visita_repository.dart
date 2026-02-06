@@ -71,7 +71,6 @@ class QueuedVisitaRepository implements VisitaRepository {
             cuentaId: cached.cuentaId,
             tipo: IngresoTipo.entrada,
             timestamp: cached.entradaTimestamp,
-            observacion: cached.observacionEntrada,
             registradoOffline: true,
           ),
         );
@@ -139,7 +138,6 @@ class QueuedVisitaRepository implements VisitaRepository {
     String? cuentaNombre,
     double? latitud,
     double? longitud,
-    String? observacion,
   }) async {
     // Verificar que no hay visita activa
     if (_localCache.hasVisitaActiva) {
@@ -155,14 +153,11 @@ class QueuedVisitaRepository implements VisitaRepository {
     });
 
     // 1. Guardar en cache local (UI optimista)
-    // Nota: Necesitamos el nombre de la cuenta para el cache
-    // Por ahora usamos cuentaId, el nombre se actualizará cuando se sincronice
     await _localCache.registrarEntrada(
       visitaId: visitaId,
       cuentaId: cuentaId,
       cuentaNombre: cuentaNombre ?? cuentaId,
       pileteroId: pileteroId,
-      observacion: observacion,
     );
 
     // 2. Intentar registrar en remoto
@@ -175,7 +170,6 @@ class QueuedVisitaRepository implements VisitaRepository {
         timestamp: timestamp,
         latitud: latitud,
         longitud: longitud,
-        observacion: observacion,
       );
 
       _logger.info('Entrada registrada exitosamente en servidor');
@@ -191,7 +185,6 @@ class QueuedVisitaRepository implements VisitaRepository {
         cuentaId: cuentaId,
         latitud: latitud,
         longitud: longitud,
-        observacion: observacion,
       );
       await _queueBox.put(queueItem.clientLocalId, queueItem);
 
@@ -205,7 +198,6 @@ class QueuedVisitaRepository implements VisitaRepository {
         timestamp: timestamp,
         latitud: latitud,
         longitud: longitud,
-        observacion: observacion,
         registradoOffline: true,
       );
     }
@@ -218,7 +210,6 @@ class QueuedVisitaRepository implements VisitaRepository {
     required DateTime timestamp,
     double? latitud,
     double? longitud,
-    String? observacion,
   }) async {
     // Verificar que hay visita activa con ese ID
     if (!_localCache.hasVisitaActiva ||
@@ -247,7 +238,6 @@ class QueuedVisitaRepository implements VisitaRepository {
         timestamp: timestamp,
         latitud: latitud,
         longitud: longitud,
-        observacion: observacion,
       );
 
       _logger.info('Salida registrada exitosamente en servidor', ctx: {
@@ -266,7 +256,6 @@ class QueuedVisitaRepository implements VisitaRepository {
         cuentaId: cuentaId,
         latitud: latitud,
         longitud: longitud,
-        observacion: observacion,
       );
       await _queueBox.put(queueItem.clientLocalId, queueItem);
 
@@ -280,7 +269,6 @@ class QueuedVisitaRepository implements VisitaRepository {
         timestamp: timestamp,
         latitud: latitud,
         longitud: longitud,
-        observacion: observacion,
         registradoOffline: true,
       );
     }
