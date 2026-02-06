@@ -609,153 +609,202 @@ class _NotificationTileState extends State<_NotificationTile> {
           },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.symmetric(
-              horizontal: GustaguaSpacing.md,
-              vertical: GustaguaSpacing.sm,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Fila principal
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Indicador de estado: punto de color si no leída, doble tilde si leída
-                    SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: isUnread
-                          ? Container(
-                              width: 8,
-                              height: 8,
-                              margin: const EdgeInsets.only(top: 6, left: 6),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: _getPriorityColor(notification.priority),
-                              ),
-                            )
-                          : Icon(
-                              Icons.done_all,
-                              size: 16,
-                              color: _getPriorityColor(notification.priority)
-                                  .withValues(alpha: 0.7),
-                            ),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Barra de color de prioridad (siempre visible)
+                  Container(
+                    width: 4,
+                    decoration: BoxDecoration(
+                      color: _getPriorityColor(notification.priority),
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(4),
+                        bottomLeft: Radius.circular(4),
+                      ),
                     ),
-                    const SizedBox(width: 4),
+                  ),
 
-                    // Ícono de categoría
-                    _CategoryIcon(category: notification.category),
-
-                    const SizedBox(width: GustaguaSpacing.sm),
-
-                    // Contenido
-                    Expanded(
+                  // Contenido principal
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: GustaguaSpacing.md,
+                        vertical: GustaguaSpacing.sm,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Título (siempre visible)
-                          Text(
-                            notification.title,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight:
-                                  isUnread ? FontWeight.bold : FontWeight.normal,
-                            ),
-                          ),
-
-                          const SizedBox(height: 4),
-
-                          // Body - solo mostrar si está expandido o si es corto
-                          if (_needsExpansion) ...[
-                            AnimatedCrossFade(
-                              firstChild: Text(
-                                notification.body,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              secondChild: Text(
-                                notification.body,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                              crossFadeState: _isExpanded
-                                  ? CrossFadeState.showSecond
-                                  : CrossFadeState.showFirst,
-                              duration: const Duration(milliseconds: 200),
-                            ),
-                          ] else ...[
-                            // Body corto - mostrar completo siempre
-                            Text(
-                              notification.body,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-
-                          const SizedBox(height: 4),
-
-                          // Tiempo y categoría
+                          // Fila principal: icono categoría + contenido
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                _formatTimeAgo(notification.createdAt),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant
-                                      .withValues(alpha: 0.7),
+                              // Ícono de categoría
+                              _CategoryIcon(category: notification.category),
+
+                              const SizedBox(width: GustaguaSpacing.sm),
+
+                              // Contenido
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    // Título
+                                    Text(
+                                      notification.title,
+                                      style: theme.textTheme.titleSmall
+                                          ?.copyWith(
+                                        fontWeight: isUnread
+                                            ? FontWeight.bold
+                                            : FontWeight.normal,
+                                      ),
+                                    ),
+
+                                    const SizedBox(height: 4),
+
+                                    // Body
+                                    if (_needsExpansion) ...[
+                                      AnimatedCrossFade(
+                                        firstChild: Text(
+                                          notification.body,
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                            color: theme.colorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        secondChild: Text(
+                                          notification.body,
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                            color: theme.colorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                        ),
+                                        crossFadeState: _isExpanded
+                                            ? CrossFadeState.showSecond
+                                            : CrossFadeState.showFirst,
+                                        duration:
+                                            const Duration(milliseconds: 200),
+                                      ),
+                                    ] else ...[
+                                      Text(
+                                        notification.body,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                          color: theme
+                                              .colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+
+                                    const SizedBox(height: 4),
+
+                                    // Tiempo y categoría
+                                    Row(
+                                      children: [
+                                        Text(
+                                          _formatTimeAgo(
+                                              notification.createdAt),
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                            color: theme.colorScheme
+                                                .onSurfaceVariant
+                                                .withValues(alpha: 0.7),
+                                          ),
+                                        ),
+                                        if (notification.category !=
+                                            null) ...[
+                                          const SizedBox(width: 8),
+                                          Container(
+                                            padding:
+                                                const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: theme.colorScheme
+                                                  .surfaceContainerHighest,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                            child: Text(
+                                              notification.category!,
+                                              style:
+                                                  theme.textTheme.labelSmall,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+
+                                    // Botón "Más información" (expandido + action_url)
+                                    if (_isExpanded &&
+                                        notification.actionUrl != null) ...[
+                                      const SizedBox(
+                                          height: GustaguaSpacing.sm),
+                                      OutlinedButton.icon(
+                                        onPressed: () {
+                                          // TODO: Navegar a action_url
+                                        },
+                                        icon: const Icon(Icons.open_in_new,
+                                            size: 16),
+                                        label:
+                                            const Text('Más información'),
+                                        style: OutlinedButton.styleFrom(
+                                          visualDensity:
+                                              VisualDensity.compact,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
-                              if (notification.category != null) ...[
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.surfaceContainerHighest,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    notification.category!,
-                                    style: theme.textTheme.labelSmall,
-                                  ),
-                                ),
-                              ],
+
+                              // Columna derecha: expand/collapse + indicador leído
+                              Column(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  // Indicador de expandir/contraer
+                                  if (_needsExpansion)
+                                    Icon(
+                                      _isExpanded
+                                          ? Icons.expand_less
+                                          : Icons.expand_more,
+                                      size: 20,
+                                      color: theme
+                                          .colorScheme.onSurfaceVariant
+                                          .withValues(alpha: 0.5),
+                                    )
+                                  else
+                                    const SizedBox(width: 20),
+
+                                  const SizedBox(height: 4),
+
+                                  // Doble tilde (leído)
+                                  if (!isUnread)
+                                    Icon(
+                                      Icons.done_all,
+                                      size: 16,
+                                      color: _getPriorityColor(
+                                              notification.priority)
+                                          .withValues(alpha: 0.7),
+                                    )
+                                  else
+                                    const SizedBox(height: 16),
+                                ],
+                              ),
                             ],
                           ),
-
-                          // Más información (solo si existe action_url y está expandido)
-                          if (_isExpanded && notification.actionUrl != null) ...[
-                            const SizedBox(height: GustaguaSpacing.sm),
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                // TODO: Navegar a action_url
-                              },
-                              icon: const Icon(Icons.open_in_new, size: 16),
-                              label: const Text('Más información'),
-                              style: OutlinedButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                     ),
-
-                    // Indicador de expandir/contraer - solo si es necesario
-                    if (_needsExpansion)
-                      Icon(
-                        _isExpanded ? Icons.expand_less : Icons.expand_more,
-                        size: 20,
-                        color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                      ),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -784,6 +833,7 @@ class _CategoryIcon extends StatelessWidget {
       'tareas' => (Icons.task_alt, GustaguaColors.warning),
       'reportes' => (Icons.description, GustaguaColors.success),
       'stock' => (Icons.inventory, GustaguaColors.primaryCyan),
+      'visitas' => (Icons.login_rounded, GustaguaColors.primaryCyan),
       'system' => (Icons.settings, GustaguaColors.primaryDarkCyan),
       _ => (Icons.notifications, GustaguaColors.primaryCyan),
     };
