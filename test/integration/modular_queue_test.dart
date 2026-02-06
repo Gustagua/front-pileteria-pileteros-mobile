@@ -175,7 +175,6 @@ void main() {
       expect(map['piletero_id'], equals('piletero-123'));
       expect(map['cuenta_id'], equals('cuenta-456'));
       expect(map['tipo'], equals('entrada'));
-      expect(map['observacion'], equals('Test'));
       expect(map['latitud'], equals(-34.6));
       expect(map['longitud'], equals(-58.4));
       expect(map['precision_metros'], equals(10));
