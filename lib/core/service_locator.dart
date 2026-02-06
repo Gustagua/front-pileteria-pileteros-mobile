@@ -512,6 +512,7 @@ class ServiceLocator {
       remoteDataSource: _reportRemoteDataSource,
       catalogLocalDataSource: _catalogLocalDataSource,
       addProductQueueBox: _addProductQueueBox,
+      backgroundSyncService: _backgroundSyncService,
       getUserId: () => _authRepository.currentUserId ?? '',
     );
 

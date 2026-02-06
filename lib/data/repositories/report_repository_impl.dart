@@ -6,6 +6,7 @@ import '../../domain/repositories/report_repository.dart';
 import '../../domain/repositories/queue_repository.dart';
 import '../../infra/logging/console_logger.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
+import '../../infra/sync/background_sync_service.dart';
 import '../../infra/sync/queue/models/add_product_queue_item.dart';
 import '../datasources/catalog_datasource.dart';
 import '../datasources/report_datasource.dart';
@@ -23,6 +24,7 @@ class ReportRepositoryImpl implements ReportRepository {
     required QueueRepository queueRepository,
     required CatalogLocalDataSource catalogLocalDataSource,
     required Box<AddProductQueueItem> addProductQueueBox,
+    required BackgroundSyncService backgroundSyncService,
     required String Function() getUserId,
     ReportRemoteDataSource? remoteDataSource,
   })  : _localDataSource = localDataSource,
@@ -30,6 +32,7 @@ class ReportRepositoryImpl implements ReportRepository {
         _queueRepository = queueRepository,
         _catalogLocalDataSource = catalogLocalDataSource,
         _addProductQueueBox = addProductQueueBox,
+        _backgroundSyncService = backgroundSyncService,
         _getUserId = getUserId;
 
   final _logger = ConsoleLogger(tag: 'ReportRepo');
@@ -38,6 +41,7 @@ class ReportRepositoryImpl implements ReportRepository {
   final QueueRepository _queueRepository;
   final CatalogLocalDataSource _catalogLocalDataSource;
   final Box<AddProductQueueItem> _addProductQueueBox;
+  final BackgroundSyncService _backgroundSyncService;
   final String Function() _getUserId;
 
   // Cache de catálogos para resolver nombres (lazy load)
@@ -746,6 +750,10 @@ class ReportRepositoryImpl implements ReportRepository {
         'reporteId': data.reporteId,
         'itemId': data.itemId,
       });
+
+      // Programar sincronización inmediata
+      await _backgroundSyncService.scheduleImmediateSync();
+      _logger.debug('Scheduled immediate sync for add_product queue');
 
       return const Result.success(null);
     } catch (e, st) {
