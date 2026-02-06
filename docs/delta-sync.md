@@ -281,7 +281,30 @@ class FallbackSyncWorker {
 
 ---
 
-## 10. Canales Realtime
+## 10. Catálogos con Triggers
+
+Todos los catálogos que usa GPG Mobile tienen triggers de delta sync:
+
+| Catálogo | Tabla | PK | Trigger |
+|----------|-------|-----|---------|
+| `piscinas` | `pileteria.piscinas` | `id` | ✅ |
+| `propiedades` | `pileteria.propiedades` | `id` | ✅ |
+| `propiedades_piscina` | `pileteria.propiedades_piscina` | `propiedad_id:piscina_id` | ✅ |
+| `tareas` | `pileteria.tareas` | `id` | ✅ |
+| `tareas_piscina` | `pileteria.tareas_piscina` | `tarea_id:piscina_id` | ✅ |
+| `task_config` | `pileteria.task_config` | `id` | ✅ |
+| `medicion_tipos` | `pileteria.medicion_tipos` | `id` | ✅ |
+| `propiedad_mediciones` | `pileteria.propiedad_mediciones` | `propiedad_id:medicion_tipo_id` | ✅ |
+| `items` | `stock.items` | `id` | ✅ |
+| `marcas` | `stock.marcas` | `id` | ✅ |
+| `categorias` | `stock.categorias` | `id` | ✅ |
+| `unidades_medida` | `stock.unidades_medida` | `id` | ✅ |
+
+**Nota sobre PKs compuestas**: Las tablas de relación (propiedades_piscina, tareas_piscina, propiedad_mediciones) usan claves primarias compuestas. El `entity_id` en `sync_changes` se genera como `"pk1:pk2"` (ej: `"3:15"` para propiedad 3, piscina 15).
+
+---
+
+## 11. Canales Realtime
 
 | Canal | Contenido | Uso |
 |-------|-----------|-----|
@@ -291,7 +314,7 @@ class FallbackSyncWorker {
 
 ---
 
-## 11. Métricas
+## 12. Métricas
 
 | Métrica | Descripción | Umbral |
 |---------|-------------|--------|
@@ -304,7 +327,7 @@ class FallbackSyncWorker {
 
 ---
 
-## 12. Seguridad
+## 13. Seguridad
 
 - **RLS**: `pileteria.sync_changes` filtrado por cuenta/rol
 - **Edge Function**: Usa `SERVICE_ROLE_KEY` para publicar
