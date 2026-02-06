@@ -28,7 +28,7 @@ class VisitaActivaAdapter extends TypeAdapter<VisitaActiva> {
   @override
   void write(BinaryWriter writer, VisitaActiva obj) {
     writer
-      ..writeByte(6)
+      ..writeByte(5)
       ..writeByte(0)
       ..write(obj.visitaId)
       ..writeByte(1)
@@ -38,9 +38,7 @@ class VisitaActivaAdapter extends TypeAdapter<VisitaActiva> {
       ..writeByte(3)
       ..write(obj.pileteroId)
       ..writeByte(4)
-      ..write(obj.entradaTimestamp)
-      ..writeByte(5)
-      ..write(obj.observacionEntrada);
+      ..write(obj.entradaTimestamp);
   }
 
   @override

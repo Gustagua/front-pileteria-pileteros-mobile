@@ -7,12 +7,6 @@ import 'package:hive/hive.dart';
 
 part 'visita_state_cache.g.dart';
 
-/// Duración máxima de una visita activa antes de auto-expirar.
-///
-/// Si el piletero no registra salida en este tiempo, la visita se
-/// considera expirada y se limpia del cache automáticamente.
-const _maxVisitaDuration = Duration(hours: 24);
-
 /// Estado de la visita activa guardado localmente.
 ///
 /// Esto es INDEPENDIENTE de la cola de sync. La cola maneja la subida
@@ -46,11 +40,6 @@ class VisitaActiva extends HiveObject {
   /// Timestamp de entrada.
   @HiveField(4)
   final DateTime entradaTimestamp;
-
-  /// HiveField(5) reservado (antes: observacionEntrada, eliminado).
-  /// Se mantiene para no romper deserialización de datos existentes.
-  @HiveField(5)
-  final String? observacionEntrada;
 
   /// Duración desde la entrada hasta ahora.
   Duration get duracion => DateTime.now().difference(entradaTimestamp);
@@ -99,16 +88,9 @@ class VisitaStateCache {
 
   /// Obtiene la visita activa actual, si existe.
   ///
-  /// Auto-expira visitas de más de 24h: si la entrada fue hace
-  /// más de [_maxVisitaDuration], se limpia automáticamente.
+  /// La visita persiste indefinidamente hasta que se registre salida manualmente.
   VisitaActiva? get visitaActiva {
-    final v = _box.get(_key);
-    if (v != null && v.duracion > _maxVisitaDuration) {
-      // Expirada: limpiar silenciosamente
-      _box.delete(_key);
-      return null;
-    }
-    return v;
+    return _box.get(_key);
   }
 
   /// Verifica si hay una visita activa (no expirada).
