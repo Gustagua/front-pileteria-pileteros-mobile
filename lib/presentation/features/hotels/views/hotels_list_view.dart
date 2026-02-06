@@ -187,11 +187,13 @@ class _HotelsListContent extends StatelessWidget {
           final piscinasCount = viewModel.piscinaCountByCuenta(cuenta.id);
           final inProgressCount = viewModel.inProgressCountByCuenta(cuenta.id);
           final completedCount = viewModel.completedCountByCuenta(cuenta.id);
+          final hasActiveSession = sl.visitaStateCache.cuentaActivaId == cuenta.id;
           return _HotelCard(
             cuenta: cuenta,
             piscinasCount: piscinasCount,
             inProgressCount: inProgressCount,
             completedCount: completedCount,
+            hasActiveSession: hasActiveSession,
             onTap: () => _navigateToPoolsList(context, viewModel, cuenta),
           );
         },
@@ -371,12 +373,14 @@ class _HotelCard extends StatelessWidget {
     required this.onTap,
     this.inProgressCount = 0,
     this.completedCount = 0,
+    this.hasActiveSession = false,
   });
 
   final Cuenta cuenta;
   final int piscinasCount;
   final int inProgressCount;
   final int completedCount;
+  final bool hasActiveSession;
   final VoidCallback onTap;
 
   @override
@@ -503,7 +507,7 @@ class _HotelCard extends StatelessWidget {
           ),
           
           // Badge de estado en esquina superior derecha
-          if (inProgressCount > 0 || completedCount > 0)
+          if (inProgressCount > 0 || completedCount > 0 || hasActiveSession)
             Positioned(
               top: 8,
               right: 8,
@@ -515,8 +519,8 @@ class _HotelCard extends StatelessWidget {
   }
   
   Widget _buildStatusBadge(BuildContext context, ThemeData theme) {
-    // Si hay en progreso, mostrar lápiz amarillo
-    if (inProgressCount > 0) {
+    // Si hay en progreso o sesión activa, mostrar lápiz amarillo
+    if (inProgressCount > 0 || hasActiveSession) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
@@ -541,15 +545,17 @@ class _HotelCard extends StatelessWidget {
               size: 14,
               color: GustaguaColors.warning,
             ),
-            const SizedBox(width: 4),
-            Text(
-              '$inProgressCount',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: GustaguaColors.warning,
+            if (inProgressCount > 0) ...[
+              const SizedBox(width: 4),
+              Text(
+                '$inProgressCount',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: GustaguaColors.warning,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       );

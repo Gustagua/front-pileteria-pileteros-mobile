@@ -29,6 +29,7 @@ class HomeView extends StatefulWidget {
 class _HomeViewState extends State<HomeView> {
   String _greetingName = 'Piletero';
   int _pendingDraftsCount = 0;
+  bool _hasActiveSession = false;
 
   @override
   void initState() {
@@ -55,7 +56,10 @@ class _HomeViewState extends State<HomeView> {
     // Obtener count de drafts en progreso
     final stats = sl.draftService.getAllStats();
     if (mounted) {
-      setState(() => _pendingDraftsCount = stats['inProgress'] ?? 0);
+      setState(() {
+        _pendingDraftsCount = stats['inProgress'] ?? 0;
+        _hasActiveSession = sl.visitaStateCache.hasVisitaActiva;
+      });
     }
   }
 
@@ -113,6 +117,7 @@ class _HomeViewState extends State<HomeView> {
                       icon: Icons.add_circle,
                       title: 'Nuevo Reporte',
                       badgeCount: _pendingDraftsCount,
+                      showBadgeWhenZero: _hasActiveSession,
                       onTap: () => _navigateToNewReport(context),
                     ),
                     _ActionCard(
@@ -274,12 +279,14 @@ class _ActionCardWithBadge extends StatelessWidget {
     required this.title,
     required this.onTap,
     this.badgeCount = 0,
+    this.showBadgeWhenZero = false,
   });
 
   final IconData icon;
   final String title;
   final VoidCallback onTap;
   final int badgeCount;
+  final bool showBadgeWhenZero;
 
   @override
   Widget build(BuildContext context) {
@@ -310,8 +317,8 @@ class _ActionCardWithBadge extends StatelessWidget {
               ],
             ),
           ),
-          // Badge de drafts pendientes
-          if (badgeCount > 0)
+          // Badge de drafts pendientes o sesión activa
+          if (badgeCount > 0 || showBadgeWhenZero)
             Positioned(
               top: 8,
               right: 8,
@@ -329,15 +336,17 @@ class _ActionCardWithBadge extends StatelessWidget {
                       size: 12,
                       color: Colors.white,
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '$badgeCount',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
+                    if (badgeCount > 0) ...[
+                      const SizedBox(width: 4),
+                      Text(
+                        '$badgeCount',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
