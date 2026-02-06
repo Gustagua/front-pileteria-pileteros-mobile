@@ -28,13 +28,14 @@ class TareaPiscinaModelAdapter extends TypeAdapter<TareaPiscinaModel> {
       prioridad: fields[8] as int?,
       ultimaEjecucion: fields[9] as DateTime?,
       activo: fields[10] as bool,
+      diaDelMes: fields[11] as int?,
     );
   }
 
   @override
   void write(BinaryWriter writer, TareaPiscinaModel obj) {
     writer
-      ..writeByte(11)
+      ..writeByte(12)
       ..writeByte(0)
       ..write(obj.tareaId)
       ..writeByte(1)
@@ -56,7 +57,9 @@ class TareaPiscinaModelAdapter extends TypeAdapter<TareaPiscinaModel> {
       ..writeByte(9)
       ..write(obj.ultimaEjecucion)
       ..writeByte(10)
-      ..write(obj.activo);
+      ..write(obj.activo)
+      ..writeByte(11)
+      ..write(obj.diaDelMes);
   }
 
   @override

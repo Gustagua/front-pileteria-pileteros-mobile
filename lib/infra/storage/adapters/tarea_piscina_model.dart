@@ -28,9 +28,9 @@ class TareaPiscinaModel extends HiveObject
   @HiveField(4)
   final int schemaVersion;
 
-  // Nuevos campos de scheduling (migrados desde task_config)
+  // Campos de scheduling (migrados desde task_config)
   @HiveField(5)
-  final String? tipoFrecuencia; // 'diaria', 'semanal', 'bisemanal', 'mensual'
+  final String? tipoFrecuencia; // diaria, semanal, bisemanal, mensual, cada_x_dias, cada_x_semanas, cada_x_meses
 
   @HiveField(6)
   final List<int>? diasSemana; // 0=domingo, 1=lunes, ..., 6=sábado
@@ -47,18 +47,23 @@ class TareaPiscinaModel extends HiveObject
   @HiveField(10)
   final bool activo;
 
+  /// Día del mes para frecuencias mensual/cada_x_meses (1-31).
+  @HiveField(11)
+  final int? diaDelMes;
+
   TareaPiscinaModel({
     required this.tareaId,
     required this.piscinaId,
     this.obligatorio = false,
     required this.updatedAt,
-    this.schemaVersion = 2, // Incrementado por nuevos campos
+    this.schemaVersion = 3,
     this.tipoFrecuencia,
     this.diasSemana,
     this.intervalo = 1,
     this.prioridad,
     this.ultimaEjecucion,
     this.activo = true,
+    this.diaDelMes,
   });
 
   /// Convierte desde entidad de dominio.
@@ -71,6 +76,7 @@ class TareaPiscinaModel extends HiveObject
       tipoFrecuencia: entity.tipoFrecuencia?.value,
       diasSemana: entity.diasSemana,
       intervalo: entity.intervalo,
+      diaDelMes: entity.diaDelMes,
       prioridad: entity.prioridad,
       ultimaEjecucion: entity.ultimaEjecucion,
       activo: entity.activo,
@@ -89,6 +95,7 @@ class TareaPiscinaModel extends HiveObject
           : null,
       diasSemana: diasSemana,
       intervalo: intervalo,
+      diaDelMes: diaDelMes,
       prioridad: prioridad,
       ultimaEjecucion: ultimaEjecucion,
       activo: activo,
