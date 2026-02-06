@@ -170,7 +170,6 @@ void main() {
           timestamp: any(named: 'timestamp'),
           latitud: any(named: 'latitud'),
           longitud: any(named: 'longitud'),
-          observacion: any(named: 'observacion'),
         )).thenAnswer((_) async => remoteIngreso);
 
         // Act
@@ -179,7 +178,6 @@ void main() {
           pileteroId: pileteroId,
           cuentaId: cuentaId,
           timestamp: DateTime(2025, 1, 20, 9, 0),
-          observacion: 'Llegada',
         );
 
         // Assert
@@ -202,7 +200,6 @@ void main() {
           timestamp: any(named: 'timestamp'),
           latitud: any(named: 'latitud'),
           longitud: any(named: 'longitud'),
-          observacion: any(named: 'observacion'),
         )).thenThrow(Exception('Network error'));
 
         // Act
@@ -211,7 +208,6 @@ void main() {
           pileteroId: pileteroId,
           cuentaId: cuentaId,
           timestamp: DateTime(2025, 1, 20, 9, 0),
-          observacion: 'Entrada offline',
         );
 
         // Assert
@@ -276,7 +272,6 @@ void main() {
           timestamp: any(named: 'timestamp'),
           latitud: any(named: 'latitud'),
           longitud: any(named: 'longitud'),
-          observacion: any(named: 'observacion'),
         )).thenAnswer((_) async => remoteSalidaIngreso);
 
         // Act
@@ -284,7 +279,6 @@ void main() {
           visitaId: 'visita-activa',
           pileteroId: pileteroId,
           timestamp: DateTime(2025, 1, 20, 17, 0),
-          observacion: 'Fin turno',
         );
 
         // Assert
@@ -314,7 +308,6 @@ void main() {
           timestamp: any(named: 'timestamp'),
           latitud: any(named: 'latitud'),
           longitud: any(named: 'longitud'),
-          observacion: any(named: 'observacion'),
         )).thenThrow(Exception('Network error'));
 
         // Act
@@ -322,7 +315,6 @@ void main() {
           visitaId: 'visita-activa',
           pileteroId: pileteroId,
           timestamp: DateTime(2025, 1, 20, 17, 0),
-          observacion: 'Fin turno offline',
         );
 
         // Assert

@@ -93,7 +93,6 @@ void main() {
       final item = VisitaQueueItem.entrada(
         pileteroId: 'piletero-123',
         cuentaId: 'cuenta-456',
-        observacion: 'Llegada normal',
         latitud: -34.6037,
         longitud: -58.3816,
       );
@@ -104,7 +103,6 @@ void main() {
       expect(item.attemptCount, equals(0));
       expect(item.pileteroId, equals('piletero-123'));
       expect(item.cuentaId, equals('cuenta-456'));
-      expect(item.observacion, equals('Llegada normal'));
       expect(item.latitud, isNotNull);
       expect(item.longitud, isNotNull);
     });
@@ -166,7 +164,6 @@ void main() {
       final item = VisitaQueueItem.entrada(
         pileteroId: 'piletero-123',
         cuentaId: 'cuenta-456',
-        observacion: 'Test',
         latitud: -34.6,
         longitud: -58.4,
         precisionMetros: 10,

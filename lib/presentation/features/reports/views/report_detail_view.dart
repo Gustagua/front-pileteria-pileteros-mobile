@@ -705,21 +705,6 @@ class _ReportDetailViewState extends State<ReportDetailView> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                if (tarea.observacion != null && tarea.observacion!.isNotEmpty)
-                  Container(
-                    margin: const EdgeInsets.only(top: 4),
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      tarea.observacion!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),

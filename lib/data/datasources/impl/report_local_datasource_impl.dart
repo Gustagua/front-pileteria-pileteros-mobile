@@ -262,7 +262,6 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
     final newTarea = DraftTareaItem(
       tareaId: tarea.tareaId.toString(),
       completada: true,
-      observacion: tarea.observacion,
     );
 
     if (index >= 0) {
@@ -289,7 +288,6 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
           (t) => ReporteTarea(
             reporteId: reporteIdInt,
             tareaId: int.tryParse(t.tareaId) ?? 0,
-            observacion: t.observacion,
           ),
         )
         .toList();

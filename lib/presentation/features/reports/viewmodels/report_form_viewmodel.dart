@@ -446,9 +446,6 @@ class ReportFormViewModel extends ChangeNotifier {
     if (tareasResult.isSuccess) {
       for (final tarea in tareasResult.value) {
         _tareaCompletada[tarea.tareaId.toString()] = true;
-        if (tarea.observacion != null) {
-          _tareaObservaciones[tarea.tareaId.toString()] = tarea.observacion;
-        }
       }
     }
   }

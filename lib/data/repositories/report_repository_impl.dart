@@ -491,7 +491,6 @@ class ReportRepositoryImpl implements ReportRepository {
       final tarea = ReporteTarea(
         reporteId: reporteIdInt,
         tareaId: tareaIdInt,
-        observacion: data.notas,
       );
 
       await _localDataSource.saveReporteTarea(reporteId, tarea);

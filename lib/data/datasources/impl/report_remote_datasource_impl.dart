@@ -47,7 +47,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
       'medicion_tipos(codigo,nombre,unidad)),'
       'reporte_imagenes(id,reporte_id,url,created_at),'
       'reporte_items(reporte_id,item_id,cantidad_usada,nombre_snapshot,marca_snapshot),'
-      'reporte_tareas(reporte_id,tarea_id,observacion)';
+      'reporte_tareas(reporte_id,tarea_id)';
 
   /// Bucket de Storage para imágenes de reportes.
   static const String _storageBucket = 'reportes';
