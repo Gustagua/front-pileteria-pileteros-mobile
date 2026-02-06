@@ -28,7 +28,8 @@ class VisitaRepositoryImpl implements VisitaRepository {
     try {
       // Buscar la entrada más reciente que no tenga salida correspondiente
       final response = await _supabase
-          .from('pileteria.ingresos')
+          .schema('pileteria')
+          .from('ingresos')
           .select()
           .eq('piletero_id', pileteroId)
           .eq('tipo', 'entrada')
@@ -42,7 +43,8 @@ class VisitaRepositoryImpl implements VisitaRepository {
       // Para cada entrada, verificar si tiene salida
       for (final entrada in entradas) {
         final salidaResponse = await _supabase
-            .from('pileteria.ingresos')
+            .schema('pileteria')
+            .from('ingresos')
             .select()
             .eq('visita_id', entrada.visitaId)
             .eq('tipo', 'salida')
@@ -94,7 +96,7 @@ class VisitaRepositoryImpl implements VisitaRepository {
         longitud: longitud,
       );
 
-      await _supabase.from('pileteria.ingresos').insert(ingreso.toJson());
+      await _supabase.schema('pileteria').from('ingresos').insert(ingreso.toJson());
 
       _logger.info('Entrada registrada exitosamente', ctx: {
         'ingresoId': ingreso.id,
@@ -124,7 +126,8 @@ class VisitaRepositoryImpl implements VisitaRepository {
     try {
       // Obtener la entrada para saber la cuenta
       final entradaResponse = await _supabase
-          .from('pileteria.ingresos')
+          .schema('pileteria')
+          .from('ingresos')
           .select()
           .eq('visita_id', visitaId)
           .eq('tipo', 'entrada')
@@ -143,7 +146,7 @@ class VisitaRepositoryImpl implements VisitaRepository {
         longitud: longitud,
       );
 
-      await _supabase.from('pileteria.ingresos').insert(ingreso.toJson());
+      await _supabase.schema('pileteria').from('ingresos').insert(ingreso.toJson());
 
       _logger.info('Salida registrada exitosamente', ctx: {
         'ingresoId': ingreso.id,
@@ -173,7 +176,8 @@ class VisitaRepositoryImpl implements VisitaRepository {
     try {
       // Obtener todas las entradas del piletero
       final entradasResponse = await _supabase
-          .from('pileteria.ingresos')
+          .schema('pileteria')
+          .from('ingresos')
           .select()
           .eq('piletero_id', pileteroId)
           .eq('tipo', 'entrada')
@@ -189,7 +193,8 @@ class VisitaRepositoryImpl implements VisitaRepository {
       // Obtener las salidas correspondientes
       final visitaIds = entradas.map((e) => e.visitaId).toList();
       final salidasResponse = await _supabase
-          .from('pileteria.ingresos')
+          .schema('pileteria')
+          .from('ingresos')
           .select()
           .inFilter('visita_id', visitaIds)
           .eq('tipo', 'salida');
@@ -228,7 +233,8 @@ class VisitaRepositoryImpl implements VisitaRepository {
 
     try {
       final entradasResponse = await _supabase
-          .from('pileteria.ingresos')
+          .schema('pileteria')
+          .from('ingresos')
           .select()
           .eq('piletero_id', pileteroId)
           .eq('tipo', 'entrada')
@@ -244,7 +250,8 @@ class VisitaRepositoryImpl implements VisitaRepository {
 
       final visitaIds = entradas.map((e) => e.visitaId).toList();
       final salidasResponse = await _supabase
-          .from('pileteria.ingresos')
+          .schema('pileteria')
+          .from('ingresos')
           .select()
           .inFilter('visita_id', visitaIds)
           .eq('tipo', 'salida');
@@ -282,7 +289,8 @@ class VisitaRepositoryImpl implements VisitaRepository {
 
     try {
       final entradasResponse = await _supabase
-          .from('pileteria.ingresos')
+          .schema('pileteria')
+          .from('ingresos')
           .select()
           .eq('cuenta_id', cuentaId)
           .eq('tipo', 'entrada')
@@ -297,7 +305,8 @@ class VisitaRepositoryImpl implements VisitaRepository {
 
       final visitaIds = entradas.map((e) => e.visitaId).toList();
       final salidasResponse = await _supabase
-          .from('pileteria.ingresos')
+          .schema('pileteria')
+          .from('ingresos')
           .select()
           .inFilter('visita_id', visitaIds)
           .eq('tipo', 'salida');
