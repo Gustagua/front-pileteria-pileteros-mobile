@@ -112,6 +112,18 @@ class TaskSchedulingService {
           ultima.hour,
           ultima.minute,
         );
+      case TipoFrecuencia.cadaXDias:
+        nextDate = ultima.add(Duration(days: intervalo));
+      case TipoFrecuencia.cadaXSemanas:
+        nextDate = ultima.add(Duration(days: 7 * intervalo));
+      case TipoFrecuencia.cadaXMeses:
+        nextDate = DateTime(
+          ultima.year,
+          ultima.month + intervalo,
+          tarea.diaDelMes ?? ultima.day,
+          ultima.hour,
+          ultima.minute,
+        );
     }
 
     // Si tiene días específicos de la semana, ajustar
