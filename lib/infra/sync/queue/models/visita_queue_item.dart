@@ -21,7 +21,6 @@ class VisitaQueueItem extends HiveObject {
     required this.cuentaId,
     required this.tipo,
     required this.timestamp,
-    this.observacion,
     this.latitud,
     this.longitud,
     this.precisionMetros,
@@ -100,41 +99,36 @@ class VisitaQueueItem extends HiveObject {
   @HiveField(5)
   final DateTime timestamp;
 
-  /// HiveField(6) reservado (antes: observacion, eliminado).
-  /// Se mantiene para no romper deserialización de items existentes.
-  @HiveField(6)
-  final String? observacion;
-
   /// Latitud GPS (opcional, para futuro).
-  @HiveField(7)
+  @HiveField(6)
   final double? latitud;
 
   /// Longitud GPS (opcional, para futuro).
-  @HiveField(8)
+  @HiveField(7)
   final double? longitud;
 
   /// Precisión GPS en metros (opcional, para futuro).
-  @HiveField(9)
+  @HiveField(8)
   final int? precisionMetros;
 
   /// Estado de sincronización.
-  @HiveField(10)
+  @HiveField(9)
   QueueStatus status;
 
   /// Número de intentos de sincronización.
-  @HiveField(11)
+  @HiveField(10)
   int attemptCount;
 
   /// Cuándo reintentar.
-  @HiveField(12)
+  @HiveField(11)
   DateTime? nextRetryAt;
 
   /// Último error.
-  @HiveField(13)
+  @HiveField(12)
   String? lastError;
 
   /// Fecha de creación en la cola.
-  @HiveField(14)
+  @HiveField(13)
   final DateTime createdAt;
 
   /// Crea una copia con campos actualizados.
@@ -151,7 +145,6 @@ class VisitaQueueItem extends HiveObject {
       cuentaId: cuentaId,
       tipo: tipo,
       timestamp: timestamp,
-      observacion: observacion,
       latitud: latitud,
       longitud: longitud,
       precisionMetros: precisionMetros,
@@ -176,7 +169,6 @@ class VisitaQueueItem extends HiveObject {
         'cuenta_id': cuentaId,
         'tipo': tipo,
         'timestamp': timestamp.toIso8601String(),
-        'observacion': observacion,
         'latitud': latitud,
         'longitud': longitud,
         'precision_metros': precisionMetros,

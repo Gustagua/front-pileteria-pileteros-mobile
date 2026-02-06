@@ -23,22 +23,21 @@ class VisitaQueueItemAdapter extends TypeAdapter<VisitaQueueItem> {
       cuentaId: fields[3] as String,
       tipo: fields[4] as String,
       timestamp: fields[5] as DateTime,
-      observacion: fields[6] as String?,
-      latitud: fields[7] as double?,
-      longitud: fields[8] as double?,
-      precisionMetros: fields[9] as int?,
-      status: fields[10] as QueueStatus,
-      attemptCount: fields[11] as int,
-      nextRetryAt: fields[12] as DateTime?,
-      lastError: fields[13] as String?,
-      createdAt: fields[14] as DateTime?,
+      latitud: fields[6] as double?,
+      longitud: fields[7] as double?,
+      precisionMetros: fields[8] as int?,
+      status: fields[9] as QueueStatus,
+      attemptCount: fields[10] as int,
+      nextRetryAt: fields[11] as DateTime?,
+      lastError: fields[12] as String?,
+      createdAt: fields[13] as DateTime?,
     );
   }
 
   @override
   void write(BinaryWriter writer, VisitaQueueItem obj) {
     writer
-      ..writeByte(15)
+      ..writeByte(14)
       ..writeByte(0)
       ..write(obj.clientLocalId)
       ..writeByte(1)
@@ -52,22 +51,20 @@ class VisitaQueueItemAdapter extends TypeAdapter<VisitaQueueItem> {
       ..writeByte(5)
       ..write(obj.timestamp)
       ..writeByte(6)
-      ..write(obj.observacion)
-      ..writeByte(7)
       ..write(obj.latitud)
-      ..writeByte(8)
+      ..writeByte(7)
       ..write(obj.longitud)
-      ..writeByte(9)
+      ..writeByte(8)
       ..write(obj.precisionMetros)
-      ..writeByte(10)
+      ..writeByte(9)
       ..write(obj.status)
-      ..writeByte(11)
+      ..writeByte(10)
       ..write(obj.attemptCount)
-      ..writeByte(12)
+      ..writeByte(11)
       ..write(obj.nextRetryAt)
-      ..writeByte(13)
+      ..writeByte(12)
       ..write(obj.lastError)
-      ..writeByte(14)
+      ..writeByte(13)
       ..write(obj.createdAt);
   }
 

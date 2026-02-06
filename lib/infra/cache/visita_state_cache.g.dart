@@ -22,7 +22,6 @@ class VisitaActivaAdapter extends TypeAdapter<VisitaActiva> {
       cuentaNombre: fields[2] as String,
       pileteroId: fields[3] as String,
       entradaTimestamp: fields[4] as DateTime,
-      observacionEntrada: fields[5] as String?,
     );
   }
 
