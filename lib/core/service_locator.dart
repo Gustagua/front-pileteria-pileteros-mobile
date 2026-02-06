@@ -13,6 +13,8 @@ import '../domain/repositories/image_upload_repository.dart';
 import '../domain/repositories/notification_repository.dart';
 import '../domain/repositories/queue_repository.dart';
 import '../domain/repositories/report_repository.dart';
+import '../domain/repositories/visita_repository.dart';
+import '../infra/cache/visita_state_cache.dart';
 import '../infra/logging/logger_port.dart';
 import '../infra/logging/console_logger.dart';
 import '../infra/network/connectivity_service.dart';
@@ -20,6 +22,8 @@ import '../infra/notifications/notification_sync_service.dart';
 import '../infra/storage/adapters/adapters.dart';
 import '../infra/storage/hive_config.dart';
 import '../infra/sync/queue/models/add_product_queue_item.dart';
+import '../infra/sync/queue/models/visita_queue_item.dart';
+import '../infra/sync/queue/queue_status.dart';
 import '../infra/sync/sync_engine.dart';
 import '../infra/sync/background_sync_service.dart';
 
@@ -71,6 +75,10 @@ class ServiceLocator {
   late final Box<WorkerProfileModel> _profileBox;
   late final Box<dynamic> _mappingsBox;
 
+  // Visita boxes
+  late final Box<VisitaQueueItem> _visitaQueueBox;
+  late final Box<VisitaActiva> _visitaStateBox;
+
   // ══════════════════════════════════════════════════════════════════════════
   // DATASOURCES
   // ══════════════════════════════════════════════════════════════════════════
@@ -93,6 +101,8 @@ class ServiceLocator {
   late final QueueRepositoryImpl _queueRepository;
   late final ImageUploadRepository _imageUploadRepository;
   late final NotificationRepositoryImpl _notificationRepository;
+  late final VisitaRepository _visitaRepository;
+  late final VisitaStateCache _visitaStateCache;
 
   // ══════════════════════════════════════════════════════════════════════════
   // SERVICES
@@ -130,6 +140,9 @@ class ServiceLocator {
   
   // Box de drafts (para exportador)
   Box<ReportDraftModel> get draftsBox => _draftsBox;
+
+  VisitaRepository get visitaRepository => _visitaRepository;
+  VisitaStateCache get visitaStateCache => _visitaStateCache;
 
   SyncEngine get syncEngine => _syncEngine;
   BackgroundSyncService get backgroundSync => _backgroundSyncService;
@@ -234,6 +247,8 @@ class ServiceLocator {
       Hive.openBox<dynamic>(HiveBoxes.mappings),
       _openDraftsBoxSafe(),
       Hive.openBox<AddProductQueueItem>(HiveBoxes.addProductQueue),
+      Hive.openBox<VisitaQueueItem>(HiveBoxes.visitaQueue),
+      Hive.openBox<VisitaActiva>(HiveBoxes.visitaState),
     ]);
 
     _piscinasBox = results[0] as Box<PiscinaModel>;
@@ -253,6 +268,8 @@ class ServiceLocator {
     _mappingsBox = results[14];
     _draftsBox = results[15] as Box<ReportDraftModel>;
     _addProductQueueBox = results[16] as Box<AddProductQueueItem>;
+    _visitaQueueBox = results[17] as Box<VisitaQueueItem>;
+    _visitaStateBox = results[18] as Box<VisitaActiva>;
   }
 
   /// Abre el box de drafts con manejo de corrupción.
@@ -380,6 +397,17 @@ class ServiceLocator {
       Hive.registerAdapter(CachedProductoItemAdapter());
     }
     
+    // Visita Queue + State (60, 64, 65)
+    if (!Hive.isAdapterRegistered(60)) {
+      Hive.registerAdapter(VisitaQueueItemAdapter());
+    }
+    if (!Hive.isAdapterRegistered(64)) {
+      Hive.registerAdapter(QueueStatusAdapter());
+    }
+    if (!Hive.isAdapterRegistered(65)) {
+      Hive.registerAdapter(VisitaActivaAdapter());
+    }
+
     // Add Product Queue (69)
     if (!Hive.isAdapterRegistered(69)) {
       Hive.registerAdapter(AddProductQueueItemAdapter());
@@ -511,6 +539,20 @@ class ServiceLocator {
       logger: _logger,
       pollInterval: const Duration(minutes: 5),
     );
+
+    // Visita repository con soporte offline
+    _visitaStateCache = VisitaStateCache(box: _visitaStateBox);
+    final visitaRepoImpl = VisitaRepositoryImpl(
+      supabase: Supabase.instance.client,
+      logger: _logger,
+    );
+    _visitaRepository = QueuedVisitaRepository(
+      inner: visitaRepoImpl,
+      queueBox: _visitaQueueBox,
+      localCache: _visitaStateCache,
+      logger: _logger,
+      getPileteroId: () => _authRepository.currentUserId ?? '',
+    );
   }
 
   void _createSyncServices() {
@@ -576,6 +618,8 @@ class ServiceLocator {
     await _sessionBox.clear();
     await _profileBox.clear();
     await _mappingsBox.clear();
+    await _visitaQueueBox.clear();
+    await _visitaStateBox.clear();
   }
 }
 
