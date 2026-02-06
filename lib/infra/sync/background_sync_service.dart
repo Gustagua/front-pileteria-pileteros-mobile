@@ -527,7 +527,7 @@ Future<_AddProductResult> _processAddProductQueue(SupabaseClient supabase) async
       } catch (e) {
         // Error transitorio: programar retry
         final newAttempt = item.attemptCount + 1;
-        final maxAttempts = 5;
+        const maxAttempts = 5;
 
         if (newAttempt >= maxAttempts) {
           await _updateAddProductStatus(

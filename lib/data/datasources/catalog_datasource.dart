@@ -169,6 +169,37 @@ abstract interface class CatalogLocalDataSource {
   /// Limpia el caché de un catálogo específico.
   Future<void> clearCatalog(String catalog);
 
+  // ══════════════════════════════════════════════════════════════════════════
+  // DELTA DELETES (para tablas de relación y catálogos simples)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Elimina una relación propiedad-piscina (PK compuesta).
+  Future<void> deletePropiedadPiscina({
+    required int piscinaId,
+    required int propiedadId,
+  });
+
+  /// Elimina una relación tarea-piscina (clave lógica piscina+tarea).
+  Future<void> deleteTareaPiscina({
+    required int piscinaId,
+    required int tareaId,
+  });
+
+  /// Elimina un tipo de medición.
+  Future<void> deleteMedicionTipo(int id);
+
+  /// Elimina una relación propiedad-medición (PK compuesta).
+  Future<void> deletePropiedadMedicion({
+    required int propiedadId,
+    required int medicionTipoId,
+  });
+
+  /// Elimina una marca.
+  Future<void> deleteMarca(int id);
+
+  /// Elimina un item/producto.
+  Future<void> deleteItem(int id);
+
   /// Limpia todo el caché de catálogos.
   Future<void> clearAll();
 }

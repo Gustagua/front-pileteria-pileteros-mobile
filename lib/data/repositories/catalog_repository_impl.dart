@@ -225,7 +225,10 @@ class CatalogRepositoryImpl implements CatalogRepository {
       'medicion_tipos',       // Tipos de medición
       'propiedad_mediciones', // Qué mediciones habilita cada propiedad
       'piscinas', 
+      'propiedades_piscina',  // Relaciones piscina-propiedad (delta)
       'tareas', 
+      'tareas_piscina',       // Scheduling por piscina (delta)
+      'marcas',               // Catálogo separado (delta)
       'items',
     ];
     int successCount = 0;
@@ -356,6 +359,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
         }
         final cuentas = await _remoteDataSource!.fetchCuentas(userId);
         await _localDataSource.saveCuentas(cuentas);
+        break;
       case 'piscinas':
         if (userId == null) {
           _logger.warn('_fullSync: no userId para piscinas');
@@ -376,9 +380,37 @@ class CatalogRepositoryImpl implements CatalogRepository {
           final tareasPiscina = await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
           await _localDataSource.saveTareasPiscina(tareasPiscina);
         }
+        break;
+      case 'propiedades_piscina':
+        // Full sync para relaciones: recorrer piscinas y bajar relaciones.
+        // Esto se usa cuando no hay lastSync/localVersion para este catálogo.
+        final piscinasLocales = await _localDataSource.getPiscinas();
+        final piscinas = piscinasLocales.isNotEmpty
+            ? piscinasLocales
+            : (userId != null
+                ? await _remoteDataSource!.fetchPiscinas(userId)
+                : <Piscina>[]);
+
+        if (piscinas.isEmpty) {
+          _logger.warn('_fullSync: sin piscinas para propiedades_piscina');
+          return;
+        }
+
+        // Guardar piscinas si vinieron remotas
+        if (piscinasLocales.isEmpty && piscinas.isNotEmpty) {
+          await _localDataSource.savePiscinas(piscinas);
+        }
+
+        for (final piscina in piscinas) {
+          final piscinaId = piscina.id.toString();
+          final rel = await _remoteDataSource!.fetchPropiedadesByPiscina(piscinaId);
+          await _localDataSource.savePropiedadesPiscina(rel);
+        }
+        break;
       case 'propiedades':
         final propiedades = await _remoteDataSource!.fetchPropiedades();
         await _localDataSource.savePropiedades(propiedades);
+        break;
       case 'tareas':
         final tareas = await _remoteDataSource!.fetchTareas();
         await _localDataSource.saveTareas(tareas);
@@ -390,17 +422,51 @@ class CatalogRepositoryImpl implements CatalogRepository {
           final tareasPiscina = await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
           await _localDataSource.saveTareasPiscina(tareasPiscina);
         }
+        break;
+      case 'tareas_piscina':
+        // Full sync de scheduling por piscina.
+        final piscinasLocales = await _localDataSource.getPiscinas();
+        final piscinas = piscinasLocales.isNotEmpty
+            ? piscinasLocales
+            : (userId != null
+                ? await _remoteDataSource!.fetchPiscinas(userId)
+                : <Piscina>[]);
+
+        if (piscinas.isEmpty) {
+          _logger.warn('_fullSync: sin piscinas para tareas_piscina');
+          return;
+        }
+
+        if (piscinasLocales.isEmpty && piscinas.isNotEmpty) {
+          await _localDataSource.savePiscinas(piscinas);
+        }
+
+        for (final piscina in piscinas) {
+          final piscinaId = piscina.id.toString();
+          final rel = await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
+          await _localDataSource.saveTareasPiscina(rel);
+        }
+        break;
+      case 'marcas':
+        final marcas = await _remoteDataSource!.fetchMarcas();
+        await _localDataSource.saveMarcas(marcas);
+        break;
       case 'items':
         final marcas = await _remoteDataSource!.fetchMarcas();
         await _localDataSource.saveMarcas(marcas);
         final items = await _remoteDataSource!.fetchItems();
         await _localDataSource.saveItems(items);
+        break;
       case 'medicion_tipos':
         final medicionTipos = await _remoteDataSource!.fetchMedicionTipos();
         await _localDataSource.saveMedicionTipos(medicionTipos);
+        break;
       case 'propiedad_mediciones':
         final propMediciones = await _remoteDataSource!.fetchPropiedadMediciones();
         await _localDataSource.savePropiedadMediciones(propMediciones);
+        break;
+      default:
+        break;
     }
   }
 
@@ -422,27 +488,106 @@ class CatalogRepositoryImpl implements CatalogRepository {
             await _localDataSource.saveCuentas([cuenta]);
           }
           // No eliminamos cuentas localmente por seguridad
+          break;
         case 'piscinas':
           if (!isDelete) {
             final piscina = Piscina.fromJson(change.datos!);
             await _localDataSource.savePiscinas([piscina]);
           }
           // No eliminamos piscinas localmente por seguridad
+          break;
+        case 'propiedades_piscina':
+          if (!isDelete) {
+            final rel = PropiedadPiscina.fromJson(change.datos!);
+            await _localDataSource.savePropiedadesPiscina([rel]);
+          } else {
+            final piscinaId = change.datos!['piscina_id'] as int?;
+            final propiedadId = change.datos!['propiedad_id'] as int?;
+            if (piscinaId != null && propiedadId != null) {
+              await _localDataSource.deletePropiedadPiscina(
+                piscinaId: piscinaId,
+                propiedadId: propiedadId,
+              );
+            }
+          }
+          break;
         case 'propiedades':
           if (!isDelete) {
             final prop = Propiedad.fromJson(change.datos!);
             await _localDataSource.savePropiedades([prop]);
           }
+          break;
         case 'tareas':
           if (!isDelete) {
             final tarea = Tarea.fromJson(change.datos!);
             await _localDataSource.saveTareas([tarea]);
           }
+          break;
+        case 'tareas_piscina':
+          if (!isDelete) {
+            final rel = TareaPiscina.fromJson(change.datos!);
+            await _localDataSource.saveTareasPiscina([rel]);
+          } else {
+            final piscinaId = change.datos!['piscina_id'] as int?;
+            final tareaId = change.datos!['tarea_id'] as int?;
+            if (piscinaId != null && tareaId != null) {
+              await _localDataSource.deleteTareaPiscina(
+                piscinaId: piscinaId,
+                tareaId: tareaId,
+              );
+            }
+          }
+          break;
+        case 'marcas':
+          if (!isDelete) {
+            final marca = Marca.fromJson(change.datos!);
+            await _localDataSource.saveMarcas([marca]);
+          } else {
+            final id = change.datos!['id'] as int?;
+            if (id != null) {
+              await _localDataSource.deleteMarca(id);
+            }
+          }
+          break;
         case 'items':
           if (!isDelete) {
             final item = Item.fromJson(change.datos!);
             await _localDataSource.saveItems([item]);
+          } else {
+            final id = change.datos!['id'] as int?;
+            if (id != null) {
+              await _localDataSource.deleteItem(id);
+            }
           }
+          break;
+        case 'medicion_tipos':
+          if (!isDelete) {
+            final tipo = MedicionTipo.fromJson(change.datos!);
+            await _localDataSource.saveMedicionTipos([tipo]);
+          } else {
+            final id = change.datos!['id'] as int?;
+            if (id != null) {
+              await _localDataSource.deleteMedicionTipo(id);
+            }
+          }
+          break;
+        case 'propiedad_mediciones':
+          if (!isDelete) {
+            final rel = PropiedadMedicion.fromJson(change.datos!);
+            await _localDataSource.savePropiedadMediciones([rel]);
+          } else {
+            final propiedadId = change.datos!['propiedad_id'] as int?;
+            final medicionTipoId = change.datos!['medicion_tipo_id'] as int?;
+            if (propiedadId != null && medicionTipoId != null) {
+              await _localDataSource.deletePropiedadMedicion(
+                propiedadId: propiedadId,
+                medicionTipoId: medicionTipoId,
+              );
+            }
+          }
+          break;
+        default:
+          break;
       }
     }
   }

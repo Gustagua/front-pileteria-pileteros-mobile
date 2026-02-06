@@ -138,6 +138,15 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         .toList();
   }
 
+  @override
+  Future<void> deletePropiedadPiscina({
+    required int piscinaId,
+    required int propiedadId,
+  }) async {
+    final key = '${piscinaId}_$propiedadId';
+    await _propiedadesPiscinaBox.delete(key);
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // TAREAS
   // ══════════════════════════════════════════════════════════════════════════
@@ -176,6 +185,15 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         .where((m) => m.piscinaId == piscinaIdInt)
         .map((m) => m.toEntity())
         .toList();
+  }
+
+  @override
+  Future<void> deleteTareaPiscina({
+    required int piscinaId,
+    required int tareaId,
+  }) async {
+    final key = '${piscinaId}_$tareaId';
+    await _tareasPiscinaBox.delete(key);
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -235,6 +253,11 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
   }
 
   @override
+  Future<void> deleteMedicionTipo(int id) async {
+    await _medicionTiposBox.delete(id.toString());
+  }
+
+  @override
   Future<void> savePropiedadMediciones(List<PropiedadMedicion> items) async {
     final models = <String, PropiedadMedicionModel>{};
     for (final pm in items) {
@@ -267,6 +290,25 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
             : null,
       );
     }).toList();
+  }
+
+  @override
+  Future<void> deletePropiedadMedicion({
+    required int propiedadId,
+    required int medicionTipoId,
+  }) async {
+    final key = '${propiedadId}_$medicionTipoId';
+    await _propiedadMedicionesBox.delete(key);
+  }
+
+  @override
+  Future<void> deleteMarca(int id) async {
+    await _marcasBox.delete(id.toString());
+  }
+
+  @override
+  Future<void> deleteItem(int id) async {
+    await _productosBox.delete(id.toString());
   }
 
   @override
@@ -452,25 +494,50 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
   @override
   Future<void> clearCatalog(String catalog) async {
     switch (catalog) {
+      case 'cuentas':
+        await _accountsBox.clear();
+        break;
       case 'piscinas':
         await _piscinasBox.clear();
         // También limpiar relaciones piscina-propiedad y piscina-tarea
         await _propiedadesPiscinaBox.clear();
         await _tareasPiscinaBox.clear();
+        break;
+      case 'propiedades_piscina':
+        await _propiedadesPiscinaBox.clear();
+        break;
       case 'propiedades':
         await _propiedadesBox.clear();
         await _propiedadesPiscinaBox.clear();
+        break;
       case 'tareas':
         await _tareasBox.clear();
         await _tareasPiscinaBox.clear();
+        break;
+      case 'tareas_piscina':
+        await _tareasPiscinaBox.clear();
+        break;
       case 'items':
         await _productosBox.clear();
         await _marcasBox.clear();
         await _categoriasBox.clear();
         await _unidadesBox.clear();
+        break;
+      case 'marcas':
+        await _marcasBox.clear();
+        break;
       case 'mediciones':
         await _medicionTiposBox.clear();
         await _propiedadMedicionesBox.clear();
+        break;
+      case 'medicion_tipos':
+        await _medicionTiposBox.clear();
+        break;
+      case 'propiedad_mediciones':
+        await _propiedadMedicionesBox.clear();
+        break;
+      default:
+        break;
     }
     await _syncStateBox.delete(catalog);
   }
