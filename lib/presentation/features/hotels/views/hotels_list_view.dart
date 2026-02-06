@@ -204,23 +204,118 @@ class _HotelsListContent extends StatelessWidget {
     HotelsListViewModel viewModel,
     Cuenta cuenta,
   ) {
+    // Crear el VisitaViewModel que se usará en check-in y pools
+    final visitaVm = VisitaViewModel(
+      visitaRepository: sl.visitaRepository,
+      visitaStateCache: sl.visitaStateCache,
+      backgroundSyncService: sl.backgroundSync,
+      logger: sl.logger,
+      pileteroId: sl.authRepository.currentUserId ?? '',
+      cuentaId: cuenta.id,
+      cuentaNombre: cuenta.nombre,
+    );
+
+    // Verificar si ya hay visita activa para esta cuenta
+    if (visitaVm.isVisitaParaEstaCuenta) {
+      // Ya tiene entrada registrada, ir directo a piletas
+      _pushPoolsScreen(context, viewModel, cuenta, visitaVm);
+    } else if (visitaVm.hasVisitaEnOtraCuenta) {
+      // Hay visita activa en otra cuenta, mostrar advertencia
+      _showOtraCuentaWarning(context, visitaVm);
+    } else {
+      // No hay visita activa, mostrar check-in
+      _showCheckInThenNavigate(context, viewModel, cuenta, visitaVm);
+    }
+  }
+
+  /// Muestra el bottom sheet de check-in y navega a piletas si se confirma.
+  void _showCheckInThenNavigate(
+    BuildContext context,
+    HotelsListViewModel viewModel,
+    Cuenta cuenta,
+    VisitaViewModel visitaVm,
+  ) async {
+    // Mostrar el bottom sheet de check-in directamente desde la pantalla de hoteles
+    final checked = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      isDismissible: true,
+      enableDrag: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => ChangeNotifierProvider.value(
+        value: visitaVm,
+        child: CheckInBottomSheet(cuentaNombre: cuenta.nombre),
+      ),
+    );
+
+    if ((checked ?? false) && context.mounted) {
+      // Check-in exitoso: navegar a piletas
+      _pushPoolsScreen(context, viewModel, cuenta, visitaVm);
+    }
+  }
+
+  /// Muestra advertencia cuando hay visita activa en otra cuenta.
+  void _showOtraCuentaWarning(
+    BuildContext context,
+    VisitaViewModel visitaVm,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(
+          Icons.warning_amber_rounded,
+          color: GustaguaColors.warning,
+          size: 48,
+        ),
+        title: const Text('Visita activa en otro hotel'),
+        content: Text(
+          'Tienes una entrada registrada en '
+          '"${visitaVm.otraCuentaNombre}".\n\n'
+          'Debes registrar la salida de ese hotel antes '
+          'de ingresar a otro.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Navega a la pantalla de piscinas con el VisitaViewModel provisto.
+  void _pushPoolsScreen(
+    BuildContext context,
+    HotelsListViewModel viewModel,
+    Cuenta cuenta,
+    VisitaViewModel visitaVm,
+  ) {
     // GlobalKey para acceder al State de PoolsListView
     final poolsKey = GlobalKey<PoolsListViewState>();
 
     Navigator.of(context).push(
       MaterialPageRoute<bool>(
-        builder: (routeContext) => ChangeNotifierProvider(
-          create: (_) => PoolsListViewModel(
-            catalogRepository: sl.catalogRepository,
-            draftService: sl.draftService,
-            cuentaId: cuenta.id,
-          ),
+        builder: (routeContext) => MultiProvider(
+          providers: [
+            ChangeNotifierProvider(
+              create: (_) => PoolsListViewModel(
+                catalogRepository: sl.catalogRepository,
+                draftService: sl.draftService,
+                cuentaId: cuenta.id,
+              ),
+            ),
+            ChangeNotifierProvider.value(value: visitaVm),
+          ],
           child: Builder(
             builder: (poolsContext) => PoolsListView(
               key: poolsKey,
               cuentaNombre: cuenta.nombre,
               onPiscinaSelected: (piscina) async {
-                final changed = await _navigateToReportForm(poolsContext, piscina);
+                final changed =
+                    await _navigateToReportForm(poolsContext, piscina);
                 if (changed && poolsContext.mounted) {
                   // Refrescar la lista de piscinas al volver del formulario
                   await poolsContext.read<PoolsListViewModel>().refresh();
