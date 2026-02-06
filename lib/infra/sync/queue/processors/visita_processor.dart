@@ -66,7 +66,7 @@ class VisitaProcessor extends BaseQueueProcessor<VisitaQueueItem> {
       await updateItemStatus(item, QueueStatus.processing);
 
       // Enviar a Supabase
-      await _supabase.schema('pileteria').from('visitas').insert(
+      await _supabase.schema('pileteria').from('ingresos').insert(
             item.toSupabaseMap(),
           );
 

@@ -72,6 +72,7 @@ class VisitaRepositoryImpl implements VisitaRepository {
     required String pileteroId,
     required String cuentaId,
     required DateTime timestamp,
+    String? cuentaNombre,
     double? latitud,
     double? longitud,
     String? observacion,

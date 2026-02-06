@@ -136,6 +136,7 @@ class QueuedVisitaRepository implements VisitaRepository {
     required String pileteroId,
     required String cuentaId,
     required DateTime timestamp,
+    String? cuentaNombre,
     double? latitud,
     double? longitud,
     String? observacion,
@@ -159,7 +160,7 @@ class QueuedVisitaRepository implements VisitaRepository {
     await _localCache.registrarEntrada(
       visitaId: visitaId,
       cuentaId: cuentaId,
-      cuentaNombre: cuentaId, // TODO: Obtener nombre de cuenta
+      cuentaNombre: cuentaNombre ?? cuentaId,
       pileteroId: pileteroId,
       observacion: observacion,
     );
@@ -170,6 +171,7 @@ class QueuedVisitaRepository implements VisitaRepository {
         visitaId: visitaId,
         pileteroId: pileteroId,
         cuentaId: cuentaId,
+        cuentaNombre: cuentaNombre,
         timestamp: timestamp,
         latitud: latitud,
         longitud: longitud,
