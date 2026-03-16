@@ -64,8 +64,7 @@ abstract interface class CatalogRepository {
   /// Obtiene los tipos de medición habilitados para una piscina.
   /// 
   /// Considera las propiedades asignadas a la piscina y las mediciones
-  /// que cada propiedad habilita. La propiedad "pileta" (base) siempre
-  /// incluye mediciones obligatorias como pH y cloro.
+  /// que cada propiedad habilita.
   Future<Result<List<MedicionTipo>, Failure>> getMedicionesByPiscina(
     String piscinaId,
   );

@@ -334,16 +334,14 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       'propiedadesIds': propiedadesIds.toList(),
     });
 
-    // 2. Buscar la propiedad "pileta" (base) y agregarla si existe
-    final piletaProp = _propiedadesBox.values.firstWhere(
-      (p) => p.codigo == 'pileta',
-      orElse: () => _propiedadesBox.values.first,
-    );
-    propiedadesIds.add(piletaProp.id);
-    
-    _logger.debug('Con pileta agregada', ctx: {
-      'propiedadesIds': propiedadesIds.toList(),
-    });
+    // 2. Si no hay propiedades asignadas, no hay mediciones habilitadas.
+    // Evita habilitar pH/cloro por defecto en piscinas decorativas.
+    if (propiedadesIds.isEmpty) {
+      _logger.debug('Sin propiedades asignadas para piscina', ctx: {
+        'piscinaId': piscinaIdInt,
+      });
+      return [];
+    }
 
     // 3. Obtener mediciones habilitadas por esas propiedades
     final medicionTipoIds = <int>{};
