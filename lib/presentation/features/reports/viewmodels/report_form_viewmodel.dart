@@ -63,6 +63,7 @@ class ReportFormViewModel extends ChangeNotifier {
   Piscina? _piscina;
   Reporte? _reporte;
   List<MedicionTipo> _medicionTipos = []; // Mediciones habilitadas para esta piscina
+  Set<int> _medicionesObligatorias = {};
   List<TareaPiscina> _tareas = [];
   Map<int, Tarea> _tareasLookup = {};
   List<Item> _productos = [];
@@ -275,11 +276,24 @@ class ReportFormViewModel extends ChangeNotifier {
   bool get canSubmit {
     // Estado de piscina es obligatorio
     if (_estadoPiscina == null) return false;
+
+    // Si hay mediciones obligatorias configuradas, deben estar completas.
+    final faltantes = _getMissingRequiredMedicionTipos();
+    if (faltantes.isNotEmpty) return false;
     
     // Debe tener al menos una medición, tarea completada o foto
     return _medicionValues.values.any((v) => v != null) ||
         _tareaCompletada.values.any((v) => v) ||
         _fotos.isNotEmpty;
+  }
+
+  List<MedicionTipo> _getMissingRequiredMedicionTipos() {
+    if (_medicionesObligatorias.isEmpty) return const [];
+
+    return _medicionTipos
+        .where((tipo) => _medicionesObligatorias.contains(tipo.id))
+        .where((tipo) => _medicionValues[tipo.id.toString()] == null)
+        .toList();
   }
 
   /// Elimina el borrador actual.
@@ -310,6 +324,31 @@ class ReportFormViewModel extends ChangeNotifier {
       final medicionesResult = await _catalogRepository.getMedicionesByPiscina(piscinaId);
       if (medicionesResult.isSuccess) {
         _medicionTipos = medicionesResult.value;
+      }
+
+      // Cargar qué mediciones son obligatorias para esta piscina.
+      final propiedadesPiscinaResult =
+          await _catalogRepository.getPropiedadesByPiscina(piscinaId);
+      final propiedadMedicionesResult =
+          await _catalogRepository.getPropiedadMediciones();
+
+      if (propiedadesPiscinaResult.isSuccess &&
+          propiedadMedicionesResult.isSuccess) {
+        final propiedadIds = propiedadesPiscinaResult.value
+            .map((p) => p.propiedadId)
+            .toSet();
+
+        final medicionesHabilitadasIds =
+            _medicionTipos.map((m) => m.id).toSet();
+
+        _medicionesObligatorias = propiedadMedicionesResult.value
+            .where((pm) => pm.obligatoria)
+            .where((pm) => propiedadIds.contains(pm.propiedadId))
+            .map((pm) => pm.medicionTipoId)
+            .where(medicionesHabilitadasIds.contains)
+            .toSet();
+      } else {
+        _medicionesObligatorias = {};
       }
 
       // Cargar tareas de la piscina
@@ -643,7 +682,15 @@ class ReportFormViewModel extends ChangeNotifier {
     });
     
     if (!canSubmit) {
-      _errorMessage = 'El reporte debe tener al menos una medición, tarea o foto';
+      final faltantes = _getMissingRequiredMedicionTipos();
+      if (faltantes.isNotEmpty) {
+        final nombres = faltantes.map((m) => m.nombre).join(', ');
+        _errorMessage =
+            'Faltan mediciones obligatorias: $nombres';
+      } else {
+        _errorMessage =
+            'El reporte debe tener al menos una medición, tarea o foto';
+      }
       _state = ReportFormState.error;
       notifyListeners();
       return false;
