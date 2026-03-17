@@ -62,6 +62,10 @@ const _productionAnonKeyDefine = String.fromEnvironment(
 
 final _config = _R2CloudTestConfig.load();
 
+@Skip(
+  'Test de integración cloud - ejecutar manualmente con: '
+  'flutter test test/integration/r2_cloud_upload_test.dart',
+)
 void main() {
   group('[R2] Upload cloud via edge function', () {
     late SupabaseClient supabase;
@@ -168,25 +172,17 @@ class _R2CloudTestConfig {
     ]);
 
     final key = _firstNonEmpty([
-      if (environment == 'production') _productionPublishableKeyDefine,
       if (environment == 'production') _productionAnonKeyDefine,
-      if (environment == 'staging') _stagingPublishableKeyDefine,
       if (environment == 'staging') _stagingAnonKeyDefine,
       Platform.environment[
         environment == 'production'
-            ? 'SUPABASE_PUBLISHABLE_KEY_PROD'
-            : 'SUPABASE_PUBLISHABLE_KEY_STAGING'
-      ],
-      Platform.environment[
-        environment == 'production' ? 'SUPABASE_ANON_KEY_PROD' : 'SUPABASE_ANON_KEY_STAGING'
+            ? 'SUPABASE_ANON_KEY_PROD'
+            : 'SUPABASE_ANON_KEY_STAGING'
       ],
       envFileValues[
         environment == 'production'
-            ? 'SUPABASE_PUBLISHABLE_KEY_PROD'
-            : 'SUPABASE_PUBLISHABLE_KEY_STAGING'
-      ],
-      envFileValues[
-        environment == 'production' ? 'SUPABASE_ANON_KEY_PROD' : 'SUPABASE_ANON_KEY_STAGING'
+            ? 'SUPABASE_ANON_KEY_PROD'
+            : 'SUPABASE_ANON_KEY_STAGING'
       ],
     ]);
 
@@ -245,9 +241,17 @@ class _R2CloudTestConfig {
   }
 
   static Map<String, String> _readEnvLocalJson() {
+    final scriptFile = File(Platform.script.toFilePath());
+    final testDir = scriptFile.parent.path;
+    final appDir = path.dirname(path.dirname(testDir));
+    
     final candidates = [
       path.join(Directory.current.path, 'scripts', 'env.local.json'),
+      path.join(appDir, '..', '..', 'scripts', 'env.local.json'),
+      path.join(appDir, 'scripts', 'env.local.json'),
       path.join(Directory.current.path, '..', '..', '..', 'scripts', 'env.local.json'),
+      '/c/Repos/gustagua/scripts/env.local.json',
+      'c:\\Repos\\gustagua\\scripts\\env.local.json',
     ];
 
     for (final candidate in candidates) {
@@ -256,11 +260,15 @@ class _R2CloudTestConfig {
         continue;
       }
 
-      final decoded = jsonDecode(file.readAsStringSync());
-      if (decoded is Map<String, dynamic>) {
-        return decoded.map(
-          (key, value) => MapEntry(key, value?.toString() ?? ''),
-        );
+      try {
+        final decoded = jsonDecode(file.readAsStringSync());
+        if (decoded is Map<String, dynamic>) {
+          return decoded.map(
+            (key, value) => MapEntry(key, value?.toString() ?? ''),
+          );
+        }
+      } catch (_) {
+        continue;
       }
     }
 
