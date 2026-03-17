@@ -174,8 +174,8 @@ class ImageUploader {
     if (failure is ImageFormatNotAllowedFailure) {
       return _SinglePermanent(reason: 'Formato no soportado: $localPath');
     }
-    if (failure is R2UploadFailure) {
-      return _classifyR2Error(
+    if (failure is SignedUploadFailure) {
+      return _classifyProviderError(
         failure.statusCode ?? 0,
         failure.message,
         localPath,
@@ -186,21 +186,25 @@ class ImageUploader {
     return _SingleTransient(reason: failure.message);
   }
 
-  /// Clasifica errores de R2 (PUT directo).
-  _SingleResult _classifyR2Error(int statusCode, String message, String localPath) {
+  /// Clasifica errores HTTP del provider de storage.
+  _SingleResult _classifyProviderError(
+    int statusCode,
+    String message,
+    String localPath,
+  ) {
     // Errores de servidor (5xx): transitorios
     if (statusCode >= 500) {
-      return _SingleTransient(reason: 'Error servidor R2 ($statusCode)');
+      return _SingleTransient(reason: 'Error servidor storage ($statusCode)');
     }
 
     // Service Unavailable, Bad Gateway, Gateway Timeout: transitorios
     if (statusCode == 502 || statusCode == 503 || statusCode == 504) {
-      return _SingleTransient(reason: 'R2 no disponible ($statusCode)');
+      return _SingleTransient(reason: 'Storage no disponible ($statusCode)');
     }
 
     // Rate limit: transitorio
     if (statusCode == 429) {
-      return _SingleTransient(reason: 'Rate limit R2');
+      return _SingleTransient(reason: 'Rate limit storage');
     }
 
     // Payload too large: definitivo
@@ -213,22 +217,24 @@ class ImageUploader {
       return _SinglePermanent(reason: 'Formato no soportado: $localPath');
     }
 
-    // Firma expirada o inválida: transitorio (pedir nueva firma)
+    // Firma expirada o inválida: transitorio (pedir nuevo descriptor)
     if (statusCode == 403) {
       final lowerMessage = message.toLowerCase();
       if (lowerMessage.contains('expired') || lowerMessage.contains('signature')) {
-        return _SingleTransient(reason: 'Firma R2 expirada, reintentar');
+        return _SingleTransient(reason: 'Firma expirada, reintentar');
       }
-      return _SinglePermanent(reason: 'Acceso denegado R2: $localPath');
+      return _SinglePermanent(reason: 'Acceso denegado storage: $localPath');
     }
 
     // Otros 4xx: definitivos
     if (statusCode >= 400 && statusCode < 500) {
-      return _SinglePermanent(reason: 'Error cliente R2 ($statusCode): $localPath');
+      return _SinglePermanent(
+        reason: 'Error cliente storage ($statusCode): $localPath',
+      );
     }
 
     // Default: transitorio
-    return _SingleTransient(reason: 'Error R2 no clasificado ($statusCode)');
+    return _SingleTransient(reason: 'Error storage no clasificado ($statusCode)');
   }
 
   /// Clasifica errores de Supabase Storage (local).
@@ -297,6 +303,13 @@ class ImageUploader {
     // Auth error: transitorio (podría ser token expirado)
     if (status == 401) {
       return _SingleTransient(reason: 'Auth expirado sign-upload');
+    }
+
+    // Errores de request inválido: definitivos
+    if (status == 400 || status == 403 || status == 404) {
+      return _SinglePermanent(
+        reason: 'Error de request sign-upload ($status): ${e.details}',
+      );
     }
 
     // Otros errores: transitorios por defecto

@@ -8,25 +8,37 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../logging/logger_port.dart';
 
-/// Descriptor de URL firmada para upload a R2.
-class SignedUploadDescriptor {
-  const SignedUploadDescriptor({
-    required this.fileName,
+class SignedUploadAttemptDescriptor {
+  const SignedUploadAttemptDescriptor({
+    required this.provider,
+    required this.method,
     required this.uploadUrl,
     required this.publicUrl,
     required this.headers,
   });
 
-  final String fileName;
+  final String provider;
+  final String method;
   final String uploadUrl;
   final String publicUrl;
   final Map<String, String> headers;
 }
 
+/// Descriptor unificado para upload firmado (v1 y v2).
+class SignedUploadDescriptor {
+  const SignedUploadDescriptor({
+    required this.fileName,
+    required this.attempts,
+  });
+
+  final String fileName;
+  final List<SignedUploadAttemptDescriptor> attempts;
+}
+
 /// Servicio para invocar Edge Functions de Supabase.
 ///
 /// Actualmente soporta:
-/// - sign-upload: Generar URLs firmadas para subir a Cloudflare R2
+/// - sign-upload: Generar descriptores firmados de upload provider-agnóstico
 class EdgeFunctionsService {
   EdgeFunctionsService({
     SupabaseClient? supabase,
@@ -42,7 +54,7 @@ class EdgeFunctionsService {
     return _supabase!;
   }
 
-  /// Solicita URLs firmadas para subir archivos a R2.
+  /// Solicita descriptores de upload firmados.
   ///
   /// [fileNames] - Lista de nombres de archivo (ej: ['img1.jpg', 'img2.png'])
   /// [reportId] - ID del reporte (para organizar en carpetas)
@@ -64,6 +76,7 @@ class EdgeFunctionsService {
       'files': fileNames,
       if (reportId != null) 'report_id': reportId,
       'content_type': contentType,
+      'response_version': 2,
     };
 
     try {
@@ -132,11 +145,45 @@ class EdgeFunctionsService {
 
     return list.map((e) {
       final m = (e as Map).cast<String, dynamic>();
+
+      final attemptsRaw = m['attempts'];
+      final attempts = <SignedUploadAttemptDescriptor>[];
+
+      if (attemptsRaw is List) {
+        for (final attemptEntry in attemptsRaw) {
+          final attemptMap = (attemptEntry as Map).cast<String, dynamic>();
+          final upload = (attemptMap['upload'] as Map?)?.cast<String, dynamic>() ?? {};
+
+          attempts.add(SignedUploadAttemptDescriptor(
+            provider: (attemptMap['provider'] ?? m['provider'] ?? 'unknown').toString(),
+            method: (upload['method'] ?? 'PUT').toString(),
+            uploadUrl: (upload['url'] ?? '').toString(),
+            publicUrl: (attemptMap['publicUrl'] ?? m['publicUrl'] ?? '').toString(),
+            headers: (upload['headers'] as Map?)?.map(
+                  (key, value) => MapEntry(key.toString(), value.toString()),
+                ) ??
+                const {},
+          ));
+        }
+      }
+
+      // Compatibilidad v1 y respuestas legacy.
+      if (attempts.isEmpty) {
+        attempts.add(SignedUploadAttemptDescriptor(
+          provider: (m['provider'] ?? 'legacy').toString(),
+          method: 'PUT',
+          uploadUrl: (m['uploadUrl'] ?? m['url'] ?? '').toString(),
+          publicUrl: (m['publicUrl'] ?? m['public_url'] ?? '').toString(),
+          headers: (m['headers'] as Map?)?.map(
+                (key, value) => MapEntry(key.toString(), value.toString()),
+              ) ??
+              const {},
+        ));
+      }
+
       return SignedUploadDescriptor(
-        fileName: m['fileName'] ?? m['file'] ?? m['name'] ?? 'file',
-        uploadUrl: m['uploadUrl'] ?? m['url'] ?? '',
-        publicUrl: m['publicUrl'] ?? m['public_url'] ?? '',
-        headers: (m['headers'] as Map?)?.cast<String, String>() ?? {},
+        fileName: (m['fileName'] ?? m['file'] ?? m['name'] ?? 'file').toString(),
+        attempts: attempts,
       );
     }).toList();
   }

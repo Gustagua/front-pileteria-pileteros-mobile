@@ -1,5 +1,4 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -565,30 +564,15 @@ class ServiceLocator {
     // BackgroundSyncService ya fue creado en _createDeferredRepositories
   }
 
-  /// Factory method para crear el repositorio de imágenes según el entorno.
+  /// Factory method para crear el repositorio de imágenes.
   ///
-  /// - Local (develop): Supabase Storage
-  /// - Staging/Production: Cloudflare R2
+  /// El backend decide el provider (R2/Supabase) vía sign-upload.
   ImageUploadRepository _createImageUploadRepository() {
-    final isLocal = EnvironmentConfig.current == GustaguaEnvironment.local;
-
-    if (isLocal) {
-      _logger.info('Usando Supabase Storage para imágenes (local)', ctx: {
-        'event': 'image_repo_init',
-        'backend': 'supabase_storage',
-      });
-      return SupabaseStorageImageUploadRepository(
-        client: Supabase.instance.client,
-        logger: _logger,
-      );
-    }
-
-    _logger.info('Usando Cloudflare R2 para imágenes', ctx: {
+    _logger.info('Usando repositorio de upload firmado provider-agnóstico', ctx: {
       'event': 'image_repo_init',
-      'backend': 'cloudflare_r2',
-      'environment': EnvironmentConfig.current.name,
+      'backend': 'signed_upload',
     });
-    return R2ImageUploadRepository(logger: _logger);
+    return SignedUploadImageRepository(logger: _logger);
   }
 
   /// Limpia todos los datos y cierra conexiones.

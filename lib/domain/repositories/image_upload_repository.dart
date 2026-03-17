@@ -105,14 +105,25 @@ class ImageFormatNotAllowedFailure extends ImageUploadFailure {
   final String mimeType;
 }
 
-class R2UploadFailure extends ImageUploadFailure {
-  const R2UploadFailure({
+class SignedUploadFailure extends ImageUploadFailure {
+  const SignedUploadFailure({
     required super.message,
     super.localPath,
     this.statusCode,
-    this.r2ErrorCode,
+    this.provider,
+    this.providerErrorCode,
   });
 
   final int? statusCode;
-  final String? r2ErrorCode;
+  final String? provider;
+  final String? providerErrorCode;
+}
+
+class R2UploadFailure extends SignedUploadFailure {
+  const R2UploadFailure({
+    required super.message,
+    super.localPath,
+    super.statusCode,
+    String? r2ErrorCode,
+  }) : super(provider: 'r2', providerErrorCode: r2ErrorCode);
 }

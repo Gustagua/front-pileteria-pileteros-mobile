@@ -6,14 +6,12 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../../core/constants/workmanager_ids.dart';
-import '../../data/repositories/r2_image_upload_repository.dart';
-import '../../data/repositories/supabase_storage_image_upload_repository.dart';
+import '../../data/repositories/signed_upload_image_repository.dart';
 import '../../domain/repositories/image_upload_repository.dart';
 import '../../domain/repositories/queue_repository.dart' as domain;
 import '../logging/logger_port.dart';
@@ -344,7 +342,7 @@ Future<bool> _processReportUploadTask() async {
     // 7. Procesar reportes legacy (si hay)
     if (pendingReports.isNotEmpty) {
       final mappingsBox = await Hive.openBox<dynamic>(HiveBoxes.mappings);
-      final imageUploadRepository = _createImageUploadRepository(supabase);
+      final imageUploadRepository = _createImageUploadRepository();
 
       await WorkerNotificationService.showProgress(
         state: QueueNotificationState.uploading,
@@ -450,25 +448,14 @@ Future<bool> _processReportUploadTask() async {
   }
 }
 
-/// Factory para crear el repositorio de imágenes según el entorno.
+/// Factory para crear el repositorio de imágenes.
 /// Se usa en el worker donde no tenemos acceso al ServiceLocator.
-ImageUploadRepository _createImageUploadRepository(SupabaseClient supabase) {
-  final isLocal = EnvironmentConfig.current == GustaguaEnvironment.local;
-
-  if (isLocal) {
-    _workerLogger.info('Usando Supabase Storage para imágenes (local)', ctx: {
-      'event': 'image_repo_init',
-      'backend': 'supabase_storage',
-    });
-    return SupabaseStorageImageUploadRepository(client: supabase);
-  }
-
-  _workerLogger.info('Usando Cloudflare R2 para imágenes', ctx: {
+ImageUploadRepository _createImageUploadRepository() {
+  _workerLogger.info('Usando upload firmado provider-agnóstico', ctx: {
     'event': 'image_repo_init',
-    'backend': 'cloudflare_r2',
-    'environment': EnvironmentConfig.current.name,
+    'backend': 'signed_upload',
   });
-  return R2ImageUploadRepository();
+  return SignedUploadImageRepository();
 }
 
 /// Obtiene items pendientes de procesar.
