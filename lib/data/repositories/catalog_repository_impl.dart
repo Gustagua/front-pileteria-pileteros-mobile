@@ -172,7 +172,8 @@ class CatalogRepositoryImpl implements CatalogRepository {
   }
 
   @override
-  Future<Result<List<PropiedadMedicion>, Failure>> getPropiedadMediciones() async {
+  Future<Result<List<PropiedadMedicion>, Failure>>
+      getPropiedadMediciones() async {
     try {
       final items = await _localDataSource.getPropiedadMediciones();
       return Result.success(items);
@@ -214,30 +215,32 @@ class CatalogRepositoryImpl implements CatalogRepository {
     _logger.debug('syncAll: iniciando sync de catálogos', ctx: {
       'hasRemoteDataSource': _remoteDataSource != null,
     });
-    
-    // Orden importante: 
+
+    // Orden importante:
     // 1. cuentas primero (para mostrar nombres de hoteles)
     // 2. propiedades antes de piscinas (piscinas sincroniza propiedades_piscina)
     // 3. medicion_tipos y propiedad_mediciones ANTES de usar getMedicionesByPiscina
     final catalogs = [
-      'cuentas', 
-      'propiedades', 
-      'medicion_tipos',       // Tipos de medición
+      'cuentas',
+      'propiedades',
+      'medicion_tipos', // Tipos de medición
       'propiedad_mediciones', // Qué mediciones habilita cada propiedad
-      'piscinas', 
-      'propiedades_piscina',  // Relaciones piscina-propiedad (delta)
-      'tareas', 
-      'tareas_piscina',       // Scheduling por piscina (delta)
-      'marcas',               // Catálogo separado (delta)
+      'piscinas',
+      'propiedades_piscina', // Relaciones piscina-propiedad (delta)
+      'tareas',
+      'tareas_piscina', // Scheduling por piscina (delta)
+      'marcas', // Catálogo separado (delta)
       'items',
     ];
     int successCount = 0;
     int failCount = 0;
-    
+    Failure? firstFailure;
+
     for (final catalog in catalogs) {
       final result = await syncCatalog(catalog);
       if (result.isFailure) {
         failCount++;
+        firstFailure ??= result.error;
         _logger.warn('syncAll: fallo en catálogo', ctx: {
           'catalog': catalog,
           'error': result.error.toString(),
@@ -246,19 +249,28 @@ class CatalogRepositoryImpl implements CatalogRepository {
         successCount++;
       }
     }
-    
+
     _logger.info('syncAll: completado', ctx: {
       'success': successCount,
       'failed': failCount,
     });
-    
+
+    if (failCount > 0) {
+      return Result.failure(
+        firstFailure ??
+            const UnexpectedFailure(
+              message: 'Sync incompleto: uno o más catálogos fallaron',
+            ),
+      );
+    }
+
     return const Result.success(null);
   }
 
   @override
   Future<Result<void, Failure>> syncCatalog(String catalogName) async {
     _logger.debug('syncCatalog: iniciando', ctx: {'catalog': catalogName});
-    
+
     if (_remoteDataSource == null) {
       _logger.warn('syncCatalog: sin remoteDataSource, abortando', ctx: {
         'catalog': catalogName,
@@ -269,14 +281,30 @@ class CatalogRepositoryImpl implements CatalogRepository {
     try {
       // 1. Comparar versiones para evitar requests innecesarios
       final localVersion = await _localDataSource.getLocalVersion(catalogName);
-      final remoteVersionData = await _remoteDataSource!.fetchCatalogVersion(catalogName);
-      final remoteVersion = remoteVersionData?.version ?? 0;
-      
+      final remoteVersionData =
+          await _remoteDataSource!.fetchCatalogVersion(catalogName);
+      final remoteVersion = remoteVersionData?.version;
+
       _logger.debug('syncCatalog: comparando versiones', ctx: {
         'catalog': catalogName,
         'localVersion': localVersion,
         'remoteVersion': remoteVersion,
       });
+
+      // catalog_versions es crítico para el flujo de delta sync.
+      // Si no se puede leer (RLS/permisos), fallamos explícitamente.
+      if (remoteVersion == null) {
+        _logger.error('syncCatalog: sin acceso a catalog_versions', ctx: {
+          'catalog': catalogName,
+        });
+        return Result.failure(
+          AuthFailure(
+            message:
+                'Sin permisos para leer pileteria.catalog_versions en $catalogName',
+            code: 'CATALOG_VERSION_PERMISSION_DENIED',
+          ),
+        );
+      }
 
       // Si las versiones coinciden, no hay nada que sincronizar
       if (localVersion > 0 && localVersion == remoteVersion) {
@@ -317,7 +345,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
       // 3. Actualizar estado local
       await _localDataSource.setLastSyncDate(catalogName, DateTime.now());
       await _localDataSource.setLocalVersion(catalogName, remoteVersion);
-      
+
       _logger.info('syncCatalog: completado', ctx: {
         'catalog': catalogName,
         'newVersion': remoteVersion,
@@ -367,17 +395,19 @@ class CatalogRepositoryImpl implements CatalogRepository {
         }
         final piscinas = await _remoteDataSource!.fetchPiscinas(userId);
         await _localDataSource.savePiscinas(piscinas);
-        
+
         // Sincronizar propiedades y tareas por piscina
         for (final piscina in piscinas) {
           final piscinaId = piscina.id.toString();
-          
+
           // Propiedades de la piscina
-          final propPiscina = await _remoteDataSource!.fetchPropiedadesByPiscina(piscinaId);
+          final propPiscina =
+              await _remoteDataSource!.fetchPropiedadesByPiscina(piscinaId);
           await _localDataSource.savePropiedadesPiscina(propPiscina);
-          
+
           // Tareas de la piscina
-          final tareasPiscina = await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
+          final tareasPiscina =
+              await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
           await _localDataSource.saveTareasPiscina(tareasPiscina);
         }
         break;
@@ -403,7 +433,8 @@ class CatalogRepositoryImpl implements CatalogRepository {
 
         for (final piscina in piscinas) {
           final piscinaId = piscina.id.toString();
-          final rel = await _remoteDataSource!.fetchPropiedadesByPiscina(piscinaId);
+          final rel =
+              await _remoteDataSource!.fetchPropiedadesByPiscina(piscinaId);
           await _localDataSource.savePropiedadesPiscina(rel);
         }
         break;
@@ -414,12 +445,13 @@ class CatalogRepositoryImpl implements CatalogRepository {
       case 'tareas':
         final tareas = await _remoteDataSource!.fetchTareas();
         await _localDataSource.saveTareas(tareas);
-        
+
         // También sincronizar tareas_piscina para todas las piscinas locales
         final piscinasLocales = await _localDataSource.getPiscinas();
         for (final piscina in piscinasLocales) {
           final piscinaId = piscina.id.toString();
-          final tareasPiscina = await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
+          final tareasPiscina =
+              await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
           await _localDataSource.saveTareasPiscina(tareasPiscina);
         }
         break;
@@ -462,7 +494,8 @@ class CatalogRepositoryImpl implements CatalogRepository {
         await _localDataSource.saveMedicionTipos(medicionTipos);
         break;
       case 'propiedad_mediciones':
-        final propMediciones = await _remoteDataSource!.fetchPropiedadMediciones();
+        final propMediciones =
+            await _remoteDataSource!.fetchPropiedadMediciones();
         await _localDataSource.savePropiedadMediciones(propMediciones);
         break;
       default:
@@ -470,7 +503,8 @@ class CatalogRepositoryImpl implements CatalogRepository {
     }
   }
 
-  Future<void> _applyChanges(String catalogName, List<SyncChange> changes) async {
+  Future<void> _applyChanges(
+      String catalogName, List<SyncChange> changes) async {
     // Aplicar cambios incrementales
     // Los cambios pueden ser inserts (I), updates (U) o deletes (D)
     for (final change in changes) {
