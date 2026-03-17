@@ -12,8 +12,8 @@ import 'presentation/features/features.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Configurar entorno (cambiar para staging/production)
-  EnvironmentConfig.setEnvironment(GustaguaEnvironment.local);
+  // Entorno resuelto centralmente desde core (dart-define/build mode).
+  EnvironmentConfig.initializeFromBuild();
 
   // Ejecutar app inmediatamente - la inicialización pesada se hace en SplashScreen
   runApp(const GpgApp());
