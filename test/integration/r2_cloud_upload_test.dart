@@ -112,6 +112,9 @@ void main() {
 
         final upload = result.value;
 
+        // URL para validación manual en navegador durante pruebas live.
+        print('R2_TEST_PUBLIC_URL=${upload.remoteUrl}');
+
         expect(upload.localPath, equals(_config.uploadPath));
         expect(upload.mimeType, equals('image/png'));
         expect(upload.size, greaterThan(0));
