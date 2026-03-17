@@ -31,7 +31,7 @@ class HotelsListViewModel extends ChangeNotifier {
   List<Piscina> _piscinas = [];
   String? _errorMessage;
   String _searchQuery = '';
-  
+
   // Estados de drafts por cuenta
   final Map<String, int> _inProgressCountByCuenta = {};
   final Map<String, int> _completedCountByCuenta = {};
@@ -65,25 +65,25 @@ class HotelsListViewModel extends ChangeNotifier {
   int piscinaCountByCuenta(String cuentaId) {
     return _piscinas.where((p) => p.cuentaId == cuentaId).length;
   }
-  
+
   /// Cantidad de reportes en progreso por cuenta.
   int inProgressCountByCuenta(String cuentaId) {
     return _inProgressCountByCuenta[cuentaId] ?? 0;
   }
-  
+
   /// Cantidad de reportes completados por cuenta.
   int completedCountByCuenta(String cuentaId) {
     return _completedCountByCuenta[cuentaId] ?? 0;
   }
-  
+
   /// Si una cuenta tiene drafts en progreso.
   bool hasInProgressDrafts(String cuentaId) {
     return (_inProgressCountByCuenta[cuentaId] ?? 0) > 0;
   }
-  
+
   /// Total de drafts en progreso (todos los hoteles).
   int get totalInProgress => _totalInProgress;
-  
+
   /// Si hay algún draft en progreso.
   bool get hasAnyInProgress => _totalInProgress > 0;
 
@@ -129,44 +129,44 @@ class HotelsListViewModel extends ChangeNotifier {
     final piscinasResult = results[1] as Result<List<Piscina>, Failure>;
 
     if (cuentasResult.isSuccess && piscinasResult.isSuccess) {
-      _cuentas = cuentasResult.value;
+      _cuentas = cuentasResult.value.where((c) => c.activo).toList();
       _piscinas = piscinasResult.value;
-      
+
       // Cargar estados de drafts
       _loadDraftStates();
-      
+
       _state = HotelsState.loaded;
     } else {
-      _errorMessage = cuentasResult.isFailure 
-          ? cuentasResult.error.message 
+      _errorMessage = cuentasResult.isFailure
+          ? cuentasResult.error.message
           : piscinasResult.error.message;
       _state = HotelsState.error;
     }
 
     notifyListeners();
   }
-  
+
   /// Carga los estados de drafts por cuenta.
   void _loadDraftStates() {
     _inProgressCountByCuenta.clear();
     _completedCountByCuenta.clear();
     _totalInProgress = 0;
-    
+
     // Agrupar piscinas por cuenta
     for (final cuenta in _cuentas) {
       final piscinasDeCuenta = _piscinas
           .where((p) => p.cuentaId == cuenta.id)
           .map((p) => p.id.toString())
           .toList();
-      
+
       if (piscinasDeCuenta.isEmpty) continue;
-      
+
       // Obtener estados de las piscinas de esta cuenta
       final states = _draftService.getPoolStates(piscinasDeCuenta);
-      
+
       var inProgress = 0;
       var completed = 0;
-      
+
       for (final state in states.values) {
         switch (state) {
           case ReportState.inProgress:
@@ -177,7 +177,7 @@ class HotelsListViewModel extends ChangeNotifier {
             break;
         }
       }
-      
+
       if (inProgress > 0) {
         _inProgressCountByCuenta[cuenta.id] = inProgress;
         _totalInProgress += inProgress;
@@ -187,7 +187,7 @@ class HotelsListViewModel extends ChangeNotifier {
       }
     }
   }
-  
+
   /// Refresca solo los estados de drafts (sin recargar catálogos).
   void refreshDraftStates() {
     if (_state == HotelsState.loaded) {

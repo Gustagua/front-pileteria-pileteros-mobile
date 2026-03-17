@@ -52,7 +52,7 @@ class ReportFormViewModel extends ChangeNotifier {
   final PhotoCaptureService _photoCaptureService = PhotoCaptureService();
   final ConsoleLogger _logger = ConsoleLogger(tag: 'ReportFormVM');
   final TaskSchedulingService _schedulingService = TaskSchedulingService();
-  
+
   final String piscinaId;
   final String cuentaId;
   final String? reporteId;
@@ -62,13 +62,14 @@ class ReportFormViewModel extends ChangeNotifier {
 
   Piscina? _piscina;
   Reporte? _reporte;
-  List<MedicionTipo> _medicionTipos = []; // Mediciones habilitadas para esta piscina
+  List<MedicionTipo> _medicionTipos =
+      []; // Mediciones habilitadas para esta piscina
   Set<int> _medicionesObligatorias = {};
   List<TareaPiscina> _tareas = [];
   Map<int, Tarea> _tareasLookup = {};
   List<Item> _productos = [];
   List<Marca> _marcas = [];
-  
+
   // Tareas agrupadas por clasificación de scheduling
   Map<TaskClassification, List<TareaPiscina>> _tareasAgrupadas = {};
 
@@ -82,10 +83,10 @@ class ReportFormViewModel extends ChangeNotifier {
   final Map<String, String?> _tareaObservaciones = {};
   String? _observacionGeneral;
   int? _estadoPiscina; // 0=Muy malo, 1=Malo, 2=Regular, 3=Bueno, 4=Excelente
-  
+
   // Fotos
   final List<PhotoItem> _fotos = [];
-  
+
   // Auto-save
   Timer? _autoSaveTimer;
   bool _hasUnsavedChanges = false;
@@ -110,25 +111,26 @@ class ReportFormViewModel extends ChangeNotifier {
   List<TareaPiscina> get tareas => _tareas;
 
   /// Tareas atrasadas (deberían haberse hecho antes).
-  List<TareaPiscina> get tareasAtrasadas => 
+  List<TareaPiscina> get tareasAtrasadas =>
       _tareasAgrupadas[TaskClassification.overdue] ?? [];
-  
+
   /// Tareas programadas para hoy (aún no realizadas).
   List<TareaPiscina> get tareasHoy =>
       _tareasAgrupadas[TaskClassification.today] ?? [];
-  
+
   /// Tareas completadas hoy (mostrar en opcionales con checkmark).
   List<TareaPiscina> get tareasCompletadasHoy =>
       _tareasAgrupadas[TaskClassification.completedToday] ?? [];
-  
+
   /// Tareas opcionales o próximas (incluyendo las completadas hoy al inicio).
   List<TareaPiscina> get tareasOpcionales {
-    final completedToday = _tareasAgrupadas[TaskClassification.completedToday] ?? [];
+    final completedToday =
+        _tareasAgrupadas[TaskClassification.completedToday] ?? [];
     final upcoming = _tareasAgrupadas[TaskClassification.upcoming] ?? [];
     final optional = _tareasAgrupadas[TaskClassification.optional] ?? [];
     return [...completedToday, ...upcoming, ...optional];
   }
-  
+
   /// True si hay tareas atrasadas.
   bool get tieneTareasAtrasadas => tareasAtrasadas.isNotEmpty;
 
@@ -142,8 +144,9 @@ class ReportFormViewModel extends ChangeNotifier {
   List<Marca> get marcas => _marcas;
 
   /// Productos usados en el reporte.
-  List<ProductoUsado> get productosUsados => List.unmodifiable(_productosUsados);
-  
+  List<ProductoUsado> get productosUsados =>
+      List.unmodifiable(_productosUsados);
+
   /// Fotos adjuntas.
   List<PhotoItem> get fotos => List.unmodifiable(_fotos);
 
@@ -280,7 +283,7 @@ class ReportFormViewModel extends ChangeNotifier {
     // Si hay mediciones obligatorias configuradas, deben estar completas.
     final faltantes = _getMissingRequiredMedicionTipos();
     if (faltantes.isNotEmpty) return false;
-    
+
     // Debe tener al menos una medición, tarea completada o foto
     return _medicionValues.values.any((v) => v != null) ||
         _tareaCompletada.values.any((v) => v) ||
@@ -319,9 +322,27 @@ class ReportFormViewModel extends ChangeNotifier {
       }
       _piscina = piscinaResult.value;
 
+      // Validar que la cuenta/hotel siga activa antes de permitir crear/editar reporte.
+      final cuentaResult = await _catalogRepository.getCuentaById(cuentaId);
+      if (cuentaResult.isFailure) {
+        _errorMessage = 'No se pudo validar el estado del hotel';
+        _state = ReportFormState.error;
+        notifyListeners();
+        return;
+      }
+
+      if (!cuentaResult.value.activo) {
+        _errorMessage =
+            'Este hotel está inactivo. No se pueden crear reportes.';
+        _state = ReportFormState.error;
+        notifyListeners();
+        return;
+      }
+
       // Cargar tipos de medición habilitados para esta piscina
       // (basado en las propiedades de la piscina via propiedad_mediciones)
-      final medicionesResult = await _catalogRepository.getMedicionesByPiscina(piscinaId);
+      final medicionesResult =
+          await _catalogRepository.getMedicionesByPiscina(piscinaId);
       if (medicionesResult.isSuccess) {
         _medicionTipos = medicionesResult.value;
       }
@@ -334,9 +355,8 @@ class ReportFormViewModel extends ChangeNotifier {
 
       if (propiedadesPiscinaResult.isSuccess &&
           propiedadMedicionesResult.isSuccess) {
-        final propiedadIds = propiedadesPiscinaResult.value
-            .map((p) => p.propiedadId)
-            .toSet();
+        final propiedadIds =
+            propiedadesPiscinaResult.value.map((p) => p.propiedadId).toSet();
 
         final medicionesHabilitadasIds =
             _medicionTipos.map((m) => m.id).toSet();
@@ -352,7 +372,8 @@ class ReportFormViewModel extends ChangeNotifier {
       }
 
       // Cargar tareas de la piscina
-      final tareasResult = await _catalogRepository.getTareasByPiscina(piscinaId);
+      final tareasResult =
+          await _catalogRepository.getTareasByPiscina(piscinaId);
       if (tareasResult.isSuccess) {
         _tareas = tareasResult.value;
         // Agrupar tareas por clasificación de scheduling
@@ -384,7 +405,8 @@ class ReportFormViewModel extends ChangeNotifier {
 
       // Si es edición explícita, cargar reporte existente
       if (reporteId != null) {
-        final reporteResult = await _reportRepository.getReporteById(reporteId!);
+        final reporteResult =
+            await _reportRepository.getReporteById(reporteId!);
         if (reporteResult.isSuccess) {
           _reporte = reporteResult.value;
           _loadFromReporte(_reporte!);
@@ -419,7 +441,7 @@ class ReportFormViewModel extends ChangeNotifier {
     // Para retrocompatibilidad, si el reporte tiene datos legacy flat,
     // se podrían mapear usando el código de medicion_tipos, pero esto
     // requeriría conocer los IDs dinámicamente desde la DB.
-    
+
     // Restaurar observaciones
     _observacionGeneral = reporte.observaciones;
   }
@@ -434,7 +456,7 @@ class ReportFormViewModel extends ChangeNotifier {
         _medicionObservaciones[key] = medicion.observacion;
       }
     }
-    
+
     // Restaurar tareas
     for (final tarea in draft.tareas) {
       _tareaCompletada[tarea.tareaId] = tarea.completada;
@@ -442,13 +464,13 @@ class ReportFormViewModel extends ChangeNotifier {
         _tareaObservaciones[tarea.tareaId] = tarea.observacion;
       }
     }
-    
+
     // Restaurar observación general
     _observacionGeneral = draft.observacionGeneral;
-    
+
     // Restaurar estado de piscina
     _estadoPiscina = draft.estadoPiscina;
-    
+
     // Restaurar fotos (paths)
     for (final path in draft.fotosPaths) {
       final file = File(path);
@@ -459,12 +481,14 @@ class ReportFormViewModel extends ChangeNotifier {
         ));
       }
     }
-    
+
     // Restaurar productos usados
     // Nota: Necesitamos buscar el Item y Marca por ID en los catálogos
     // Por ahora guardamos los IDs y cantidades para reconstruir después
     for (final producto in draft.productos) {
-      final item = _productos.where((p) => p.id.toString() == producto.productoId).firstOrNull;
+      final item = _productos
+          .where((p) => p.id.toString() == producto.productoId)
+          .firstOrNull;
       if (item != null) {
         // Buscar marca (usamos la primera disponible si no tenemos la original)
         final marca = _marcas.isNotEmpty ? _marcas.first : null;
@@ -507,7 +531,8 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Marca/desmarca una tarea como completada.
   void toggleTarea(String tareaPiscinaId) {
-    _tareaCompletada[tareaPiscinaId] = !(_tareaCompletada[tareaPiscinaId] ?? false);
+    _tareaCompletada[tareaPiscinaId] =
+        !(_tareaCompletada[tareaPiscinaId] ?? false);
     _markChanged();
   }
 
@@ -522,14 +547,14 @@ class ReportFormViewModel extends ChangeNotifier {
     _observacionGeneral = observacion;
     _markChanged();
   }
-  
+
   /// Marca el formulario como modificado y programa auto-save.
   void _markChanged() {
     _hasUnsavedChanges = true;
     notifyListeners();
     _scheduleAutoSave();
   }
-  
+
   /// Programa el auto-guardado con debounce.
   void _scheduleAutoSave() {
     _autoSaveTimer?.cancel();
@@ -539,7 +564,7 @@ class ReportFormViewModel extends ChangeNotifier {
       }
     });
   }
-  
+
   // ══════════════════════════════════════════════════════════════════════════
   // FOTOS
   // ══════════════════════════════════════════════════════════════════════════
@@ -609,7 +634,7 @@ class ReportFormViewModel extends ChangeNotifier {
         'medicionValues': _medicionValues.toString(),
         'tareaCompletada': _tareaCompletada.toString(),
       });
-      
+
       // Construir listas de items actualizados
       final mediciones = _medicionValues.entries
           .where((e) => e.value != null)
@@ -620,11 +645,11 @@ class ReportFormViewModel extends ChangeNotifier {
                 medidoAt: DateTime.now(),
               ))
           .toList();
-      
+
       _logger.debug('saveDraft: mediciones built', ctx: {
         'count': mediciones.length,
       });
-      
+
       final tareas = _tareaCompletada.entries
           .map((e) => DraftTareaItem(
                 tareaId: e.key,
@@ -633,7 +658,7 @@ class ReportFormViewModel extends ChangeNotifier {
                 realizadaAt: e.value ? DateTime.now() : null,
               ))
           .toList();
-      
+
       // Construir lista de productos usados
       final productos = _productosUsados
           .map((p) => DraftProductoItem(
@@ -641,9 +666,9 @@ class ReportFormViewModel extends ChangeNotifier {
                 cantidad: p.cantidad,
               ))
           .toList();
-      
+
       final fotosPaths = _fotos.map((f) => f.path).toList();
-      
+
       // Guardar usando el servicio
       // IMPORTANTE: Capturar el draft retornado para obtener el localId real
       // (el DraftService puede generar un key diferente si no encuentra existente)
@@ -657,10 +682,11 @@ class ReportFormViewModel extends ChangeNotifier {
         estadoPiscina: _estadoPiscina,
         fotosPaths: fotosPaths,
       );
-      
+
       // Actualizar _currentDraftKey con el localId real del draft guardado
       _currentDraftKey = savedDraft.localId;
-      _logger.debug('saveDraft: saved with key', ctx: {'localId': savedDraft.localId});
+      _logger.debug('saveDraft: saved with key',
+          ctx: {'localId': savedDraft.localId});
 
       _hasUnsavedChanges = false;
       _state = ReportFormState.ready;
@@ -680,13 +706,12 @@ class ReportFormViewModel extends ChangeNotifier {
       'canSubmit': canSubmit,
       'medicionValues': _medicionValues.toString(),
     });
-    
+
     if (!canSubmit) {
       final faltantes = _getMissingRequiredMedicionTipos();
       if (faltantes.isNotEmpty) {
         final nombres = faltantes.map((m) => m.nombre).join(', ');
-        _errorMessage =
-            'Faltan mediciones obligatorias: $nombres';
+        _errorMessage = 'Faltan mediciones obligatorias: $nombres';
       } else {
         _errorMessage =
             'El reporte debe tener al menos una medición, tarea o foto';
@@ -709,7 +734,8 @@ class ReportFormViewModel extends ChangeNotifier {
       // Usar el key del draft actual (piscinaId_YYYYMMDD) como ID
       // El draft ya está guardado en el mismo box que usa ReportLocalDataSource
       final targetId = _currentDraftKey;
-      _logger.debug('submit: determined target ID', ctx: {'targetId': targetId});
+      _logger
+          .debug('submit: determined target ID', ctx: {'targetId': targetId});
       if (targetId == null) {
         _errorMessage = 'Error: no se pudo determinar el ID del reporte';
         _state = ReportFormState.error;
@@ -718,9 +744,10 @@ class ReportFormViewModel extends ChangeNotifier {
       }
 
       // Usar submitReporte que marca como enviado y encola
-      _logger.debug('submit: calling submitReporte', ctx: {'targetId': targetId});
+      _logger
+          .debug('submit: calling submitReporte', ctx: {'targetId': targetId});
       final result = await _reportRepository.submitReporte(targetId);
-      
+
       if (result.isFailure) {
         _errorMessage = result.error.message;
         _state = ReportFormState.error;
@@ -751,7 +778,7 @@ class ReportFormViewModel extends ChangeNotifier {
     }
     notifyListeners();
   }
-  
+
   @override
   void dispose() {
     _autoSaveTimer?.cancel();

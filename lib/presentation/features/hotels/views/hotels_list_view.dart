@@ -187,7 +187,8 @@ class _HotelsListContent extends StatelessWidget {
           final piscinasCount = viewModel.piscinaCountByCuenta(cuenta.id);
           final inProgressCount = viewModel.inProgressCountByCuenta(cuenta.id);
           final completedCount = viewModel.completedCountByCuenta(cuenta.id);
-          final hasActiveSession = sl.visitaStateCache.cuentaActivaId == cuenta.id;
+          final hasActiveSession =
+              sl.visitaStateCache.cuentaActivaId == cuenta.id;
           return _HotelCard(
             cuenta: cuenta,
             piscinasCount: piscinasCount,
@@ -298,7 +299,8 @@ class _HotelsListContent extends StatelessWidget {
     // GlobalKey para acceder al State de PoolsListView
     final poolsKey = GlobalKey<PoolsListViewState>();
 
-    Navigator.of(context).push(
+    Navigator.of(context)
+        .push(
       MaterialPageRoute<bool>(
         builder: (routeContext) => MultiProvider(
           providers: [
@@ -329,13 +331,15 @@ class _HotelsListContent extends StatelessWidget {
           ),
         ),
       ),
-    ).then((_) {
+    )
+        .then((_) {
       // Al volver de la vista de piscinas, refrescar estados de drafts
       viewModel.refreshDraftStates();
     });
   }
 
-  Future<bool> _navigateToReportForm(BuildContext context, Piscina piscina) async {
+  Future<bool> _navigateToReportForm(
+      BuildContext context, Piscina piscina) async {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => ChangeNotifierProvider(
@@ -347,9 +351,9 @@ class _HotelsListContent extends StatelessWidget {
             draftService: sl.draftService,
           ),
           child: const ReportFormView(
-            // El callback onSubmitted no es necesario, el formulario
-            // hace pop(true) automáticamente después de enviar
-          ),
+              // El callback onSubmitted no es necesario, el formulario
+              // hace pop(true) automáticamente después de enviar
+              ),
         ),
       ),
     );
@@ -359,7 +363,16 @@ class _HotelsListContent extends StatelessWidget {
   void _navigateToSettings(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => const SettingsView(),
+        builder: (_) => ChangeNotifierProvider(
+          create: (_) => SettingsViewModel(
+            authRepository: sl.authRepository,
+            catalogRepository: sl.catalogRepository,
+            queueRepository: sl.queueRepository,
+            syncEngine: sl.syncEngine,
+            backgroundSyncService: sl.backgroundSync,
+          ),
+          child: const SettingsView(),
+        ),
       ),
     );
   }
@@ -397,7 +410,8 @@ class _HotelCard extends StatelessWidget {
             children: [
               // Imagen placeholder del hotel
               ClipRRect(
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(12)),
                 child: Container(
                   height: 120,
                   width: double.infinity,
@@ -442,14 +456,16 @@ class _HotelCard extends StatelessWidget {
                           Icon(
                             Icons.location_on_outlined,
                             size: 16,
-                            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                            color: theme.colorScheme.onSurface
+                                .withValues(alpha: 0.6),
                           ),
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
                               cuenta.direccion!,
                               style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                                color: theme.colorScheme.onSurface
+                                    .withValues(alpha: 0.6),
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -467,13 +483,15 @@ class _HotelCard extends StatelessWidget {
                         Icon(
                           Icons.pool,
                           size: 16,
-                          color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                          color: theme.colorScheme.onSurface
+                              .withValues(alpha: 0.7),
                         ),
                         const SizedBox(width: 4),
                         Text(
                           '$piscinasCount piscina${piscinasCount != 1 ? 's' : ''}',
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                            color: theme.colorScheme.onSurface
+                                .withValues(alpha: 0.7),
                           ),
                         ),
                       ],
@@ -505,7 +523,7 @@ class _HotelCard extends StatelessWidget {
               ),
             ],
           ),
-          
+
           // Badge de estado en esquina superior derecha
           if (inProgressCount > 0 || completedCount > 0 || hasActiveSession)
             Positioned(
@@ -517,7 +535,7 @@ class _HotelCard extends StatelessWidget {
       ),
     );
   }
-  
+
   Widget _buildStatusBadge(BuildContext context, ThemeData theme) {
     // Si hay en progreso o sesión activa, mostrar lápiz amarillo
     if (inProgressCount > 0 || hasActiveSession) {
@@ -560,7 +578,7 @@ class _HotelCard extends StatelessWidget {
         ),
       );
     }
-    
+
     // Si todos completados, mostrar tilde verde
     if (completedCount == piscinasCount && completedCount > 0) {
       return Container(
@@ -586,7 +604,7 @@ class _HotelCard extends StatelessWidget {
         ),
       );
     }
-    
+
     // Si algunos completados, mostrar progreso
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
