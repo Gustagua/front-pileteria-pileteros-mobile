@@ -15,14 +15,18 @@ class ProductSelection {
   final Marca marca;
   final double cantidad;
 
-  /// Nombre del producto (snapshot).
+  /// Nombre del producto (snapshot) - ahora es directamente la categoría.
   String get nombreSnapshot => item.nombre;
 
   /// Nombre de la marca (snapshot).
   String get marcaSnapshot => marca.nombre;
 }
 
-/// Muestra un bottom sheet para seleccionar un producto con marca y cantidad.
+/// Muestra un bottom sheet para seleccionar un producto con cantidad.
+///
+/// NOTA: Versión simplificada temporal (hasta implementación del módulo stock).
+/// Solo muestra selector de producto (que es la categoría) y cantidad.
+/// La marca se asigna automáticamente como "Sin Marca" (primera de la lista).
 ///
 /// Retorna `null` si se cancela, o [ProductSelection] si se confirma.
 ///
@@ -80,8 +84,16 @@ class _ProductSelectorSheet extends StatefulWidget {
 
 class _ProductSelectorSheetState extends State<_ProductSelectorSheet> {
   Item? _productoSeleccionado;
-  Marca? _marcaSeleccionada;
   late TextEditingController _cantidadController;
+
+  /// Marca por defecto: "Sin Marca" (primera de la lista o la que tenga id=1).
+  Marca get _marcaPorDefecto {
+    // Buscar "Sin Marca" por id o nombre
+    return widget.marcas.firstWhere(
+      (m) => m.id == 1 || m.nombre.toLowerCase() == 'sin marca',
+      orElse: () => widget.marcas.first,
+    );
+  }
 
   @override
   void initState() {
@@ -97,8 +109,7 @@ class _ProductSelectorSheetState extends State<_ProductSelectorSheet> {
     super.dispose();
   }
 
-  bool get _canConfirm =>
-      _productoSeleccionado != null && _marcaSeleccionada != null;
+  bool get _canConfirm => _productoSeleccionado != null;
 
   void _confirm() {
     if (!_canConfirm) return;
@@ -110,7 +121,7 @@ class _ProductSelectorSheetState extends State<_ProductSelectorSheet> {
       context,
       ProductSelection(
         item: _productoSeleccionado!,
-        marca: _marcaSeleccionada!,
+        marca: _marcaPorDefecto,
         cantidad: cantidad,
       ),
     );
@@ -140,7 +151,7 @@ class _ProductSelectorSheetState extends State<_ProductSelectorSheet> {
           ),
           const SizedBox(height: GustaguaSpacing.md),
 
-          // Selector de producto
+          // Selector de producto (simplificado: muestra solo el tipo/categoría)
           DropdownButtonFormField<Item>(
             decoration: const InputDecoration(
               labelText: 'Producto',
@@ -159,30 +170,6 @@ class _ProductSelectorSheetState extends State<_ProductSelectorSheet> {
             onChanged: (value) {
               setState(() {
                 _productoSeleccionado = value;
-              });
-            },
-          ),
-          const SizedBox(height: GustaguaSpacing.md),
-
-          // Selector de marca
-          DropdownButtonFormField<Marca>(
-            decoration: const InputDecoration(
-              labelText: 'Marca',
-              border: OutlineInputBorder(),
-            ),
-            value: _marcaSeleccionada,
-            hint: const Text('Seleccione una marca'),
-            items: widget.marcas
-                .map(
-                  (m) => DropdownMenuItem(
-                    value: m,
-                    child: Text(m.nombre),
-                  ),
-                )
-                .toList(),
-            onChanged: (value) {
-              setState(() {
-                _marcaSeleccionada = value;
               });
             },
           ),
