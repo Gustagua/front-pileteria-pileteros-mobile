@@ -34,6 +34,7 @@ App móvil **offline-first** para pileteros en campo.
 | [Offline Storage](offline-storage.md) | Hive boxes, cifrado, TTL |
 | [Observabilidad](observabilidad.md) | Métricas, umbrales, logging |
 | [Testing](testing.md) | Tags, mocking, estrategias |
+| [Release Codemagic + Stores](release-codemagic-stores.md) | Build y publicación en App Store / Play Store |
 
 ---
 

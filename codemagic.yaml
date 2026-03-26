@@ -1,0 +1,160 @@
+workflows:
+  gpg_mobile_android_release:
+    name: GPG Mobile Android Release
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    environment:
+      flutter: stable
+      xcode: latest
+      groups:
+        - gpg_mobile_shared
+        - gpg_mobile_android
+      vars:
+        GPG_APP_PATH: apps/pileteria/gpg-mobile
+        GUSTAGUA_ENV: production
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+      cancel_previous_builds: true
+
+    scripts:
+      - name: Bootstrapping monorepo
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR"
+          dart pub get
+          dart run melos bootstrap
+
+      - name: Configurar firma Android
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          test -n "$CM_KEYSTORE_BASE64"
+          test -n "$CM_KEYSTORE_PASSWORD"
+          test -n "$CM_KEY_ALIAS"
+          test -n "$CM_KEY_PASSWORD"
+
+          echo "$CM_KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+
+          cat > android/key.properties <<EOF
+          storePassword=$CM_KEYSTORE_PASSWORD
+          keyPassword=$CM_KEY_PASSWORD
+          keyAlias=$CM_KEY_ALIAS
+          storeFile=../upload-keystore.jks
+          EOF
+
+      - name: Build Android App Bundle (AAB)
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          flutter build appbundle --release \
+            --build-number=$PROJECT_BUILD_NUMBER \
+            --dart-define=GUSTAGUA_ENV=$GUSTAGUA_ENV \
+            --dart-define=SUPABASE_URL_STAGING=$SUPABASE_URL_STAGING \
+            --dart-define=SUPABASE_ANON_KEY_STAGING=$SUPABASE_ANON_KEY_STAGING \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_STAGING=$SUPABASE_PUBLISHABLE_KEY_STAGING \
+            --dart-define=SUPABASE_URL_PROD=$SUPABASE_URL_PROD \
+            --dart-define=SUPABASE_ANON_KEY_PROD=$SUPABASE_ANON_KEY_PROD \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD=$SUPABASE_PUBLISHABLE_KEY_PROD
+
+    artifacts:
+      - apps/pileteria/gpg-mobile/build/app/outputs/bundle/release/*.aab
+      - apps/pileteria/gpg-mobile/build/app/outputs/mapping/release/mapping.txt
+
+    publishing:
+      google_play:
+        credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+        track: internal
+        submit_as_draft: true
+
+  gpg_mobile_ios_release:
+    name: GPG Mobile iOS Release
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      groups:
+        - gpg_mobile_shared
+        - gpg_mobile_ios
+      vars:
+        GPG_APP_PATH: apps/pileteria/gpg-mobile
+        BUNDLE_ID: com.gustagua.gpg.gpgMobile
+        GUSTAGUA_ENV: production
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.gustagua.gpg.gpgMobile
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+      cancel_previous_builds: true
+
+    integrations:
+      app_store_connect: codemagic
+
+    scripts:
+      - name: Bootstrapping monorepo
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR"
+          dart pub get
+          dart run melos bootstrap
+
+      - name: Preparar proyecto iOS
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          if [ ! -f ios/Podfile ]; then
+            flutter create --platforms=ios .
+          fi
+
+          cd ios
+          pod install
+          cd ..
+
+      - name: Obtener perfiles y certificados
+        script: |
+          set -e
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          xcode-project use-profiles --project "$CM_BUILD_DIR/$GPG_APP_PATH/ios/Runner.xcodeproj"
+
+      - name: Build iOS IPA
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          flutter build ipa --release \
+            --build-number=$PROJECT_BUILD_NUMBER \
+            --dart-define=GUSTAGUA_ENV=$GUSTAGUA_ENV \
+            --dart-define=SUPABASE_URL_STAGING=$SUPABASE_URL_STAGING \
+            --dart-define=SUPABASE_ANON_KEY_STAGING=$SUPABASE_ANON_KEY_STAGING \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_STAGING=$SUPABASE_PUBLISHABLE_KEY_STAGING \
+            --dart-define=SUPABASE_URL_PROD=$SUPABASE_URL_PROD \
+            --dart-define=SUPABASE_ANON_KEY_PROD=$SUPABASE_ANON_KEY_PROD \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD=$SUPABASE_PUBLISHABLE_KEY_PROD
+
+    artifacts:
+      - apps/pileteria/gpg-mobile/build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        beta_groups:
+          - Internal Testers
