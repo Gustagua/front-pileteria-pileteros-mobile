@@ -60,6 +60,30 @@ workflows:
           pod install --repo-update
           cd ..
 
+      - name: iOS signing diagnostics (temporary)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          echo "=== CI Context ==="
+          echo "CM_BUILD_DIR=$CM_BUILD_DIR"
+          echo "GPG_APP_PATH=$GPG_APP_PATH"
+          echo "BUNDLE_ID=$BUNDLE_ID"
+
+          echo "=== iOS project files ==="
+          ls -la ios || true
+          ls -la ios/Runner.xcodeproj || true
+
+          echo "=== Bundle in Xcode project ==="
+          grep -n "PRODUCT_BUNDLE_IDENTIFIER" ios/Runner.xcodeproj/project.pbxproj || true
+
+          echo "=== Code signing identities in keychain ==="
+          security find-identity -v -p codesigning || true
+
+          echo "=== Build settings (signing-related) ==="
+          xcodebuild -project ios/Runner.xcodeproj -scheme Runner -showBuildSettings \
+            | grep -E "PRODUCT_BUNDLE_IDENTIFIER|DEVELOPMENT_TEAM|CODE_SIGN_STYLE|PROVISIONING_PROFILE_SPECIFIER|CODE_SIGN_IDENTITY" || true
+
       - name: Fetch Apple signing files (Codemagic Integration)
         script: |
           set -euo pipefail
@@ -72,7 +96,16 @@ workflows:
           fi
 
           keychain initialize
+
+          echo "Fetching signing files for bundle: $BUNDLE_ID"
+
+          set -x
           app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          set +x
+
+          echo "=== Downloaded provisioning profiles ==="
+          ls -la "$HOME/Library/MobileDevice/Provisioning Profiles" || true
+
           xcode-project use-profiles --project ios/Runner.xcodeproj
 
       - name: Build IPA (Flutter)
