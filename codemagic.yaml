@@ -105,8 +105,23 @@ workflows:
             --dart-define=SUPABASE_ANON_KEY_PROD="$SUPABASE_ANON_KEY_PROD" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD="$SUPABASE_PUBLISHABLE_KEY_PROD"
 
+          echo "=== Searching generated IPA ==="
+          IPA_PATH="$(find build/ios -type f -name '*.ipa' | head -n 1 || true)"
+          if [ -z "$IPA_PATH" ]; then
+            echo "No IPA generated under build/ios"
+            find build/ios -maxdepth 4 -type f | head -n 200 || true
+            exit 1
+          fi
+
+          echo "IPA found at: $IPA_PATH"
+          mkdir -p "$CM_BUILD_DIR/build_artifacts"
+          cp "$IPA_PATH" "$CM_BUILD_DIR/build_artifacts/gpg-mobile.ipa"
+          ls -la "$CM_BUILD_DIR/build_artifacts"
+
     artifacts:
+      - build_artifacts/*.ipa
       - apps/pileteria/gpg-mobile/build/ios/ipa/*.ipa
+      - apps/pileteria/gpg-mobile/build/ios/**/*.ipa
       - /tmp/xcodebuild_logs/*.log
 
     publishing:
