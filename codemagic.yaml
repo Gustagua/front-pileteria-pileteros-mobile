@@ -16,6 +16,9 @@ workflows:
         BUNDLE_ID: com.gustagua.gpg
         GUSTAGUA_ENV: production
         IOS_MIN_VERSION: '14.0'
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.gustagua.gpg
 
     triggering:
       events:
@@ -99,7 +102,7 @@ workflows:
           xcodebuild -project ios/Runner.xcodeproj -scheme Runner -showBuildSettings \
             | grep -E "PRODUCT_BUNDLE_IDENTIFIER|DEVELOPMENT_TEAM|CODE_SIGN_STYLE|PROVISIONING_PROFILE_SPECIFIER|CODE_SIGN_IDENTITY" || true
 
-      - name: Fetch Apple signing files (Codemagic Integration)
+      - name: Set up Xcode signing with fetched profiles
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR/$GPG_APP_PATH"
@@ -109,17 +112,6 @@ workflows:
             ls -la ios || true
             exit 1
           fi
-
-          keychain initialize
-
-          echo "Fetching signing files for bundle: $BUNDLE_ID"
-
-          set -x
-          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
-          set +x
-
-          echo "=== Downloaded provisioning profiles ==="
-          ls -la "$HOME/Library/MobileDevice/Provisioning Profiles" || true
 
           xcode-project use-profiles --project ios/Runner.xcodeproj
 
