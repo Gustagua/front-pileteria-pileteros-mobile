@@ -59,6 +59,7 @@
 		<string>com.gustagua.gpg.draftCleanup</string>
 		<string>com.gustagua.gpg.catalogSync</string>
 		<string>com.gustagua.gpg.initialUpload</string>
+		<string>com.gustagua.gpg.notificationSync</string>
 	</array>
 </dict>
 </plist>
