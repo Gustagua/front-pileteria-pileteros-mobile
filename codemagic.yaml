@@ -13,7 +13,7 @@ workflows:
         - gpg_mobile_ios
       vars:
         GPG_APP_PATH: apps/pileteria/gpg-mobile
-        BUNDLE_ID: com.gustagua.gpg.gpgMobile
+        BUNDLE_ID: com.gustagua.gpg
         GUSTAGUA_ENV: production
       ios_signing:
         distribution_type: app_store
