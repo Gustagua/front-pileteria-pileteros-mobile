@@ -62,6 +62,7 @@ dev_dependencies:
 flutter_launcher_icons:
   android: true
   ios: true
+  remove_alpha_ios: true
   image_path: "../../../packages/ui/assets/brand/mark_light.png"
   adaptive_icon_background: "#FFFFFF"
   adaptive_icon_foreground: "../../../packages/ui/assets/brand/mark_light.png"

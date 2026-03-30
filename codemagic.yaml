@@ -51,6 +51,9 @@ workflows:
 
           flutter pub get
 
+          # Regenerar iconos para asegurar compatibilidad con validaciones de App Store.
+          dart run flutter_launcher_icons
+
           # Si falta Podfile en repo, regenera scaffolding iOS.
           if [ ! -f ios/Podfile ]; then
             flutter create --platforms=ios .
@@ -122,8 +125,6 @@ workflows:
 
     artifacts:
       - build_artifacts/*.ipa
-      - apps/pileteria/gpg-mobile/build/ios/ipa/*.ipa
-      - apps/pileteria/gpg-mobile/build/ios/**/*.ipa
       - /tmp/xcodebuild_logs/*.log
 
     publishing:
