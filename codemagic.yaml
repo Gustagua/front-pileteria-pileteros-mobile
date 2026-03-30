@@ -48,10 +48,29 @@ workflows:
 
           flutter pub get
 
+          IOS_MIN_VERSION='13.0'
+
           # Si falta Podfile en repo, regenera scaffolding iOS.
           if [ ! -f ios/Podfile ]; then
             flutter create --platforms=ios .
           fi
+
+          # Forzar target minimo iOS compatible con plugins (ej. workmanager_apple).
+          if grep -q "^# platform :ios" ios/Podfile; then
+            sed -i '' "s/^# platform :ios.*/platform :ios, '$IOS_MIN_VERSION'/" ios/Podfile
+          elif grep -q "^platform :ios" ios/Podfile; then
+            sed -i '' "s/^platform :ios.*/platform :ios, '$IOS_MIN_VERSION'/" ios/Podfile
+          else
+            { echo "platform :ios, '$IOS_MIN_VERSION'"; cat ios/Podfile; } > ios/Podfile.tmp
+            mv ios/Podfile.tmp ios/Podfile
+          fi
+
+          if [ -f ios/Runner.xcodeproj/project.pbxproj ]; then
+            sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 12.0;/IPHONEOS_DEPLOYMENT_TARGET = $IOS_MIN_VERSION;/g" ios/Runner.xcodeproj/project.pbxproj
+          fi
+
+          echo "=== iOS minimum deployment target configured ==="
+          grep -n "platform :ios\|IPHONEOS_DEPLOYMENT_TARGET" ios/Podfile ios/Runner.xcodeproj/project.pbxproj || true
 
           cd ios
           pod install --repo-update
