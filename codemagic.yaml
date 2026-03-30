@@ -118,6 +118,9 @@ workflows:
           set -e
           cd "$CM_BUILD_DIR/$GPG_APP_PATH"
 
+          # Instalar dependencias específicas de la app
+          flutter pub get
+
           if [ ! -f ios/Podfile ]; then
             flutter create --platforms=ios .
           fi
