@@ -15,9 +15,6 @@ workflows:
         GPG_APP_PATH: apps/pileteria/gpg-mobile
         BUNDLE_ID: com.gustagua.gpg
         GUSTAGUA_ENV: production
-      ios_signing:
-        distribution_type: app_store
-        bundle_identifier: com.gustagua.gpg
 
     triggering:
       events:
