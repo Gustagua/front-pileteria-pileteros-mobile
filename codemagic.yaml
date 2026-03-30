@@ -97,7 +97,7 @@ workflows:
 
           flutter build ipa --release \
             --build-number="$PROJECT_BUILD_NUMBER" \
-            --export-method=app-store \
+            --export-options-plist="$HOME/export_options.plist" \
             --dart-define=GUSTAGUA_ENV="$GUSTAGUA_ENV" \
             --dart-define=SUPABASE_URL_STAGING="$SUPABASE_URL_STAGING" \
             --dart-define=SUPABASE_ANON_KEY_STAGING="$SUPABASE_ANON_KEY_STAGING" \
@@ -108,34 +108,6 @@ workflows:
 
           echo "=== Searching generated IPA ==="
           IPA_PATH="$(find build/ios -type f -name '*.ipa' | head -n 1 || true)"
-
-          if [ -z "$IPA_PATH" ]; then
-            ARCHIVE_PATH="$(find build/ios/archive -type d -name '*.xcarchive' | head -n 1 || true)"
-            if [ -n "$ARCHIVE_PATH" ]; then
-              echo "No IPA found after flutter build. Trying xcodebuild export from: $ARCHIVE_PATH"
-              mkdir -p build/ios/ipa
-              printf '%s\n' \
-                '<?xml version="1.0" encoding="UTF-8"?>' \
-                '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
-                '<plist version="1.0">' \
-                '<dict>' \
-                '  <key>method</key>' \
-                '  <string>app-store</string>' \
-                '  <key>signingStyle</key>' \
-                '  <string>automatic</string>' \
-                '  <key>compileBitcode</key>' \
-                '  <false/>' \
-                '</dict>' \
-                '</plist>' > /tmp/ExportOptions.plist
-
-              xcodebuild -exportArchive \
-                -archivePath "$ARCHIVE_PATH" \
-                -exportPath build/ios/ipa \
-                -exportOptionsPlist /tmp/ExportOptions.plist
-
-              IPA_PATH="$(find build/ios -type f -name '*.ipa' | head -n 1 || true)"
-            fi
-          fi
 
           if [ -z "$IPA_PATH" ]; then
             echo "No IPA generated under build/ios"
