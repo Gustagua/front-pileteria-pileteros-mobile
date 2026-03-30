@@ -15,6 +15,7 @@ workflows:
         GPG_APP_PATH: apps/pileteria/gpg-mobile
         BUNDLE_ID: com.gustagua.gpg
         GUSTAGUA_ENV: production
+        IOS_MIN_VERSION: '14.0'
 
     triggering:
       events:
@@ -47,8 +48,6 @@ workflows:
           cd "$CM_BUILD_DIR/$GPG_APP_PATH"
 
           flutter pub get
-
-          IOS_MIN_VERSION='13.0'
 
           # Si falta Podfile en repo, regenera scaffolding iOS.
           if [ ! -f ios/Podfile ]; then
