@@ -1,6 +1,6 @@
 import Flutter
 import UIKit
-import workmanager
+import workmanager_apple
 import FirebaseCore
 import FirebaseMessaging
 
