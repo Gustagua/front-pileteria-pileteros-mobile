@@ -132,9 +132,17 @@ workflows:
       - name: Obtener perfiles y certificados
         script: |
           set -e
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          if [ ! -d ios/Runner.xcodeproj ]; then
+            echo "No se encontro ios/Runner.xcodeproj en $CM_BUILD_DIR/$GPG_APP_PATH"
+            ls -la ios || true
+            exit 1
+          fi
+
           keychain initialize
           app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
-          xcode-project use-profiles --project "$CM_BUILD_DIR/$GPG_APP_PATH/ios/Runner.xcodeproj"
+          xcode-project use-profiles --project ios/Runner.xcodeproj
 
       - name: Build iOS IPA
         script: |
