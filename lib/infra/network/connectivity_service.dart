@@ -53,15 +53,17 @@ class ConnectivityService {
   void _handleChange(List<ConnectivityResult> results) {
     final result = results.isNotEmpty ? results.first : ConnectivityResult.none;
 
-    final type = switch (result) {
-      ConnectivityResult.wifi => ConnectionType.wifi,
-      ConnectivityResult.mobile => ConnectionType.mobile,
-      ConnectivityResult.ethernet => ConnectionType.other,
-      ConnectivityResult.vpn => ConnectionType.other,
-      ConnectivityResult.bluetooth => ConnectionType.other,
-      ConnectivityResult.other => ConnectionType.other,
-      ConnectivityResult.none => ConnectionType.none,
-    };
+    final ConnectionType type;
+    if (result == ConnectivityResult.none) {
+      type = ConnectionType.none;
+    } else if (result == ConnectivityResult.wifi) {
+      type = ConnectionType.wifi;
+    } else if (result == ConnectivityResult.mobile) {
+      type = ConnectionType.mobile;
+    } else {
+      // Mantiene compatibilidad ante valores nuevos del enum (ej. satellite).
+      type = ConnectionType.other;
+    }
 
     _currentState = ConnectivityState(
       type: type,
