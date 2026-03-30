@@ -30,60 +30,65 @@ workflows:
     integrations:
       app_store_connect: codemagic
 
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+        - $HOME/Library/Caches/CocoaPods
+        - $HOME/.cocoapods/repos
+
     scripts:
-      - name: Bootstrapping monorepo
+      - name: Bootstrap monorepo (core/ui deps)
         script: |
-          set -e
+          set -euo pipefail
           cd "$CM_BUILD_DIR"
           dart pub get
           dart run melos bootstrap
 
-      - name: Preparar proyecto iOS
+      - name: Prepare iOS project
         script: |
-          set -e
+          set -euo pipefail
           cd "$CM_BUILD_DIR/$GPG_APP_PATH"
 
-          # Instalar dependencias específicas de la app
           flutter pub get
 
+          # Si falta Podfile en repo, regenera scaffolding iOS.
           if [ ! -f ios/Podfile ]; then
             flutter create --platforms=ios .
           fi
 
           cd ios
-          pod install
+          pod install --repo-update
           cd ..
 
-      - name: Obtener perfiles y certificados
+      - name: Fetch Apple signing files (Codemagic Integration)
         script: |
-          set -e
+          set -euo pipefail
           cd "$CM_BUILD_DIR/$GPG_APP_PATH"
 
           if [ ! -d ios/Runner.xcodeproj ]; then
-            echo "No se encontro ios/Runner.xcodeproj en $CM_BUILD_DIR/$GPG_APP_PATH"
+            echo "No se encontró ios/Runner.xcodeproj en $CM_BUILD_DIR/$GPG_APP_PATH"
             ls -la ios || true
             exit 1
           fi
 
           keychain initialize
-          echo "Usando App Store Connect Integration: codemagic"
           app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
           xcode-project use-profiles --project ios/Runner.xcodeproj
 
-      - name: Build iOS IPA
+      - name: Build IPA (Flutter)
         script: |
-          set -e
+          set -euo pipefail
           cd "$CM_BUILD_DIR/$GPG_APP_PATH"
 
           flutter build ipa --release \
-            --build-number=$PROJECT_BUILD_NUMBER \
-            --dart-define=GUSTAGUA_ENV=$GUSTAGUA_ENV \
-            --dart-define=SUPABASE_URL_STAGING=$SUPABASE_URL_STAGING \
-            --dart-define=SUPABASE_ANON_KEY_STAGING=$SUPABASE_ANON_KEY_STAGING \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY_STAGING=$SUPABASE_PUBLISHABLE_KEY_STAGING \
-            --dart-define=SUPABASE_URL_PROD=$SUPABASE_URL_PROD \
-            --dart-define=SUPABASE_ANON_KEY_PROD=$SUPABASE_ANON_KEY_PROD \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD=$SUPABASE_PUBLISHABLE_KEY_PROD
+            --build-number="$PROJECT_BUILD_NUMBER" \
+            --dart-define=GUSTAGUA_ENV="$GUSTAGUA_ENV" \
+            --dart-define=SUPABASE_URL_STAGING="$SUPABASE_URL_STAGING" \
+            --dart-define=SUPABASE_ANON_KEY_STAGING="$SUPABASE_ANON_KEY_STAGING" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_STAGING="$SUPABASE_PUBLISHABLE_KEY_STAGING" \
+            --dart-define=SUPABASE_URL_PROD="$SUPABASE_URL_PROD" \
+            --dart-define=SUPABASE_ANON_KEY_PROD="$SUPABASE_ANON_KEY_PROD" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD="$SUPABASE_PUBLISHABLE_KEY_PROD"
 
     artifacts:
       - apps/pileteria/gpg-mobile/build/ios/ipa/*.ipa
