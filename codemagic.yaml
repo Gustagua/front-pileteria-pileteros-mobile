@@ -9,8 +9,7 @@ workflows:
       xcode: latest
       cocoapods: default
       groups:
-        - gpg_mobile_shared
-        - gpg_mobile_ios
+        - Supabase
       vars:
         GPG_APP_PATH: apps/pileteria/gpg-mobile
         BUNDLE_ID: com.gustagua.gpg
@@ -77,30 +76,6 @@ workflows:
           cd ios
           pod install --repo-update
           cd ..
-
-      - name: iOS signing diagnostics (temporary)
-        script: |
-          set -euo pipefail
-          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
-
-          echo "=== CI Context ==="
-          echo "CM_BUILD_DIR=$CM_BUILD_DIR"
-          echo "GPG_APP_PATH=$GPG_APP_PATH"
-          echo "BUNDLE_ID=$BUNDLE_ID"
-
-          echo "=== iOS project files ==="
-          ls -la ios || true
-          ls -la ios/Runner.xcodeproj || true
-
-          echo "=== Bundle in Xcode project ==="
-          grep -n "PRODUCT_BUNDLE_IDENTIFIER" ios/Runner.xcodeproj/project.pbxproj || true
-
-          echo "=== Code signing identities in keychain ==="
-          security find-identity -v -p codesigning || true
-
-          echo "=== Build settings (signing-related) ==="
-          xcodebuild -project ios/Runner.xcodeproj -scheme Runner -showBuildSettings \
-            | grep -E "PRODUCT_BUNDLE_IDENTIFIER|DEVELOPMENT_TEAM|CODE_SIGN_STYLE|PROVISIONING_PROFILE_SPECIFIER|CODE_SIGN_IDENTITY" || true
 
       - name: Set up Xcode signing with fetched profiles
         script: |
