@@ -157,23 +157,52 @@ class AppInitializationService {
   Future<void> _initializeFirebase() async {
     try {
       await Firebase.initializeApp();
-      sl.logger.debug('Firebase initialized');
+      sl.logger.info('Firebase initialized successfully', ctx: {
+        'event': 'firebase_init_success',
+      });
     } catch (e) {
       // Ya inicializado (hot reload, etc)
-      if (!e.toString().contains('already initialized')) {
-        sl.logger.warn('Firebase init failed', ctx: {'error': e.toString()});
+      if (e.toString().contains('already initialized')) {
+        sl.logger.debug('Firebase already initialized (hot reload)');
+        return;
       }
+
+      // Error crítico: loguear y continuar en modo degradado
+      sl.logger.error('Firebase initialization FAILED - continuing without push', ctx: {
+        'event': 'firebase_init_error',
+        'error': e.toString(),
+        'impact': 'Push notifications will be disabled',
+      });
+
+      // NO relanzar - continuar sin Firebase (degraded mode)
+      // La app puede funcionar sin push notifications
     }
   }
 
   /// Inicializa push notifications (Firebase Messaging).
   Future<void> _initPushNotifications() async {
     try {
+      // Verificar que Firebase esté disponible primero
+      if (Firebase.apps.isEmpty) {
+        sl.logger.warn('Cannot initialize push notifications: Firebase not initialized', ctx: {
+          'event': 'push_init_skipped',
+          'reason': 'firebase_unavailable',
+        });
+        return;
+      }
+
       await PushNotificationService.instance.initialize();
+      sl.logger.info('Push notifications initialized successfully', ctx: {
+        'event': 'push_init_success',
+      });
     } catch (e) {
       // No es crítico, continuar sin push
       if (_serviceLocatorLoaded) {
-        sl.logger.warn('Push notifications init failed', ctx: {'error': e.toString()});
+        sl.logger.warn('Push notifications init failed - continuing without push', ctx: {
+          'event': 'push_init_error',
+          'error': e.toString(),
+          'impact': 'Push notifications will not work',
+        });
       }
     }
   }
@@ -217,7 +246,10 @@ class AppInitializationService {
     if (_supabaseLoaded) return;
 
     final t0 = DateTime.now();
-    sl.logger.debug('Initializing Supabase...');
+    sl.logger.info('Initializing Supabase...', ctx: {
+      'event': 'supabase_init_start',
+      'url': EnvironmentConfig.supabaseUrl,
+    });
 
     try {
       await Supabase.initialize(
@@ -225,17 +257,28 @@ class AppInitializationService {
         anonKey: EnvironmentConfig.supabaseAnonKey,
       );
       _supabaseLoaded = true;
+
+      final elapsed = DateTime.now().difference(t0).inMilliseconds;
+      sl.logger.info('Supabase initialized successfully', ctx: {
+        'event': 'supabase_init_success',
+        'duration_ms': elapsed,
+      });
     } catch (e) {
       // Ya inicializado (hot reload, etc)
       if (e.toString().contains('already initialized')) {
         _supabaseLoaded = true;
+        sl.logger.debug('Supabase already initialized (hot reload)');
       } else {
+        // Error crítico - loguear y relanzar
+        sl.logger.error('Supabase initialization FAILED', ctx: {
+          'event': 'supabase_init_error',
+          'error': e.toString(),
+          'url': EnvironmentConfig.supabaseUrl,
+          'impact': 'App cannot function without Supabase',
+        });
         rethrow;
       }
     }
-
-    final elapsed = DateTime.now().difference(t0).inMilliseconds;
-    sl.logger.debug('Supabase initialized in ${elapsed}ms');
   }
 
   // ══════════════════════════════════════════════════════════════════════════

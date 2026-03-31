@@ -13,7 +13,38 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Entorno resuelto centralmente desde core (dart-define/build mode).
-  EnvironmentConfig.initializeFromBuild();
+  try {
+    EnvironmentConfig.initializeFromBuild();
+
+    // Validar que la configuración sea válida antes de continuar
+    final url = EnvironmentConfig.supabaseUrl;
+    final key = EnvironmentConfig.supabaseAnonKey;
+
+    // ignore: avoid_print
+    print('[MAIN] Environment: ${EnvironmentConfig.current}');
+    // ignore: avoid_print
+    print('[MAIN] Supabase URL: $url');
+    // ignore: avoid_print
+    print('[MAIN] Supabase key length: ${key.length}');
+
+    if (url.isEmpty || key.isEmpty || key.length < 50) {
+      // ignore: avoid_print
+      print('[MAIN] ❌ FATAL: Invalid Supabase configuration');
+      runApp(_ErrorApp(
+        message: 'Error de configuración: credenciales de Supabase inválidas.\n\n'
+            'Por favor, reinstala la aplicación desde TestFlight.',
+      ));
+      return;
+    }
+  } catch (e, st) {
+    // ignore: avoid_print
+    print('[MAIN] ❌ FATAL: Environment initialization failed: $e\n$st');
+    runApp(_ErrorApp(
+      message: 'Error de inicialización: $e\n\n'
+          'Por favor, contacta a soporte.',
+    ));
+    return;
+  }
 
   // Ejecutar app inmediatamente - la inicialización pesada se hace en SplashScreen
   runApp(const GpgApp());
@@ -186,6 +217,59 @@ class _AuthenticatedApp extends StatelessWidget {
         Provider.value(value: sl.logger),
       ],
       child: HomeView(onSignOut: onSignOut),
+    );
+  }
+}
+
+/// App de error para mostrar cuando falla la inicialización crítica.
+class _ErrorApp extends StatelessWidget {
+  const _ErrorApp({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'GPGustagua - Error',
+      debugShowCheckedModeBanner: false,
+      theme: GustaguaTheme.light,
+      home: Scaffold(
+        backgroundColor: GustaguaColors.error,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(GustaguaSpacing.xl),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  size: 80,
+                  color: Colors.white,
+                ),
+                const SizedBox(height: GustaguaSpacing.xl),
+                const Text(
+                  'Error de Inicialización',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: GustaguaSpacing.lg),
+                Text(
+                  message,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    color: Colors.white,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
