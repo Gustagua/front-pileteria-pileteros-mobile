@@ -61,5 +61,12 @@
 		<string>com.gustagua.gpg.initialUpload</string>
 		<string>com.gustagua.gpg.notificationSync</string>
 	</array>
+	<!-- Permisos de acceso a cámara y galería -->
+	<key>NSCameraUsageDescription</key>
+	<string>GPGustagua necesita acceso a la cámara para tomar fotos de las piscinas durante las inspecciones</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>GPGustagua necesita acceso a tu biblioteca de fotos para adjuntar imágenes a los reportes</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>GPGustagua necesita guardar fotos de las inspecciones en tu biblioteca</string>
 </dict>
 </plist>

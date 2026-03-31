@@ -11,8 +11,16 @@ import FirebaseMessaging
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     // Inicializar Firebase antes de cualquier otra cosa
-    FirebaseApp.configure()
-    
+    // IMPORTANTE: Si falla, loguear pero continuar (degraded mode sin push)
+    do {
+      FirebaseApp.configure()
+      print("[AppDelegate] ✅ Firebase configured successfully")
+    } catch {
+      print("[AppDelegate] ⚠️ Firebase configuration failed: \(error)")
+      print("[AppDelegate] Continuing in degraded mode (push notifications disabled)")
+      // No hacer return false - continuar sin Firebase
+    }
+
     GeneratedPluginRegistrant.register(with: self)
     
     // Registrar tareas de background para WorkManager (iOS 13+)
@@ -27,12 +35,18 @@ import FirebaseMessaging
       UIApplication.backgroundFetchIntervalMinimum
     )
     
-    // Configurar Firebase Messaging
-    Messaging.messaging().delegate = self
-    
-    // Solicitar permisos de notificación
-    if #available(iOS 10.0, *) {
-      UNUserNotificationCenter.current().delegate = self
+    // Configurar Firebase Messaging (solo si Firebase está disponible)
+    if FirebaseApp.app() != nil {
+      Messaging.messaging().delegate = self
+      print("[AppDelegate] ✅ Firebase Messaging configured")
+
+      // Solicitar permisos de notificación
+      if #available(iOS 10.0, *) {
+        UNUserNotificationCenter.current().delegate = self
+        print("[AppDelegate] ✅ Notification center delegate set")
+      }
+    } else {
+      print("[AppDelegate] ⚠️ Skipping Firebase Messaging setup (Firebase not available)")
     }
     
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
@@ -44,8 +58,13 @@ import FirebaseMessaging
     _ application: UIApplication,
     didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
   ) {
-    // Pasar el token APNs a Firebase
-    Messaging.messaging().apnsToken = deviceToken
+    // Pasar el token APNs a Firebase (solo si Firebase está disponible)
+    if FirebaseApp.app() != nil {
+      Messaging.messaging().apnsToken = deviceToken
+      print("[AppDelegate] ✅ APNs token registered with Firebase")
+    } else {
+      print("[AppDelegate] ⚠️ APNs token received but Firebase not available")
+    }
     super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
   }
   
