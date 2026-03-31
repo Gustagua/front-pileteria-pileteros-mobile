@@ -133,3 +133,115 @@ workflows:
         submit_to_testflight: true
         beta_groups:
           - Internal Testers
+
+  gpg_mobile_ios_debug_production:
+    name: GPG Mobile iOS Debug (Production Endpoints)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      groups:
+        - Supabase
+      vars:
+        GPG_APP_PATH: apps/pileteria/gpg-mobile
+        BUNDLE_ID: com.gustagua.gpg
+        GUSTAGUA_ENV: production
+        IOS_MIN_VERSION: '14.0'
+      ios_signing:
+        distribution_type: development
+        bundle_identifier: com.gustagua.gpg
+
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+        - $HOME/Library/Caches/CocoaPods
+        - $HOME/.cocoapods/repos
+
+    scripts:
+      - name: Bootstrap monorepo (core/ui deps)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          dart pub get
+          dart run melos bootstrap
+
+      - name: Prepare iOS project
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          flutter pub get
+
+          if [ ! -f ios/Podfile ]; then
+            flutter create --platforms=ios .
+          fi
+
+          if grep -q "^# platform :ios" ios/Podfile; then
+            sed -i '' "s/^# platform :ios.*/platform :ios, '$IOS_MIN_VERSION'/" ios/Podfile
+          elif grep -q "^platform :ios" ios/Podfile; then
+            sed -i '' "s/^platform :ios.*/platform :ios, '$IOS_MIN_VERSION'/" ios/Podfile
+          else
+            { echo "platform :ios, '$IOS_MIN_VERSION'"; cat ios/Podfile; } > ios/Podfile.tmp
+            mv ios/Podfile.tmp ios/Podfile
+          fi
+
+          if [ -f ios/Runner.xcodeproj/project.pbxproj ]; then
+            sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 12.0;/IPHONEOS_DEPLOYMENT_TARGET = $IOS_MIN_VERSION;/g" ios/Runner.xcodeproj/project.pbxproj
+          fi
+
+          echo "=== iOS minimum deployment target configured ==="
+          grep -n "platform :ios\|IPHONEOS_DEPLOYMENT_TARGET" ios/Podfile ios/Runner.xcodeproj/project.pbxproj || true
+
+          cd ios
+          pod install --repo-update
+          cd ..
+
+      - name: Set up Xcode signing with fetched profiles
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          if [ ! -d ios/Runner.xcodeproj ]; then
+            echo "No se encontró ios/Runner.xcodeproj en $CM_BUILD_DIR/$GPG_APP_PATH"
+            ls -la ios || true
+            exit 1
+          fi
+
+          xcode-project use-profiles --project ios/Runner.xcodeproj
+
+      - name: Build IPA (Flutter debug + production env)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          flutter build ipa --debug \
+            --build-number="$PROJECT_BUILD_NUMBER" \
+            --export-options-plist="$HOME/export_options.plist" \
+            --dart-define=GUSTAGUA_ENV="$GUSTAGUA_ENV" \
+            --dart-define=SUPABASE_URL_STAGING="$SUPABASE_URL_STAGING" \
+            --dart-define=SUPABASE_ANON_KEY_STAGING="$SUPABASE_ANON_KEY_STAGING" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_STAGING="$SUPABASE_PUBLISHABLE_KEY_STAGING" \
+            --dart-define=SUPABASE_URL_PROD="$SUPABASE_URL_PROD" \
+            --dart-define=SUPABASE_ANON_KEY_PROD="$SUPABASE_ANON_KEY_PROD" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD="$SUPABASE_PUBLISHABLE_KEY_PROD"
+
+          echo "=== Searching generated IPA ==="
+          IPA_PATH="$(find build/ios -type f -name '*.ipa' | head -n 1 || true)"
+
+          if [ -z "$IPA_PATH" ]; then
+            echo "No IPA generated under build/ios"
+            find build/ios -maxdepth 4 -type f | head -n 200 || true
+            exit 1
+          fi
+
+          echo "IPA found at: $IPA_PATH"
+          mkdir -p "$CM_BUILD_DIR/build_artifacts"
+          cp "$IPA_PATH" "$CM_BUILD_DIR/build_artifacts/gpg-mobile-debug-production.ipa"
+          ls -la "$CM_BUILD_DIR/build_artifacts"
+
+    artifacts:
+      - build_artifacts/*.ipa
+      - /tmp/xcodebuild_logs/*.log
