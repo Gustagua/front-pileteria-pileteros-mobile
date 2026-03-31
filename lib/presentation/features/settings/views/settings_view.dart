@@ -3,6 +3,7 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/service_locator.dart';
 import '../viewmodels/settings_viewmodel.dart';
 import 'queue_debug_view.dart';
 
@@ -14,6 +15,24 @@ class SettingsView extends StatelessWidget {
   });
 
   final VoidCallback? onSignOut;
+
+  /// Navega a la vista de configuración con el provider correcto.
+  static void navigateTo(BuildContext context, {VoidCallback? onSignOut}) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChangeNotifierProvider(
+          create: (_) => SettingsViewModel(
+            authRepository: sl.authRepository,
+            catalogRepository: sl.catalogRepository,
+            queueRepository: sl.queueRepository,
+            syncEngine: sl.syncEngine,
+            backgroundSyncService: sl.backgroundSync,
+          ),
+          child: SettingsView(onSignOut: onSignOut),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

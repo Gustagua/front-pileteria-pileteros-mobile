@@ -4,7 +4,6 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/service_locator.dart';
-import '../../settings/viewmodels/settings_viewmodel.dart';
 import '../../settings/views/settings_view.dart';
 import '../viewmodels/reports_list_viewmodel.dart';
 import 'report_detail_view.dart';
@@ -69,21 +68,7 @@ class _ReportsListContentState extends State<_ReportsListContent> {
   }
 
   void _openSettings(BuildContext context) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ChangeNotifierProvider(
-          create: (_) => SettingsViewModel(
-            authRepository: sl.authRepository,
-            catalogRepository: sl.catalogRepository,
-            queueRepository: sl.queueRepository,
-            syncEngine: sl.syncEngine,
-            backgroundSyncService: sl.backgroundSync,
-          ),
-          child: const SettingsView(),
-        ),
-      ),
-    );
+    SettingsView.navigateTo(context);
   }
 
   @override

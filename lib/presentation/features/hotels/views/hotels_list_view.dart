@@ -361,20 +361,7 @@ class _HotelsListContent extends StatelessWidget {
   }
 
   void _navigateToSettings(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ChangeNotifierProvider(
-          create: (_) => SettingsViewModel(
-            authRepository: sl.authRepository,
-            catalogRepository: sl.catalogRepository,
-            queueRepository: sl.queueRepository,
-            syncEngine: sl.syncEngine,
-            backgroundSyncService: sl.backgroundSync,
-          ),
-          child: const SettingsView(),
-        ),
-      ),
-    );
+    SettingsView.navigateTo(context);
   }
 }
 

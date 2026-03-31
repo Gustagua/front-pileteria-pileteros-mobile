@@ -109,9 +109,7 @@ class PoolsListViewState extends State<PoolsListView> {
           actions: [
             IconButton(
               icon: const Icon(Icons.settings),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const SettingsView()),
-              ),
+              onPressed: () => SettingsView.navigateTo(context),
             ),
           ],
         ),
