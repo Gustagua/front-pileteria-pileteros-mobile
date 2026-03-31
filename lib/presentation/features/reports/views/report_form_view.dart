@@ -187,9 +187,11 @@ class _ReportFormViewState extends State<ReportFormView> {
           LocationCard(viewModel: viewModel),
           const SizedBox(height: GustaguaSpacing.md),
 
-          // Mediciones
-          MedicionesCard(viewModel: viewModel),
-          const SizedBox(height: GustaguaSpacing.md),
+          // Mediciones (solo si hay tipos configurados para esta piscina)
+          if (viewModel.medicionTipos.isNotEmpty) ...[  
+            MedicionesCard(viewModel: viewModel),
+            const SizedBox(height: GustaguaSpacing.md),
+          ],
 
           // Checklist de tareas
           if (viewModel.tareas.isNotEmpty) ...[
