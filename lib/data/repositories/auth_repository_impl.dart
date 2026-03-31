@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:gustagua_core/gustagua_core.dart' show EnvironmentConfig;
-import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthChangeEvent, AuthException, Supabase;
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/auth_repository.dart';
@@ -29,8 +30,41 @@ class AuthRepositoryImpl implements AuthRepository {
   // Caché del userId para acceso síncrono
   String? _cachedUserId;
 
+  StreamSubscription<dynamic>? _authStateSub;
+
   @override
   String? get currentUserId => _cachedUserId;
+
+  /// Escucha cambios de auth del SDK (incluido auto-refresh) y sincroniza
+  /// los tokens al WorkerAuthStorage para que los workers de background
+  /// siempre tengan tokens frescos.
+  void startTokenSync() {
+    _authStateSub?.cancel();
+    _authStateSub =
+        Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
+      if (data.event == AuthChangeEvent.tokenRefreshed) {
+        final session = data.session;
+        if (session == null) return;
+        try {
+          await WorkerAuthStorage.updateTokens(
+            accessToken: session.accessToken,
+            refreshToken: session.refreshToken ?? '',
+            expiresAt: DateTime.fromMillisecondsSinceEpoch(
+              (session.expiresAt ?? 0) * 1000,
+            ),
+          );
+          _logger.debug('Token sync: worker tokens actualizados', ctx: {
+            'event': 'token_sync_success',
+          });
+        } catch (e) {
+          _logger.warn('Token sync: error actualizando worker tokens', ctx: {
+            'error': e.toString(),
+          });
+        }
+      }
+    });
+    _logger.debug('Token sync listener started');
+  }
 
   @override
   Future<Result<AuthUser?, Failure>> getCurrentUser() async {
@@ -176,6 +210,8 @@ class AuthRepositoryImpl implements AuthRepository {
         expiresAt: session.expiresAt,
         supabaseUrl: EnvironmentConfig.supabaseUrl,
         supabaseAnonKey: EnvironmentConfig.supabaseAnonKey,
+        email: email,
+        password: password,
       );
       _logger.debug('signInWithEmail: datos guardados', ctx: {
         'step': 10,
@@ -367,6 +403,7 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   void dispose() {
+    _authStateSub?.cancel();
     _authStateController.close();
   }
 }

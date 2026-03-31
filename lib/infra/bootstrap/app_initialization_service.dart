@@ -10,6 +10,7 @@ import 'package:workmanager/workmanager.dart';
 
 import '../../core/constants/workmanager_ids.dart';
 import '../../core/service_locator.dart';
+import '../../data/repositories/auth_repository_impl.dart';
 import '../../infra/notifications/notification_service.dart';
 import '../../infra/notifications/push_notification_service.dart';
 import '../../infra/notifications/worker_notification_service.dart';
@@ -233,6 +234,12 @@ class AppInitializationService {
     
     // Inicializar notificaciones (ya tenemos userId del auth check previo)
     await _initNotificationSync();
+    
+    // Sincronizar tokens del SDK al WorkerAuthStorage para background workers
+    final authRepo = sl.authRepository;
+    if (authRepo is AuthRepositoryImpl) {
+      authRepo.startTokenSync();
+    }
     
     final elapsed = DateTime.now().difference(t0).inMilliseconds;
     sl.logger.info('AppInit: ready for Home', ctx: {

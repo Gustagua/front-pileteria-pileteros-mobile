@@ -24,6 +24,8 @@ class WorkerAuthStorage {
   static const String _expiresAtKey = 'expires_at';
   static const String _supabaseUrlKey = 'supabase_url';
   static const String _supabaseAnonKeyKey = 'supabase_anon_key';
+  static const String _emailKey = 'email';
+  static const String _passwordKey = 'password';
 
   static Box<dynamic>? _box;
   static bool _isInitialized = false;
@@ -75,6 +77,8 @@ class WorkerAuthStorage {
     required DateTime expiresAt,
     required String supabaseUrl,
     required String supabaseAnonKey,
+    required String email,
+    required String password,
   }) async {
     await initialize();
 
@@ -85,6 +89,8 @@ class WorkerAuthStorage {
       _expiresAtKey: expiresAt.toIso8601String(),
       _supabaseUrlKey: supabaseUrl,
       _supabaseAnonKeyKey: supabaseAnonKey,
+      _emailKey: email,
+      _passwordKey: password,
     });
 
     // Asegurar que se persiste inmediatamente
@@ -108,6 +114,9 @@ class WorkerAuthStorage {
       return null;
     }
 
+    final email = _box!.get(_emailKey) as String?;
+    final password = _box!.get(_passwordKey) as String?;
+
     DateTime? expiresAt;
     if (expiresAtStr != null) {
       expiresAt = DateTime.tryParse(expiresAtStr);
@@ -120,6 +129,8 @@ class WorkerAuthStorage {
       expiresAt: expiresAt,
       supabaseUrl: supabaseUrl,
       supabaseAnonKey: supabaseAnonKey,
+      email: email,
+      password: password,
     );
   }
 
@@ -172,6 +183,8 @@ class WorkerAuthCredentials {
     this.expiresAt,
     required this.supabaseUrl,
     required this.supabaseAnonKey,
+    this.email,
+    this.password,
   });
 
   final String? accessToken;
@@ -180,6 +193,11 @@ class WorkerAuthCredentials {
   final DateTime? expiresAt;
   final String supabaseUrl;
   final String supabaseAnonKey;
+  final String? email;
+  final String? password;
+
+  /// Indica si tenemos credenciales de login para re-autenticación.
+  bool get canReAuthenticate => email != null && password != null;
 
   /// Verifica si el access token ha expirado.
   bool get isExpired {

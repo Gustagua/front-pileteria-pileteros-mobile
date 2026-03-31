@@ -36,6 +36,8 @@ void main() {
         expiresAt: expiresAt,
         supabaseUrl: 'http://localhost:54321',
         supabaseAnonKey: 'anon_key_xyz',
+        email: 'debug@debug.com',
+        password: 'debug',
       );
 
       // Assert
@@ -57,6 +59,8 @@ void main() {
         expiresAt: DateTime.now().add(const Duration(hours: 1)),
         supabaseUrl: 'http://localhost:54321',
         supabaseAnonKey: 'key',
+        email: 'debug@debug.com',
+        password: 'debug',
       );
 
       // Act & Assert
@@ -87,6 +91,8 @@ void main() {
         expiresAt: DateTime.now().add(const Duration(hours: 1)),
         supabaseUrl: 'http://localhost:54321',
         supabaseAnonKey: 'key',
+        email: 'debug@debug.com',
+        password: 'debug',
       );
 
       // Act - Login usuario 2 (cambio de cuenta)
@@ -97,6 +103,8 @@ void main() {
         expiresAt: DateTime.now().add(const Duration(hours: 1)),
         supabaseUrl: 'http://localhost:54321',
         supabaseAnonKey: 'key',
+        email: 'debug@debug.com',
+        password: 'debug',
       );
 
       // Assert - Solo deben estar las credenciales del usuario 2
@@ -115,6 +123,8 @@ void main() {
         expiresAt: DateTime.now().add(const Duration(hours: 1)),
         supabaseUrl: 'http://localhost:54321',
         supabaseAnonKey: 'key',
+        email: 'debug@debug.com',
+        password: 'debug',
       );
 
       // Act
@@ -134,6 +144,8 @@ void main() {
         expiresAt: DateTime.now().add(const Duration(hours: 1)),
         supabaseUrl: 'http://production.supabase.co',
         supabaseAnonKey: 'prod_key',
+        email: 'debug@debug.com',
+        password: 'debug',
       );
 
       // Act - Login usuario 2 en mismo entorno
@@ -144,6 +156,8 @@ void main() {
         expiresAt: DateTime.now().add(const Duration(hours: 1)),
         supabaseUrl: 'http://production.supabase.co',
         supabaseAnonKey: 'prod_key',
+        email: 'debug@debug.com',
+        password: 'debug',
       );
 
       // Assert
@@ -163,6 +177,8 @@ void main() {
         expiresAt: DateTime.now().subtract(const Duration(hours: 1)),
         supabaseUrl: 'http://localhost:54321',
         supabaseAnonKey: 'key',
+        email: 'debug@debug.com',
+        password: 'debug',
       );
 
       // Act
@@ -182,6 +198,8 @@ void main() {
         expiresAt: DateTime.now().add(const Duration(minutes: 3)),
         supabaseUrl: 'http://localhost:54321',
         supabaseAnonKey: 'key',
+        email: 'debug@debug.com',
+        password: 'debug',
       );
 
       // Act
@@ -200,6 +218,8 @@ void main() {
         expiresAt: DateTime.now().add(const Duration(hours: 1)),
         supabaseUrl: 'http://localhost:54321',
         supabaseAnonKey: 'key',
+        email: 'debug@debug.com',
+        password: 'debug',
       );
 
       // Act
@@ -219,6 +239,8 @@ void main() {
         expiresAt: DateTime.now().subtract(const Duration(hours: 1)),
         supabaseUrl: 'http://localhost:54321',
         supabaseAnonKey: 'key',
+        email: 'debug@debug.com',
+        password: 'debug',
       );
 
       // Act - Refresh token
@@ -248,6 +270,8 @@ void main() {
         expiresAt: DateTime.now().add(const Duration(hours: 1)),
         supabaseUrl: 'http://localhost:54321',
         supabaseAnonKey: 'key',
+        email: 'debug@debug.com',
+        password: 'debug',
       );
 
       // Act - Cerrar y volver a abrir (simula reinicio de app)
