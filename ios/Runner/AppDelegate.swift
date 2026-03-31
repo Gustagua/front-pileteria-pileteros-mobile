@@ -10,15 +10,15 @@ import FirebaseMessaging
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    // Inicializar Firebase antes de cualquier otra cosa
-    // IMPORTANTE: Si falla, loguear pero continuar (degraded mode sin push)
-    do {
-      FirebaseApp.configure()
+    // Inicializar Firebase solo si existe GoogleService-Info.plist.
+    // FirebaseApp.configure() puede lanzar una NSException si el archivo no existe.
+    if let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
+       let firebaseOptions = FirebaseOptions(contentsOfFile: plistPath) {
+      FirebaseApp.configure(options: firebaseOptions)
       print("[AppDelegate] ✅ Firebase configured successfully")
-    } catch {
-      print("[AppDelegate] ⚠️ Firebase configuration failed: \(error)")
+    } else {
+      print("[AppDelegate] ⚠️ GoogleService-Info.plist not found, running without Firebase")
       print("[AppDelegate] Continuing in degraded mode (push notifications disabled)")
-      // No hacer return false - continuar sin Firebase
     }
 
     GeneratedPluginRegistrant.register(with: self)

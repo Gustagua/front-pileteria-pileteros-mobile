@@ -27,7 +27,7 @@ void main() {
     // ignore: avoid_print
     print('[MAIN] Supabase key length: ${key.length}');
 
-    if (url.isEmpty || key.isEmpty || key.length < 50) {
+    if (url.isEmpty || key.isEmpty) {
       // ignore: avoid_print
       print('[MAIN] ❌ FATAL: Invalid Supabase configuration');
       runApp(_ErrorApp(
