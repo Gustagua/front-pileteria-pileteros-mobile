@@ -151,13 +151,16 @@ class QueueOrchestrator {
         final summary = await processor.processAll();
         summaries.add(summary);
 
-        _logger.info('Processed queue', ctx: {
-          'processor': processor.id,
-          'success': summary.successCount,
-          'retry': summary.retryCount,
-          'failed': summary.failureCount,
-          'duration_ms': summary.duration.inMilliseconds,
-        });
+        // Solo loguear si hubo items procesados
+        if (summary.totalProcessed > 0) {
+          _logger.info('Processed queue', ctx: {
+            'processor': processor.id,
+            'success': summary.successCount,
+            'retry': summary.retryCount,
+            'failed': summary.failureCount,
+            'duration_ms': summary.duration.inMilliseconds,
+          });
+        }
       } catch (e, st) {
         _logger.error(
           'Error processing queue',
