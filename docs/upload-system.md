@@ -124,10 +124,13 @@ void _registerHiveAdapters() {
   if (!Hive.isAdapterRegistered(12)) Hive.registerAdapter(DraftTareaItemAdapter());
   if (!Hive.isAdapterRegistered(13)) Hive.registerAdapter(DraftProductoItemAdapter());
   if (!Hive.isAdapterRegistered(14)) Hive.registerAdapter(DraftMedicionItemAdapter());
-  if (!Hive.isAdapterRegistered(15)) Hive.registerAdapter(QueueItemModelAdapter());
-  if (!Hive.isAdapterRegistered(17)) Hive.registerAdapter(QueueItemTypeAdapter());
-  if (!Hive.isAdapterRegistered(18)) Hive.registerAdapter(QueueItemStatusAdapter());
   if (!Hive.isAdapterRegistered(19)) Hive.registerAdapter(DraftStatusAdapter());
+  if (!Hive.isAdapterRegistered(64)) Hive.registerAdapter(QueueStatusAdapter());
+  if (!Hive.isAdapterRegistered(60)) Hive.registerAdapter(VisitaQueueItemAdapter());
+  if (!Hive.isAdapterRegistered(61)) Hive.registerAdapter(StockUsageQueueItemAdapter());
+  if (!Hive.isAdapterRegistered(62)) Hive.registerAdapter(NotificationRetryItemAdapter());
+  if (!Hive.isAdapterRegistered(69)) Hive.registerAdapter(AddProductQueueItemAdapter());
+  if (!Hive.isAdapterRegistered(70)) Hive.registerAdapter(ReportQueueItemAdapter());
 }
 ```
 
@@ -140,12 +143,12 @@ void _registerHiveAdapters() {
 │                       FLUJO DE UPLOAD                                     │
 ├──────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
-│  1. OBTENER ITEMS PENDIENTES                                             │
+│  1. OBTENER ITEMS PENDIENTES (colas modulares)                           │
 │     ┌──────────────────────────────────────────────────────┐            │
-│     │  final queueBox = await Hive.openBox(HiveBoxes.queue);│            │
-│     │  final pendingItems = _getPendingItems(queueBox);     │            │
-│     │  → Filtra: pending OR (retrying && nextRetryAt < now) │            │
-│     │  → Ordena por createdAt (FIFO)                        │            │
+│     │  final orchestrator = QueueOrchestrator(...);         │            │
+│     │  await orchestrator.initialize();                     │            │
+│     │  final hasPending = await orchestrator.hasAnyPending();│            │
+│     │  → Evalúa reportes, visitas, stock y notificaciones   │            │
 │     └──────────────────────────────────────────────────────┘            │
 │                          │                                               │
 │                          ▼                                               │

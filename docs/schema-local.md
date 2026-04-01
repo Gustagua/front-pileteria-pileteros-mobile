@@ -873,13 +873,13 @@ enum DraftStatus {
 
 ---
 
-### QueueItemModel (typeId: 11)
+### ReportQueueItem (typeId: 70)
 
 Item en cola de subida.
 
 ```dart
-@HiveType(typeId: 11)
-class QueueItemModel extends HiveObject {
+@HiveType(typeId: 70)
+class ReportQueueItem extends HiveObject {
   @HiveField(0)
   final String localId;           // Mismo que draft.localId
   
@@ -1237,7 +1237,7 @@ Error permanente → status: error → Cleanup 30 días
 ### Cola de Upload
 
 ```
-Encolar payload → QueueItemModel con imagePaths
+Encolar payload → ReportQueueItem con imagePaths
        ↓
 Worker: subir imágenes a R2 → Actualizar imageUrls
        ↓
@@ -1283,8 +1283,8 @@ Future<void> openEncryptedBoxes(Uint8List key) async {
     encryptionCipher: cipher,
   );
   
-  await Hive.openBox<QueueItemModel>(
-    'report_queue_box',
+  await Hive.openBox<ReportQueueItem>(
+    'report_queue_modular_box',
     encryptionCipher: cipher,
   );
   

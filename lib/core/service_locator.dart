@@ -508,7 +508,6 @@ class ServiceLocator {
 
     // Queue repository primero (lo necesita report repository)
     _queueRepository = QueueRepositoryImpl(
-      queueDataSource: _queueLocalDataSource,
       draftsBox: _draftsBox,
       backgroundSyncService: _backgroundSyncService,
       reportQueueBox: _reportQueueBox,

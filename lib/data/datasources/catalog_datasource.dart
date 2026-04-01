@@ -39,6 +39,9 @@ abstract interface class CatalogRemoteDataSource {
   /// Obtiene items activos.
   Future<List<Item>> fetchItems();
 
+  /// Obtiene unidades de medida activas.
+  Future<List<UnidadMedida>> fetchUnidades();
+
   // ══════════════════════════════════════════════════════════════════════════
   // MEDICIONES
   // ══════════════════════════════════════════════════════════════════════════
@@ -126,6 +129,12 @@ abstract interface class CatalogLocalDataSource {
   /// Obtiene items del caché.
   Future<List<Item>> getItems();
 
+  /// Guarda unidades de medida en caché.
+  Future<void> saveUnidades(List<UnidadMedida> unidades);
+
+  /// Obtiene unidades de medida del caché.
+  Future<List<UnidadMedida>> getUnidades();
+
   // ══════════════════════════════════════════════════════════════════════════
   // MEDICIONES
   // ══════════════════════════════════════════════════════════════════════════
@@ -199,6 +208,9 @@ abstract interface class CatalogLocalDataSource {
 
   /// Elimina un item/producto.
   Future<void> deleteItem(int id);
+
+  /// Elimina una unidad de medida.
+  Future<void> deleteUnidad(int id);
 
   /// Limpia todo el caché de catálogos.
   Future<void> clearAll();

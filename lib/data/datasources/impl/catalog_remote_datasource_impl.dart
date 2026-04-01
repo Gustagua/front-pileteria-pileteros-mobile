@@ -195,6 +195,23 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
     return items;
   }
 
+  @override
+  Future<List<UnidadMedida>> fetchUnidades() async {
+    _logger.debug('fetchUnidades: iniciando');
+
+    final response = await _stock('unidades_medida')
+        .select()
+        .eq('activo', true)
+        .order('nombre');
+
+    final items = (response as List)
+        .map((json) => UnidadMedida.fromJson(json as Map<String, dynamic>))
+        .toList();
+
+    _logger.info('fetchUnidades: completado', ctx: {'count': items.length});
+    return items;
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // MEDICIONES
   // ══════════════════════════════════════════════════════════════════════════

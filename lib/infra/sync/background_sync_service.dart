@@ -8,7 +8,6 @@ import 'package:workmanager/workmanager.dart';
 
 import '../../core/constants/workmanager_ids.dart';
 import '../../data/repositories/signed_upload_image_repository.dart';
-import '../../domain/repositories/queue_repository.dart' as domain;
 import '../edge_functions/edge_functions_service.dart';
 import '../logging/logger_port.dart';
 import '../logging/worker_logger.dart';
@@ -216,7 +215,7 @@ void _callbackDispatcher() {
 
 /// Registra los adapters de Hive necesarios para el worker.
 void _registerHiveAdapters() {
-  // Drafts (10-14) — necesarios para legacy migration y draft cleanup
+  // Drafts (10-14)
   if (!Hive.isAdapterRegistered(10)) {
     Hive.registerAdapter(ReportDraftModelAdapter());
   }
@@ -231,16 +230,6 @@ void _registerHiveAdapters() {
   }
   if (!Hive.isAdapterRegistered(14)) {
     Hive.registerAdapter(DraftMedicionItemAdapter());
-  }
-  // Legacy queue (15, 17, 18, 19) — necesarios para migración
-  if (!Hive.isAdapterRegistered(15)) {
-    Hive.registerAdapter(QueueItemModelAdapter());
-  }
-  if (!Hive.isAdapterRegistered(17)) {
-    Hive.registerAdapter(QueueItemTypeAdapter());
-  }
-  if (!Hive.isAdapterRegistered(18)) {
-    Hive.registerAdapter(QueueItemStatusAdapter());
   }
   if (!Hive.isAdapterRegistered(19)) {
     Hive.registerAdapter(DraftStatusAdapter());
@@ -277,10 +266,7 @@ Future<bool> _processReportUploadTask() async {
   try {
     _workerLogger.info('Processing report upload task');
 
-    // 1. Migrar items legacy pendientes al sistema modular
-    await _migrateLegacyReports();
-
-    // 2. Inicializar Supabase (necesario para todos los processors)
+    // 1. Inicializar Supabase (necesario para todos los processors)
     final supabase = await WorkerSupabaseClient.initialize();
     if (supabase == null) {
       _workerLogger.info('Could not authenticate - skipping all uploads');
@@ -288,7 +274,7 @@ Future<bool> _processReportUploadTask() async {
     }
     _workerLogger.info('Authenticated successfully');
 
-    // 3. Crear orchestrator con todos los processors modulares
+    // 2. Crear orchestrator con todos los processors modulares
     final imageUploadRepository = SignedUploadImageRepository(
       edgeFunctions: EdgeFunctionsService(supabase: supabase),
     );
@@ -308,7 +294,7 @@ Future<bool> _processReportUploadTask() async {
 
     await orchestrator.initialize();
 
-    // 4. Verificar si hay items pendientes en CUALQUIER cola
+    // 3. Verificar si hay items pendientes en CUALQUIER cola
     final hasPending = await orchestrator.hasAnyPending();
 
     if (!hasPending) {
@@ -317,13 +303,13 @@ Future<bool> _processReportUploadTask() async {
       return true;
     }
 
-    // 5. Inicializar notificaciones
+    // 4. Inicializar notificaciones
     await WorkerNotificationService.initialize();
     await WorkerNotificationService.showProgress(
       state: QueueNotificationState.waitingConnection,
     );
 
-    // 6. Esperar conexión
+    // 5. Esperar conexión
     final hasConnection = await ConnectivityWaiter().waitForConnection(
       timeout: const Duration(minutes: 5),
     );
@@ -337,7 +323,7 @@ Future<bool> _processReportUploadTask() async {
       return false;
     }
 
-    // 7. Procesar TODAS las colas con orchestrator
+    // 6. Procesar TODAS las colas con orchestrator
     await WorkerNotificationService.showProgress(
       state: QueueNotificationState.uploading,
     );
@@ -354,7 +340,7 @@ Future<bool> _processReportUploadTask() async {
     // Limpiar items completados
     await orchestrator.cleanupAll();
 
-    // 8. Notificación final
+    // 7. Notificación final
     if (successCount > 0 || failedCount > 0) {
       await WorkerNotificationService.showResult(
         successCount: successCount,
@@ -364,7 +350,7 @@ Future<bool> _processReportUploadTask() async {
       await WorkerNotificationService.cancelProgress();
     }
 
-    // 9. Cerrar recursos
+    // 8. Cerrar recursos
     await orchestrator.dispose();
 
     _workerLogger.info('Upload complete', ctx: {
@@ -384,91 +370,6 @@ Future<bool> _processReportUploadTask() async {
       errorMessage: 'Error inesperado: $e',
     );
     return false;
-  }
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-// LEGACY MIGRATION
-// ══════════════════════════════════════════════════════════════════════════════
-
-/// Migra items pendientes del legacy QueueItemModel al modular ReportQueueItem.
-///
-/// Se ejecuta al inicio de cada task. Items ya completados o fallidos
-/// se eliminan del box legacy sin migrar.
-Future<void> _migrateLegacyReports() async {
-  Box<QueueItemModel>? legacyBox;
-  try {
-    legacyBox = await Hive.openBox<QueueItemModel>(HiveBoxes.queue);
-    if (legacyBox.isEmpty) {
-      await legacyBox.close();
-      return;
-    }
-
-    final modularBox = await Hive.openBox<ReportQueueItem>(HiveBoxes.reportQueue);
-    var migratedCount = 0;
-    var cleanedCount = 0;
-    final keysToDelete = <dynamic>[];
-
-    for (final key in legacyBox.keys) {
-      final item = legacyBox.get(key);
-      if (item == null) continue;
-
-      // Limpiar items terminados
-      if (item.status == QueueItemStatus.completed ||
-          item.status == QueueItemStatus.failed) {
-        keysToDelete.add(key);
-        cleanedCount++;
-        continue;
-      }
-
-      // Migrar items pendientes/retrying/uploading
-      if (item.payload.isNotEmpty) {
-        try {
-          final payload = domain.ReportUploadPayload.deserialize(item.payload);
-          final modularItem = ReportQueueItem(
-            clientLocalId: item.id,
-            reporteLocalId: item.localId,
-            piscinaId: payload.piscinaId,
-            cuentaId: payload.cuentaId,
-            fechaVisita: payload.fechaVisita,
-            payload: item.payload,
-            imagePaths: List<String>.from(payload.fotosPaths),
-            status: QueueStatus.pending,
-            attemptCount: 0,
-            createdAt: item.createdAt,
-          );
-          await modularBox.put(modularItem.clientLocalId, modularItem);
-          migratedCount++;
-        } catch (e) {
-          _workerLogger.warn('Failed to migrate legacy item', ctx: {
-            'itemId': item.id,
-            'error': e.toString(),
-          });
-        }
-      }
-
-      keysToDelete.add(key);
-    }
-
-    // Borrar todos los items legacy procesados
-    for (final key in keysToDelete) {
-      await legacyBox.delete(key);
-    }
-
-    if (migratedCount > 0 || cleanedCount > 0) {
-      _workerLogger.info('Legacy migration complete', ctx: {
-        'migrated': migratedCount,
-        'cleaned': cleanedCount,
-      });
-    }
-
-    await modularBox.close();
-    await legacyBox.close();
-  } catch (e) {
-    _workerLogger.warn('Error during legacy migration', ctx: {
-      'error': e.toString(),
-    });
-    await legacyBox?.close();
   }
 }
 

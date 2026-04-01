@@ -1,7 +1,6 @@
 // lib/infra/sync/queue/processors/report_processor.dart
 //
 // Processor para la cola de upload de reportes.
-// Migrado desde el legacy _processItem() en background_sync_service.dart.
 
 import 'dart:io';
 
