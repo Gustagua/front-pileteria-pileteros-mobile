@@ -13,10 +13,12 @@ import '../../domain/repositories/queue_repository.dart';
 import '../../infra/logging/logger_port.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
 import '../../infra/sync/background_sync_service.dart';
+import '../../infra/sync/queue/models/report_queue_item.dart';
+import '../../infra/sync/queue/queue_status.dart' as modular;
 import '../datasources/queue_datasource.dart';
 
 /// Implementación de QueueRepository.
-/// 
+///
 /// Solo maneja encolar, consultar y gestionar la cola.
 /// El procesamiento real lo hace WorkManager via BackgroundSyncService.
 class QueueRepositoryImpl implements QueueRepository {
@@ -24,15 +26,18 @@ class QueueRepositoryImpl implements QueueRepository {
     required QueueLocalDataSource queueDataSource,
     required Box<ReportDraftModel> draftsBox,
     required BackgroundSyncService backgroundSyncService,
+    required Box<ReportQueueItem> reportQueueBox,
     LoggerPort? logger,
   })  : _queueDataSource = queueDataSource,
         _draftsBox = draftsBox,
         _backgroundSyncService = backgroundSyncService,
+        _reportQueueBox = reportQueueBox,
         _logger = logger ?? const NullLogger();
 
   final QueueLocalDataSource _queueDataSource;
   final Box<ReportDraftModel> _draftsBox;
   final BackgroundSyncService _backgroundSyncService;
+  final Box<ReportQueueItem> _reportQueueBox;
   final LoggerPort _logger;
 
   /// Controllers para streams reactivos.
@@ -46,8 +51,12 @@ class QueueRepositoryImpl implements QueueRepository {
   @override
   Future<Result<List<QueueItem>, Failure>> getQueueItems() async {
     try {
-      final items = await _queueDataSource.getAllItems();
-      return Result.success(items);
+      // Combinar legacy + modular
+      final legacyItems = await _queueDataSource.getAllItems();
+      final modularItems = _reportQueueBox.values
+          .map(_mapReportQueueItemToDomain)
+          .toList();
+      return Result.success([...modularItems, ...legacyItems]);
     } catch (e) {
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
@@ -56,10 +65,14 @@ class QueueRepositoryImpl implements QueueRepository {
   @override
   Future<Result<List<QueueItem>, Failure>> getPendingItems() async {
     try {
-      final items = await _queueDataSource.getItemsByStatus(
+      final legacyItems = await _queueDataSource.getItemsByStatus(
         QueueItemStatus.pending,
       );
-      return Result.success(items);
+      final modularItems = _reportQueueBox.values
+          .where((i) => i.status == modular.QueueStatus.pending)
+          .map(_mapReportQueueItemToDomain)
+          .toList();
+      return Result.success([...modularItems, ...legacyItems]);
     } catch (e) {
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
@@ -70,10 +83,16 @@ class QueueRepositoryImpl implements QueueRepository {
     String reporteId,
   ) async {
     try {
+      // Buscar en modular primero
+      for (final item in _reportQueueBox.values) {
+        if (item.reporteLocalId == reporteId) {
+          return Result.success(_mapReportQueueItemToDomain(item));
+        }
+      }
+      // Fallback a legacy
       final item = await _queueDataSource.getQueueItemByReporte(reporteId);
       return Result.success(item);
     } catch (e) {
-      // No encontrado no es error
       return const Result.success(null);
     }
   }
@@ -82,6 +101,11 @@ class QueueRepositoryImpl implements QueueRepository {
   Future<Result<Map<QueueItemStatus, int>, Failure>> getQueueStats() async {
     try {
       final stats = await _queueDataSource.countByStatus();
+      // Add modular counts
+      for (final item in _reportQueueBox.values) {
+        final domainStatus = _mapModularToDomainStatus(item.status);
+        stats[domainStatus] = (stats[domainStatus] ?? 0) + 1;
+      }
       return Result.success(stats);
     } catch (e) {
       return Result.failure(UnexpectedFailure(message: e.toString()));
@@ -95,11 +119,22 @@ class QueueRepositoryImpl implements QueueRepository {
   @override
   Future<Result<QueueItem, Failure>> enqueue(String reporteId) async {
     try {
-      // Verificar si ya está en cola
+      // Verificar si ya está en cola (modular)
+      for (final item in _reportQueueBox.values) {
+        if (item.reporteLocalId == reporteId) {
+          _logger.debug('Report already in modular queue', ctx: {
+            'reporteId': reporteId,
+            'status': item.status.name,
+          });
+          return Result.success(_mapReportQueueItemToDomain(item));
+        }
+      }
+
+      // Verificar si ya está en cola (legacy)
       try {
         final existing = await _queueDataSource.getQueueItemByReporte(reporteId);
         if (existing != null) {
-          _logger.debug('Report already in queue', ctx: {
+          _logger.debug('Report already in legacy queue', ctx: {
             'reporteId': reporteId,
             'status': existing.status.name,
           });
@@ -111,7 +146,7 @@ class QueueRepositoryImpl implements QueueRepository {
 
       // Forzar lectura fresca desde disco
       await _draftsBox.flush();
-      
+
       // Leer el draft y serializar al payload
       final draft = _draftsBox.get(reporteId);
       if (draft == null) {
@@ -120,7 +155,7 @@ class QueueRepositoryImpl implements QueueRepository {
         );
       }
 
-      _logger.debug('Enqueuing report', ctx: {
+      _logger.debug('Enqueuing report (modular)', ctx: {
         'reporteId': reporteId,
         'mediciones': draft.mediciones.length,
         'tareas': draft.tareas.length,
@@ -131,26 +166,28 @@ class QueueRepositoryImpl implements QueueRepository {
       // Serializar draft a payload JSON
       final payload = _serializeDraftToPayload(draft);
 
-      final item = QueueItem(
-        id: 'queue_${DateTime.now().millisecondsSinceEpoch}',
-        reporteId: reporteId,
+      // Crear item en la cola modular
+      final reportItem = ReportQueueItem.fromDraft(
+        reporteLocalId: reporteId,
+        piscinaId: draft.piscinaId,
+        cuentaId: draft.cuentaId,
+        fechaVisita: draft.fechaVisita,
         payload: payload.serialize(),
-        status: QueueItemStatus.pending,
-        createdAt: DateTime.now(),
+        imagePaths: List<String>.from(draft.fotosPaths),
       );
 
-      await _queueDataSource.saveQueueItem(item);
+      await _reportQueueBox.put(reportItem.clientLocalId, reportItem);
       await _notifyQueueChanged();
 
       // Programar procesamiento inmediato via WorkManager
       await _backgroundSyncService.scheduleImmediateSync();
 
-      _logger.info('Report enqueued successfully', ctx: {
+      _logger.info('Report enqueued successfully (modular)', ctx: {
         'reporteId': reporteId,
-        'queueItemId': item.id,
+        'queueItemId': reportItem.clientLocalId,
       });
 
-      return Result.success(item);
+      return Result.success(_mapReportQueueItemToDomain(reportItem));
     } catch (e) {
       _logger.error('Failed to enqueue report', ctx: {
         'reporteId': reporteId,
@@ -193,6 +230,25 @@ class QueueRepositoryImpl implements QueueRepository {
   @override
   Future<Result<void, Failure>> retry(String queueItemId) async {
     try {
+      // Try modular queue first
+      final modularItem = _reportQueueBox.get(queueItemId);
+      if (modularItem != null) {
+        final updated = modularItem.copyWith(
+          status: modular.QueueStatus.pending,
+          attemptCount: 0,
+          nextRetryAt: null,
+          lastError: null,
+        );
+        await _reportQueueBox.put(queueItemId, updated);
+        await _notifyQueueChanged();
+        await _backgroundSyncService.scheduleImmediateSync();
+        _logger.info('Modular queue item marked for retry', ctx: {
+          'queueItemId': queueItemId,
+        });
+        return const Result.success(null);
+      }
+
+      // Fallback to legacy
       final item = await _queueDataSource.getQueueItemById(queueItemId);
       if (item == null) {
         return const Result.failure(
@@ -200,14 +256,11 @@ class QueueRepositoryImpl implements QueueRepository {
         );
       }
 
-      // Reset del contador de intentos y marcar como pending
       await _queueDataSource.updateStatus(
         queueItemId,
         QueueItemStatus.pending,
       );
       await _notifyQueueChanged();
-
-      // Programar procesamiento inmediato
       await _backgroundSyncService.scheduleImmediateSync();
 
       _logger.info('Queue item marked for retry', ctx: {
@@ -223,6 +276,17 @@ class QueueRepositoryImpl implements QueueRepository {
   @override
   Future<Result<void, Failure>> cancel(String queueItemId) async {
     try {
+      // Try modular first
+      if (_reportQueueBox.containsKey(queueItemId)) {
+        await _reportQueueBox.delete(queueItemId);
+        await _notifyQueueChanged();
+        _logger.info('Modular queue item cancelled', ctx: {
+          'queueItemId': queueItemId,
+        });
+        return const Result.success(null);
+      }
+
+      // Fallback to legacy
       await _queueDataSource.deleteQueueItem(queueItemId);
       await _notifyQueueChanged();
 
@@ -239,7 +303,19 @@ class QueueRepositoryImpl implements QueueRepository {
   @override
   Future<Result<int, Failure>> clearCompleted() async {
     try {
-      final count = await _queueDataSource.deleteCompleted();
+      // Clear legacy
+      var count = await _queueDataSource.deleteCompleted();
+
+      // Clear modular completed
+      final completedKeys = _reportQueueBox.keys.where((key) {
+        final item = _reportQueueBox.get(key);
+        return item != null && item.status == modular.QueueStatus.completed;
+      }).toList();
+      for (final key in completedKeys) {
+        await _reportQueueBox.delete(key);
+        count++;
+      }
+
       await _notifyQueueChanged();
 
       _logger.info('Cleared completed items', ctx: {
@@ -264,7 +340,36 @@ class QueueRepositoryImpl implements QueueRepository {
 
   /// Notifica cambios en la cola.
   Future<void> _notifyQueueChanged() async {
-    final items = await _queueDataSource.getAllItems();
-    _queueController.add(items);
+    final legacyItems = await _queueDataSource.getAllItems();
+    final modularItems = _reportQueueBox.values
+        .map(_mapReportQueueItemToDomain)
+        .toList();
+    _queueController.add([...modularItems, ...legacyItems]);
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MAPPERS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  QueueItem _mapReportQueueItemToDomain(ReportQueueItem item) {
+    return QueueItem(
+      id: item.clientLocalId,
+      reporteId: item.reporteLocalId,
+      payload: item.payload,
+      status: _mapModularToDomainStatus(item.status),
+      createdAt: item.createdAt,
+      attemptCount: item.attemptCount,
+      errorMessage: item.lastError,
+    );
+  }
+
+  QueueItemStatus _mapModularToDomainStatus(modular.QueueStatus status) {
+    return switch (status) {
+      modular.QueueStatus.pending => QueueItemStatus.pending,
+      modular.QueueStatus.processing => QueueItemStatus.uploading,
+      modular.QueueStatus.retrying => QueueItemStatus.failed,
+      modular.QueueStatus.completed => QueueItemStatus.completed,
+      modular.QueueStatus.failed => QueueItemStatus.failed,
+    };
   }
 }
