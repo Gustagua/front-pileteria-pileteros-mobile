@@ -46,9 +46,20 @@ class AuthRepositoryImpl implements AuthRepository {
         final session = data.session;
         if (session == null) return;
         try {
+          // No sobrescribir refreshToken si viene null - preservar el existente
+          final currentCreds = await WorkerAuthStorage.getCredentials();
+          final refreshToken = session.refreshToken ?? currentCreds?.refreshToken;
+
+          if (refreshToken == null) {
+            _logger.warn('Token sync: no refreshToken disponible', ctx: {
+              'event': 'token_sync_skip',
+            });
+            return;
+          }
+
           await WorkerAuthStorage.updateTokens(
             accessToken: session.accessToken,
-            refreshToken: session.refreshToken ?? '',
+            refreshToken: refreshToken,
             expiresAt: DateTime.fromMillisecondsSinceEpoch(
               (session.expiresAt ?? 0) * 1000,
             ),
@@ -201,8 +212,8 @@ class AuthRepositoryImpl implements AuthRepository {
       await _localDataSource.saveProfile(profile);
       await _localDataSource.saveRoles(roles);
       await _localDataSource.saveCuentas(cuentas);
-      
-      // Guardar credenciales para workers en background
+
+      // Guardar credenciales para workers en background (solo tokens)
       await WorkerAuthStorage.saveCredentials(
         accessToken: session.accessToken,
         refreshToken: session.refreshToken,
@@ -210,8 +221,6 @@ class AuthRepositoryImpl implements AuthRepository {
         expiresAt: session.expiresAt,
         supabaseUrl: EnvironmentConfig.supabaseUrl,
         supabaseAnonKey: EnvironmentConfig.supabaseAnonKey,
-        email: email,
-        password: password,
       );
       _logger.debug('signInWithEmail: datos guardados', ctx: {
         'step': 10,
