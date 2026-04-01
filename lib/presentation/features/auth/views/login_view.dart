@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/service_locator.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../../infra/auth/lus_key_service.dart';
+import '../../../../infra/storage/worker_auth_storage.dart';
 
 /// Pantalla de login para pileteros con flujo LUS/RAS.
 ///
@@ -204,6 +205,21 @@ class _LoginViewState extends State<LoginView> {
 
       // Intentar login silencioso
       await supa.auth.signInWithPassword(email: email, password: password);
+
+      // Guardar credenciales para el worker (offline-first no pasa por signInWithEmail)
+      final session = supa.auth.currentSession;
+      if (session != null) {
+        await WorkerAuthStorage.saveCredentials(
+          accessToken: session.accessToken,
+          refreshToken: session.refreshToken ?? '',
+          userId: session.user.id,
+          expiresAt: DateTime.fromMillisecondsSinceEpoch(
+            (session.expiresAt ?? 0) * 1000,
+          ),
+          supabaseUrl: EnvironmentConfig.supabaseUrl,
+          supabaseAnonKey: EnvironmentConfig.supabaseAnonKey,
+        );
+      }
     } catch (_) {
       // Silencioso: la operación offline sigue funcionando
       // Se reintentará automáticamente más tarde
