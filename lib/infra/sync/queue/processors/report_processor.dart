@@ -1,0 +1,256 @@
+// lib/infra/sync/queue/processors/report_processor.dart
+//
+// Processor para la cola de upload de reportes.
+// Migrado desde el legacy _processItem() en background_sync_service.dart.
+
+import 'dart:io';
+
+import 'package:hive/hive.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../../domain/repositories/image_upload_repository.dart';
+import '../../../../domain/repositories/queue_repository.dart' as domain;
+import '../../../logging/logger_port.dart';
+import '../../../storage/hive_config.dart';
+import '../../queue_worker/image_uploader.dart';
+import '../base_queue_processor.dart';
+import '../models/report_queue_item.dart';
+import '../process_result.dart';
+import '../queue_retry_policy.dart';
+import '../queue_status.dart';
+
+/// Processor para sincronización de reportes de piletería.
+///
+/// Prioridad: 1 (máxima — reportes son la entidad principal).
+/// Usa QueueRetryPolicy.critical (unlimited retries).
+///
+/// Pipeline:
+/// 1. Validar payload
+/// 2. Upload imágenes via ImageUploader (signed URLs)
+/// 3. Build RPC payload
+/// 4. Llamar pileteria.submit_reporte
+/// 5. Guardar mapping local→remoto
+/// 6. Borrar imágenes locales
+class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
+  ReportProcessor({
+    required SupabaseClient supabase,
+    required ImageUploadRepository imageUploadRepository,
+    required LoggerPort logger,
+    Box<dynamic>? mappingsBox,
+  })  : _supabase = supabase,
+        _imageUploadRepository = imageUploadRepository,
+        _mappingsBox = mappingsBox,
+        _log = logger,
+        super(
+          id: 'report',
+          priority: 1,
+          boxName: HiveBoxes.reportQueue,
+          hiveTypeId: 70,
+          retryPolicy: QueueRetryPolicy.critical,
+          logger: logger,
+        );
+
+  final SupabaseClient _supabase;
+  final ImageUploadRepository _imageUploadRepository;
+  final LoggerPort _log;
+  Box<dynamic>? _mappingsBox;
+
+  @override
+  Future<void> initialize() async {
+    await super.initialize();
+    _mappingsBox ??= await Hive.openBox<dynamic>(HiveBoxes.mappings);
+  }
+
+  @override
+  List<ReportQueueItem> getPendingItems(Box<ReportQueueItem> box) {
+    final items = <ReportQueueItem>[];
+    final now = DateTime.now();
+
+    for (final key in box.keys) {
+      final item = box.get(key);
+      if (item == null) continue;
+
+      if (item.status == QueueStatus.pending) {
+        items.add(item);
+        continue;
+      }
+
+      if (item.status == QueueStatus.retrying) {
+        final nextRetry = item.nextRetryAt;
+        if (nextRetry == null || nextRetry.isBefore(now)) {
+          items.add(item);
+        }
+      }
+    }
+
+    items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return items;
+  }
+
+  @override
+  Future<ProcessResult> processItem(ReportQueueItem item) async {
+    try {
+      await updateItemStatus(item, QueueStatus.processing);
+
+      // 1. Validar payload
+      if (item.payload.isEmpty) {
+        await updateItemStatus(item, QueueStatus.failed, error: 'Payload vacío');
+        return const ProcessFailure(reason: 'Payload vacío');
+      }
+
+      // 2. Deserializar payload
+      final payload = domain.ReportUploadPayload.deserialize(item.payload);
+
+      // 3. Upload imágenes
+      final imageUploader = ImageUploader(repository: _imageUploadRepository);
+      final imageResult = await imageUploader.uploadAll(
+        localPaths: payload.fotosPaths,
+        reportLocalId: payload.localId,
+      );
+
+      final List<String> imageUrls;
+      switch (imageResult) {
+        case ImageUploadTransientError(:final reason, :final failedPath):
+          throw SocketException(
+            'Error subiendo imagen ($failedPath): $reason',
+          );
+        case ImageUploadSuccess(:final urls):
+          imageUrls = urls;
+        case ImageUploadPartialSuccess(:final urls, :final skippedImages):
+          imageUrls = urls;
+          _log.info('Report images partially skipped', ctx: {
+            'reporteLocalId': item.reporteLocalId,
+            'skippedCount': skippedImages.length,
+          });
+      }
+
+      // 4. Build y enviar RPC
+      final rpcPayload = _buildRpcPayload(payload, imageUrls);
+      final result = await _supabase
+          .schema('pileteria')
+          .rpc('submit_reporte', params: rpcPayload);
+
+      final response = result as Map<String, dynamic>;
+
+      if (response['success'] != true) {
+        throw Exception('RPC returned success=false: $response');
+      }
+
+      final remoteId = response['reporte_id'] as int;
+      final alreadyExists = response['already_exists'] as bool? ?? false;
+
+      // 5. Guardar mapping y marcar completado
+      await _mappingsBox?.put(
+        'report_${item.reporteLocalId}',
+        remoteId.toString(),
+      );
+
+      // 6. Borrar imágenes locales
+      await _deleteLocalImages(payload.fotosPaths);
+
+      await markCompleted(item);
+
+      _log.info('Report uploaded', ctx: {
+        'reporteLocalId': item.reporteLocalId,
+        'remoteId': remoteId,
+        'alreadyExists': alreadyExists,
+      });
+
+      return ProcessSuccess(
+        alreadyExisted: alreadyExists,
+        remoteId: remoteId.toString(),
+      );
+    } catch (e) {
+      return handleException(item, e);
+    }
+  }
+
+  @override
+  Future<void> updateItemStatus(
+    ReportQueueItem item,
+    QueueStatus status, {
+    String? error,
+    int? attemptCount,
+    DateTime? nextRetryAt,
+  }) async {
+    final updated = item.copyWith(
+      status: status,
+      lastError: error,
+      attemptCount: attemptCount ?? item.attemptCount,
+      nextRetryAt: nextRetryAt,
+    );
+    await box?.put(item.clientLocalId, updated);
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _mappingsBox?.close();
+    _mappingsBox = null;
+    await super.dispose();
+  }
+
+  // ════════════════════════════════════════════════════════════════════════════
+  // HELPERS
+  // ════════════════════════════════════════════════════════════════════════════
+
+  Map<String, dynamic> _buildRpcPayload(
+    domain.ReportUploadPayload payload,
+    List<String> imageUrls,
+  ) {
+    return {
+      'p_piscina_id': int.tryParse(payload.piscinaId) ?? 0,
+      'p_client_local_id': payload.localId,
+      'p_estado': _estadoPiscinaToString(payload.estadoPiscina),
+      'p_observaciones': payload.observacionGeneral,
+      'p_realizado_en': payload.fechaVisita.toIso8601String(),
+      'p_mediciones': payload.mediciones
+          .where((m) => m.medicionTipoId != 6)
+          .map((m) => {
+                'medicion_tipo_id': m.medicionTipoId,
+                'valor_decimal': m.valorNumerico,
+                'valor_entero': null,
+                'valor_enum': m.valorEnum,
+              })
+          .toList(),
+      'p_tareas': payload.tareas
+          .map((t) => {
+                'tarea_id': int.tryParse(t.tareaId) ?? 0,
+                'observacion': t.observacion,
+              })
+          .toList(),
+      'p_items': payload.productos
+          .map((p) => {
+                'item_id': int.tryParse(p.productoId) ?? 0,
+                'cantidad': p.cantidad,
+                'precio_unitario': null,
+                'marca_snapshot': null,
+              })
+          .toList(),
+      'p_imagenes': imageUrls.map((url) => {'url': url}).toList(),
+    };
+  }
+
+  String _estadoPiscinaToString(int? estado) {
+    return switch (estado) {
+      0 => 'muy_malo',
+      1 => 'malo',
+      2 => 'regular',
+      3 => 'bueno',
+      4 => 'excelente',
+      _ => 'regular',
+    };
+  }
+
+  Future<void> _deleteLocalImages(List<String> localPaths) async {
+    for (final path in localPaths) {
+      try {
+        final file = File(path);
+        if (await file.exists()) {
+          await file.delete();
+        }
+      } catch (_) {
+        // No es crítico
+      }
+    }
+  }
+}

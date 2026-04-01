@@ -16,6 +16,7 @@ import '../sync/queue/models/visita_queue_item.dart';
 import '../sync/queue/models/stock_usage_queue_item.dart';
 import '../sync/queue/models/notification_retry_item.dart';
 import '../sync/queue/models/add_product_queue_item.dart';
+import '../sync/queue/models/report_queue_item.dart';
 import '../cache/visita_state_cache.dart';
 import '../cache/notification_local_cache.dart';
 
@@ -35,6 +36,7 @@ abstract class HiveBoxes {
   static const stockUsageQueue = 'stock_usage_queue_box';
   static const notificationRetryQueue = 'notification_retry_queue_box';
   static const addProductQueue = 'add_product_queue_box';
+  static const reportQueue = 'report_queue_modular_box';
   
   // Caches locales (estado UI offline)
   static const visitaState = 'visita_state_box';
@@ -70,6 +72,7 @@ class HiveConfig {
   Box<StockUsageQueueItem>? _stockUsageQueueBox;
   Box<NotificationRetryItem>? _notificationRetryQueueBox;
   Box<AddProductQueueItem>? _addProductQueueBox;
+  Box<ReportQueueItem>? _reportQueueBox;
   
   // Caches locales (cifrados)
   Box<VisitaActiva>? _visitaStateBox;
@@ -92,6 +95,7 @@ class HiveConfig {
   Box<StockUsageQueueItem> get stockUsageQueueBox => _stockUsageQueueBox!;
   Box<NotificationRetryItem> get notificationRetryQueueBox => _notificationRetryQueueBox!;
   Box<AddProductQueueItem> get addProductQueueBox => _addProductQueueBox!;
+  Box<ReportQueueItem> get reportQueueBox => _reportQueueBox!;
   
   // Getters para caches locales
   Box<VisitaActiva> get visitaStateBox => _visitaStateBox!;
@@ -239,6 +243,10 @@ class HiveConfig {
     if (!Hive.isAdapterRegistered(69)) {
       Hive.registerAdapter(AddProductQueueItemAdapter());
     }
+    // Reportes modular (70)
+    if (!Hive.isAdapterRegistered(70)) {
+      Hive.registerAdapter(ReportQueueItemAdapter());
+    }
   }
 
   /// Abre boxes públicas (no cifradas).
@@ -283,6 +291,10 @@ class HiveConfig {
     );
     _addProductQueueBox = await Hive.openBox<AddProductQueueItem>(
       HiveBoxes.addProductQueue,
+      encryptionCipher: cipher,
+    );
+    _reportQueueBox = await Hive.openBox<ReportQueueItem>(
+      HiveBoxes.reportQueue,
       encryptionCipher: cipher,
     );
     
@@ -336,6 +348,8 @@ class HiveConfig {
     await _visitaQueueBox?.close();
     await _stockUsageQueueBox?.close();
     await _notificationRetryQueueBox?.close();
+    await _addProductQueueBox?.close();
+    await _reportQueueBox?.close();
     await _visitaStateBox?.close();
     await _notificationStateCacheBox?.close();
     await _notificationBatchCacheBox?.close();
@@ -350,6 +364,8 @@ class HiveConfig {
     _visitaQueueBox = null;
     _stockUsageQueueBox = null;
     _notificationRetryQueueBox = null;
+    _addProductQueueBox = null;
+    _reportQueueBox = null;
     _visitaStateBox = null;
     _notificationStateCacheBox = null;
     _notificationBatchCacheBox = null;
@@ -365,6 +381,8 @@ class HiveConfig {
     await _visitaQueueBox?.clear();
     await _stockUsageQueueBox?.clear();
     await _notificationRetryQueueBox?.clear();
+    await _addProductQueueBox?.clear();
+    await _reportQueueBox?.clear();
     // Los caches locales también se limpian al cerrar sesión
     await _visitaStateBox?.clear();
     await _notificationStateCacheBox?.clear();

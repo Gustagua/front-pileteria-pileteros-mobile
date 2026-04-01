@@ -21,6 +21,7 @@ import '../infra/notifications/notification_sync_service.dart';
 import '../infra/storage/adapters/adapters.dart';
 import '../infra/storage/hive_config.dart';
 import '../infra/sync/queue/models/add_product_queue_item.dart';
+import '../infra/sync/queue/models/report_queue_item.dart';
 import '../infra/sync/queue/models/visita_queue_item.dart';
 import '../infra/sync/queue/queue_status.dart';
 import '../infra/sync/sync_engine.dart';
@@ -70,6 +71,7 @@ class ServiceLocator {
   late final Box<ReportDraftModel> _draftsBox;
   late final Box<QueueItemModel> _queueBox;
   late final Box<AddProductQueueItem> _addProductQueueBox;
+  late final Box<ReportQueueItem> _reportQueueBox;
   late final Box<SessionModel> _sessionBox;
   late final Box<WorkerProfileModel> _profileBox;
   late final Box<dynamic> _mappingsBox;
@@ -248,6 +250,7 @@ class ServiceLocator {
       Hive.openBox<AddProductQueueItem>(HiveBoxes.addProductQueue),
       Hive.openBox<VisitaQueueItem>(HiveBoxes.visitaQueue),
       Hive.openBox<VisitaActiva>(HiveBoxes.visitaState),
+      Hive.openBox<ReportQueueItem>(HiveBoxes.reportQueue),
     ]);
 
     _piscinasBox = results[0] as Box<PiscinaModel>;
@@ -269,6 +272,7 @@ class ServiceLocator {
     _addProductQueueBox = results[16] as Box<AddProductQueueItem>;
     _visitaQueueBox = results[17] as Box<VisitaQueueItem>;
     _visitaStateBox = results[18] as Box<VisitaActiva>;
+    _reportQueueBox = results[19] as Box<ReportQueueItem>;
   }
 
   /// Abre el box de drafts con manejo de corrupción.
@@ -411,6 +415,11 @@ class ServiceLocator {
     if (!Hive.isAdapterRegistered(69)) {
       Hive.registerAdapter(AddProductQueueItemAdapter());
     }
+
+    // Report Queue modular (70)
+    if (!Hive.isAdapterRegistered(70)) {
+      Hive.registerAdapter(ReportQueueItemAdapter());
+    }
   }
 
   /// Datasources críticos para auth.
@@ -502,6 +511,7 @@ class ServiceLocator {
       queueDataSource: _queueLocalDataSource,
       draftsBox: _draftsBox,
       backgroundSyncService: _backgroundSyncService,
+      reportQueueBox: _reportQueueBox,
       logger: _logger,
     );
 
