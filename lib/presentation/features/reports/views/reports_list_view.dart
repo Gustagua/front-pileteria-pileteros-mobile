@@ -422,10 +422,14 @@ class _ReportCard extends StatelessWidget {
   /// Indica si este reporte es local (pendiente de subir a Supabase).
   bool get isPendingUpload => _isLocalReportId(reporte.id);
 
+  /// Indica si este reporte ya fue revisado/finalizado.
+  bool get isFinalized => reporte.revisorId != null;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isHighContrast = _isHighContrastTheme(theme);
+    final isTappable = !isPendingUpload && !isFinalized;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16.0),
@@ -436,7 +440,7 @@ class _ReportCard extends StatelessWidget {
             ? theme.cardColor.withValues(alpha: 0.7)
             : theme.cardColor,
         child: InkWell(
-          onTap: isPendingUpload ? null : onTap,
+          onTap: isTappable ? onTap : null,
           borderRadius: BorderRadius.circular(12),
           child: Container(
             padding: const EdgeInsets.all(16.0),
