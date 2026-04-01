@@ -13,7 +13,7 @@ const _logger = WorkerLogger(tag: 'WorkerSupabase');
 /// Estrategia de auth (en orden):
 /// 1. Restaurar sesión con access + refresh tokens guardados
 /// 2. Si el refresh token fue consumido por el main app, re-leer tokens frescos
-/// 3. Si todo falla, re-autenticarse con email+password guardados
+/// 3. Si todo falla, registrar error (requiere que el usuario abra la app)
 class WorkerSupabaseClient {
   WorkerSupabaseClient._();
 
@@ -63,22 +63,27 @@ class WorkerSupabaseClient {
       // Intentar setSession con el refresh token actual
       final response =
           await _client!.auth.setSession(_credentials!.refreshToken);
+
+      // Manejar explícitamente el caso session == null sin excepción
       if (response.session != null) {
         await _saveSessionTokens(response.session!);
         return true;
       }
+
+      _logger.warn('setSession returned null session, trying fallbacks');
     } catch (e) {
       _logger.warn('setSession failed, trying fallbacks', ctx: {
         'error': e.toString(),
       });
-
-      // Si el refresh token fue consumido por auto-refresh del main app,
-      // re-leer tokens frescos escritos por el listener de onAuthStateChange
-      if (await _retryWithFreshTokens()) return true;
-
-      // Último recurso: re-autenticarse con email+password
-      if (await _reAuthenticate()) return true;
     }
+
+    // Si setSession falla O retorna null, intentar fallbacks
+    // Si el refresh token fue consumido por auto-refresh del main app,
+    // re-leer tokens frescos escritos por el listener de onAuthStateChange
+    if (await _retryWithFreshTokens()) return true;
+
+    // No hay más fallbacks: el worker necesita que el usuario abra la app
+    _logger.error('Could not restore session - user needs to open the app');
 
     return false;
   }
@@ -110,32 +115,6 @@ class WorkerSupabaseClient {
     return false;
   }
 
-  /// Re-autenticación con email+password guardados como último recurso.
-  static Future<bool> _reAuthenticate() async {
-    if (_client == null || _credentials == null) return false;
-    if (!_credentials!.canReAuthenticate) {
-      _logger.warn('No email/password stored, cannot re-authenticate');
-      return false;
-    }
-
-    try {
-      _logger.info('Re-authenticating with stored credentials');
-      final response = await _client!.auth.signInWithPassword(
-        email: _credentials!.email!,
-        password: _credentials!.password!,
-      );
-
-      if (response.session != null) {
-        await _saveSessionTokens(response.session!);
-        _logger.info('Re-authentication successful');
-        return true;
-      }
-    } catch (e) {
-      _logger.error('Re-authentication failed', exception: e);
-    }
-    return false;
-  }
-
   /// Guarda los tokens de sesión actualizados en WorkerAuthStorage.
   static Future<void> _saveSessionTokens(Session session) async {
     await WorkerAuthStorage.updateTokens(
@@ -159,22 +138,27 @@ class WorkerSupabaseClient {
       final response =
           await _client!.auth.setSession(_credentials!.refreshToken);
 
+      // Manejar explícitamente el caso session == null sin excepción
       if (response.session != null) {
         await _saveSessionTokens(response.session!);
         _logger.info('Session refreshed successfully');
         return true;
       }
 
-      _logger.warn('setSession did not return a session');
+      _logger.warn('setSession did not return a session, trying fallbacks');
+
+      // Si setSession no retorna sesión, intentar retry con tokens frescos
+      if (await _retryWithFreshTokens()) return true;
     } catch (e) {
-      _logger.warn('Token refresh failed, trying re-auth', ctx: {
+      _logger.warn('Token refresh failed, trying retry with fresh tokens', ctx: {
         'error': e.toString(),
       });
 
-      // Fallback: re-autenticarse con password
-      if (await _reAuthenticate()) return true;
+      // Fallback: retry con tokens frescos del main app
+      if (await _retryWithFreshTokens()) return true;
     }
 
+    _logger.error('Could not refresh session - user needs to open the app');
     return false;
   }
 

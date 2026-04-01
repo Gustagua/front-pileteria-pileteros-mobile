@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../entities/photo_item.dart';
@@ -42,12 +43,19 @@ class PhotoCaptureService {
   Future<File> _persistPhoto(File tempFile, String reportId) async {
     final appDir = await getApplicationDocumentsDirectory();
     final photosDir = Directory('${appDir.path}/report_photos');
-    if (!photosDir.existsSync()) {
-      photosDir.createSync(recursive: true);
+
+    // Usar API async en lugar de sync
+    if (!await photosDir.exists()) {
+      await photosDir.create(recursive: true);
     }
+
     final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final ext = tempFile.path.split('.').last.toLowerCase();
-    final destPath = '${photosDir.path}/${reportId}_$timestamp.$ext';
+
+    // Extraer extensión de forma segura usando package:path
+    final ext = path.extension(tempFile.path).toLowerCase();
+    final extWithoutDot = ext.isNotEmpty ? ext.substring(1) : 'jpg';
+
+    final destPath = '${photosDir.path}/${reportId}_$timestamp.$extWithoutDot';
     return tempFile.copy(destPath);
   }
 
