@@ -500,6 +500,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         // También limpiar relaciones piscina-propiedad y piscina-tarea
         await _propiedadesPiscinaBox.clear();
         await _tareasPiscinaBox.clear();
+        // Invalidar metadata de catálogos dependientes para forzar fullSync
+        await _syncStateBox.delete('propiedades_piscina');
+        await _syncStateBox.delete('tareas_piscina');
         break;
       case 'propiedades_piscina':
         await _propiedadesPiscinaBox.clear();
@@ -507,10 +510,14 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       case 'propiedades':
         await _propiedadesBox.clear();
         await _propiedadesPiscinaBox.clear();
+        // Invalidar metadata de catálogo dependiente para forzar fullSync
+        await _syncStateBox.delete('propiedades_piscina');
         break;
       case 'tareas':
         await _tareasBox.clear();
         await _tareasPiscinaBox.clear();
+        // Invalidar metadata de catálogo dependiente para forzar fullSync
+        await _syncStateBox.delete('tareas_piscina');
         break;
       case 'tareas_piscina':
         await _tareasPiscinaBox.clear();
@@ -520,6 +527,8 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         await _marcasBox.clear();
         await _categoriasBox.clear();
         await _unidadesBox.clear();
+        // Invalidar metadata de catálogo dependiente para forzar fullSync
+        await _syncStateBox.delete('marcas');
         break;
       case 'marcas':
         await _marcasBox.clear();
@@ -527,6 +536,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       case 'mediciones':
         await _medicionTiposBox.clear();
         await _propiedadMedicionesBox.clear();
+        // Invalidar metadata de catálogos dependientes para forzar fullSync
+        await _syncStateBox.delete('medicion_tipos');
+        await _syncStateBox.delete('propiedad_mediciones');
         break;
       case 'medicion_tipos':
         await _medicionTiposBox.clear();

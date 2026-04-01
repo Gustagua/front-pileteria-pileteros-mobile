@@ -233,7 +233,10 @@ class AppInitializationService {
     
     // Inicializar notificaciones (ya tenemos userId del auth check previo)
     await _initNotificationSync();
-    
+
+    // Sincronizar tokens del SDK al WorkerAuthStorage para background workers
+    sl.authRepository.startTokenSync();
+
     final elapsed = DateTime.now().difference(t0).inMilliseconds;
     sl.logger.info('AppInit: ready for Home', ctx: {
       'event': 'app_init_home_ready',

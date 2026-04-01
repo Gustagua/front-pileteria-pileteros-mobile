@@ -38,34 +38,15 @@ class MedicionesCard extends StatelessWidget {
             ),
             const SizedBox(height: GustaguaSpacing.md),
 
-            // Si hay tipos de medición configurados, mostrarlos
-            if (viewModel.medicionTipos.isNotEmpty)
-              ...viewModel.medicionTipos.map(
-                (medicion) => Padding(
-                  padding: const EdgeInsets.only(bottom: GustaguaSpacing.md),
-                  child: _MedicionField(
-                    viewModel: viewModel,
-                    medicion: medicion,
-                  ),
+            ...viewModel.medicionTipos.map(
+              (medicion) => Padding(
+                padding: const EdgeInsets.only(bottom: GustaguaSpacing.md),
+                child: _MedicionField(
+                  viewModel: viewModel,
+                  medicion: medicion,
                 ),
-              )
-            else
-              // Mediciones genéricas si no hay propiedades
-              const Column(
-                children: [
-                  _GenericMedicionField(
-                    label: 'pH',
-                    hint: 'Valor ideal: 7.2 - 7.6',
-                    icon: Icons.science,
-                  ),
-                  SizedBox(height: GustaguaSpacing.md),
-                  _GenericMedicionField(
-                    label: 'Cloro libre (ppm)',
-                    hint: 'Valor ideal: 1.0 - 3.0',
-                    icon: Icons.water_drop,
-                  ),
-                ],
               ),
+            ),
           ],
         ),
       ),
@@ -103,34 +84,6 @@ class _MedicionField extends StatelessWidget {
         final parsed = double.tryParse(text);
         viewModel.setMedicionValue(medicion.id, parsed);
       },
-    );
-  }
-}
-
-class _GenericMedicionField extends StatelessWidget {
-  const _GenericMedicionField({
-    required this.label,
-    required this.hint,
-    required this.icon,
-  });
-
-  final String label;
-  final String hint;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextFormField(
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
-      ],
-      decoration: InputDecoration(
-        labelText: label,
-        helperText: hint,
-        prefixIcon: Icon(icon),
-        border: const OutlineInputBorder(),
-      ),
     );
   }
 }

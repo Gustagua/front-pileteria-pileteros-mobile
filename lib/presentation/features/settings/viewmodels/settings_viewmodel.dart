@@ -131,8 +131,21 @@ class SettingsViewModel extends ChangeNotifier {
     _isSyncing = true;
     notifyListeners();
 
-    // Invalidar todos los catálogos para forzar fullSync
-    for (final catalog in ['piscinas', 'propiedades', 'tareas', 'items']) {
+    // Invalidar TODOS los catálogos para forzar fullSync.
+    // Incluir catálogos de relación (propiedades_piscina, tareas_piscina, etc.)
+    // que se sincronizan de forma independiente.
+    for (final catalog in [
+      'cuentas',
+      'propiedades',
+      'medicion_tipos',
+      'propiedad_mediciones',
+      'piscinas',
+      'propiedades_piscina',
+      'tareas',
+      'tareas_piscina',
+      'marcas',
+      'items',
+    ]) {
       await _catalogRepository.invalidateCatalog(catalog);
     }
 

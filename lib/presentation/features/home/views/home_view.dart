@@ -136,20 +136,7 @@ class _HomeViewState extends State<HomeView> {
   }
 
   void _navigateToSettings(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ChangeNotifierProvider(
-          create: (_) => SettingsViewModel(
-            authRepository: sl.authRepository,
-            catalogRepository: sl.catalogRepository,
-            queueRepository: sl.queueRepository,
-            syncEngine: sl.syncEngine,
-            backgroundSyncService: sl.backgroundSync,
-          ),
-          child: SettingsView(onSignOut: widget.onSignOut),
-        ),
-      ),
-    );
+    SettingsView.navigateTo(context, onSignOut: widget.onSignOut);
   }
 
   void _navigateToNotifications(BuildContext context) {

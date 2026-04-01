@@ -176,9 +176,7 @@ class _NotificationsListViewState extends State<NotificationsListView> {
           // Botón de configuración
           IconButton(
             icon: const Icon(Icons.settings),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SettingsView()),
-            ),
+            onPressed: () => SettingsView.navigateTo(context),
           ),
         ],
       ),

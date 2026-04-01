@@ -277,6 +277,21 @@ Future<bool> _processReportUploadTask() async {
     // 1. Verificar reportes legacy (todavía usa sistema viejo)
     final queueBox = await Hive.openBox<QueueItemModel>(HiveBoxes.queue);
     final pendingReports = _getPendingItems(queueBox);
+
+    // Limpiar items completados que reaparecieron por recovery de box corrupta
+    final completedKeys = queueBox.keys.where((key) {
+      final item = queueBox.get(key);
+      return item != null && item.status == QueueItemStatus.completed;
+    }).toList();
+    if (completedKeys.isNotEmpty) {
+      for (final key in completedKeys) {
+        await queueBox.delete(key);
+      }
+      _workerLogger.info('Cleaned up stale completed items', ctx: {
+        'count': completedKeys.length,
+      });
+    }
+
     _workerLogger.info('Found pending legacy reports', ctx: {'count': pendingReports.length});
 
     // 2. Inicializar Supabase primero (necesario para orchestrator)

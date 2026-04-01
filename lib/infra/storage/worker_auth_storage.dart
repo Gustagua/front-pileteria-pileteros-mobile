@@ -9,11 +9,10 @@ import 'package:hive_flutter/hive_flutter.dart';
 /// Usa Hive cifrado con una clave derivada, accesible desde isolates
 /// de Workmanager donde FlutterSecureStorage no está disponible.
 ///
-/// IMPORTANTE: Esta clave es menos segura que FlutterSecureStorage
-/// porque no usa el Keystore de Android. Sin embargo:
-/// - Los tokens tienen expiración corta (1h access, 1 semana refresh)
-/// - El cifrado AES-256 sigue siendo robusto
-/// - Es la única forma de tener auth en background workers
+/// IMPORTANTE: Solo almacena tokens (access + refresh), NO contraseñas.
+/// El refreshToken permite obtener nuevos accessTokens sin re-autenticación.
+/// Los tokens tienen expiración corta (1h access, 1 semana refresh) y el
+/// cifrado AES-256 protege contra acceso no autorizado al storage.
 class WorkerAuthStorage {
   WorkerAuthStorage._();
 
@@ -24,6 +23,7 @@ class WorkerAuthStorage {
   static const String _expiresAtKey = 'expires_at';
   static const String _supabaseUrlKey = 'supabase_url';
   static const String _supabaseAnonKeyKey = 'supabase_anon_key';
+  // NOTA: Ya NO guardamos email/password por seguridad (Opción A)
 
   static Box<dynamic>? _box;
   static bool _isInitialized = false;
@@ -68,6 +68,7 @@ class WorkerAuthStorage {
   /// Guarda las credenciales de autenticación.
   ///
   /// Llamar después de login exitoso y después de cada refresh.
+  /// NOTA: Solo guarda tokens, NO email/password (Opción A - más seguro).
   static Future<void> saveCredentials({
     required String accessToken,
     required String refreshToken,

@@ -78,4 +78,10 @@ abstract interface class AuthRepository {
 
   /// Obtiene el token actual (para requests manuales).
   Future<String?> getAccessToken();
+
+  /// Inicia la sincronización automática de tokens al WorkerAuthStorage.
+  ///
+  /// Escucha eventos de refresh del SDK y actualiza tokens para workers
+  /// de background. Debe llamarse después del login exitoso.
+  void startTokenSync();
 }
