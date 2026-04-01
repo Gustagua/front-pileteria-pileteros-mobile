@@ -309,6 +309,24 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
 
       if (response == null) return null;
       return CatalogVersion.fromJson(response);
+    } on PostgrestException catch (e) {
+      final code = e.code ?? '';
+      // Errores de auth/permisos (42501, 401) → rethrow para que el caller
+      // pueda distinguir entre "no hay row" y "no hay sesión válida"
+      if (code == '42501' || code == 'PGRST301' || code == '401') {
+        _logger.error('fetchCatalogVersion: error de auth/permisos', ctx: {
+          'catalog': catalog,
+          'code': code,
+          'error': e.message,
+        });
+        rethrow;
+      }
+      _logger.error('fetchCatalogVersion: error', ctx: {
+        'catalog': catalog,
+        'code': code,
+        'error': e.toString(),
+      });
+      return null;
     } catch (e) {
       _logger.error('fetchCatalogVersion: error', ctx: {
         'catalog': catalog,

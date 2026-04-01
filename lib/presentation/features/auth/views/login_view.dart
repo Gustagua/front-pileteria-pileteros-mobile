@@ -177,14 +177,15 @@ class _LoginViewState extends State<LoginView> {
     // Desbloquear LUS en background (abre boxes cifradas y arranca servicios)
     appInit.startUnlockLUSBackground(password, skipVerify: true);
 
+    // Intentar restaurar sesión Supabase antes del sync (fire-and-forget)
+    // El gate ensureValidSdkSession() en _doCatalogSync es el safety net real
+    _ensureRemoteSessionInBackground(email, password);
+
     // Iniciar carga de catálogos en background (no bloquea)
     appInit.startCatalogSyncInBackground();
 
     // Navegar a Home (inicializa boxes diferidos)
     await _goHome();
-
-    // En background: intentar refresh de sesión Supabase si hay conexión
-    _ensureRemoteSessionInBackground(email, password);
   }
 
   /// Intenta renovar/crear sesión Supabase en background.

@@ -560,6 +560,7 @@ class ServiceLocator {
       catalogRepository: _catalogRepository,
       connectivityService: _connectivityService,
       logger: _logger,
+      ensureSession: () => _authRepository.ensureValidSdkSession(),
     );
     // BackgroundSyncService ya fue creado en _createDeferredRepositories
   }

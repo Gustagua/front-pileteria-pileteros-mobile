@@ -38,6 +38,7 @@ class AuthRepositoryImpl implements AuthRepository {
   /// Escucha cambios de auth del SDK (incluido auto-refresh) y sincroniza
   /// los tokens al WorkerAuthStorage para que los workers de background
   /// siempre tengan tokens frescos.
+  @override
   void startTokenSync() {
     _authStateSub?.cancel();
     _authStateSub =
@@ -403,6 +404,54 @@ class AuthRepositoryImpl implements AuthRepository {
     } catch (e) {
       return Result.failure(AuthFailure(message: e.toString()));
     }
+  }
+
+  @override
+  Future<bool> ensureValidSdkSession() async {
+    // 1. Si el SDK ya tiene sesión, estamos bien
+    final currentSession = Supabase.instance.client.auth.currentSession;
+    if (currentSession != null) {
+      _logger.debug('ensureValidSdkSession: SDK session presente');
+      return true;
+    }
+
+    // 2. SDK sin sesión. Intentar recuperar desde WorkerAuthStorage
+    //    (el worker puede tener un refresh token más nuevo por rotación)
+    _logger.warn('ensureValidSdkSession: SDK session null, intentando recovery');
+
+    try {
+      final workerCreds = await WorkerAuthStorage.getCredentials();
+      if (workerCreds != null && workerCreds.refreshToken.isNotEmpty) {
+        _logger.debug('ensureValidSdkSession: usando worker refresh token');
+        await Supabase.instance.client.auth
+            .setSession(workerCreds.refreshToken);
+
+        final restoredSession =
+            Supabase.instance.client.auth.currentSession;
+        if (restoredSession != null) {
+          _logger.info(
+              'ensureValidSdkSession: sesión SDK recuperada desde worker token');
+          // Sincronizar tokens frescos de vuelta al worker storage
+          await WorkerAuthStorage.updateTokens(
+            accessToken: restoredSession.accessToken,
+            refreshToken:
+                restoredSession.refreshToken ?? workerCreds.refreshToken,
+            expiresAt: DateTime.fromMillisecondsSinceEpoch(
+              (restoredSession.expiresAt ?? 0) * 1000,
+            ),
+          );
+          return true;
+        }
+      }
+    } catch (e) {
+      _logger.warn('ensureValidSdkSession: recovery falló', ctx: {
+        'error': e.toString(),
+      });
+    }
+
+    // 3. No se pudo recuperar
+    _logger.warn('ensureValidSdkSession: sin sesión SDK válida');
+    return false;
   }
 
   @override

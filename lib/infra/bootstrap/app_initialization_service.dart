@@ -490,12 +490,22 @@ class AppInitializationService {
   
   Future<void> _doCatalogSync() async {
     final t0 = DateTime.now();
-    
+
     try {
+      // Validar sesión SDK antes de hacer requests de red.
+      // Sin esto, los requests van como rol anon → 401.
+      final hasSession = await sl.authRepository.ensureValidSdkSession();
+      if (!hasSession) {
+        sl.logger.warn('Catalog sync skipped: no valid SDK session', ctx: {
+          'event': 'catalog_sync_skip_no_session',
+        });
+        return; // No setear _catalogHomeReady - se reintentará
+      }
+
       await sl.catalogRepository.syncAll();
       _catalogHomeReady = true;
       _catalogReportFormReady = true;
-      
+
       final elapsed = DateTime.now().difference(t0).inMilliseconds;
       sl.logger.info('Catalog sync completed', ctx: {
         'event': 'catalog_sync_complete',
@@ -524,13 +534,19 @@ class AppInitializationService {
     }
     
     // Si no, iniciar ahora (caso: se llegó a Home sin pasar por login)
+    final hasSession = await sl.authRepository.ensureValidSdkSession();
+    if (!hasSession) {
+      sl.logger.warn('ensureCatalogsForHome skipped: no valid SDK session');
+      return;
+    }
+
     final t0 = DateTime.now();
     sl.logger.debug('Loading catalogs for Home (sync mode)...');
 
     await sl.catalogRepository.syncAll();
 
     _catalogHomeReady = true;
-    
+
     final elapsed = DateTime.now().difference(t0).inMilliseconds;
     sl.logger.debug('Home catalogs ready in ${elapsed}ms');
   }

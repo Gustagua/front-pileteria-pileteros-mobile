@@ -79,6 +79,13 @@ abstract interface class AuthRepository {
   /// Obtiene el token actual (para requests manuales).
   Future<String?> getAccessToken();
 
+  /// Asegura que el SDK de Supabase tenga una sesión válida para API calls.
+  ///
+  /// Retorna true si hay sesión válida (o se recuperó exitosamente).
+  /// Retorna false si no se pudo recuperar (el caller debe omitir sync).
+  /// No afecta isAuthenticated() para modo LUS/offline.
+  Future<bool> ensureValidSdkSession();
+
   /// Inicia la sincronización automática de tokens al WorkerAuthStorage.
   ///
   /// Escucha eventos de refresh del SDK y actualiza tokens para workers

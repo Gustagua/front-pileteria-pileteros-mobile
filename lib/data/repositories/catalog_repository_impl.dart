@@ -20,6 +20,10 @@ class CatalogRepositoryImpl implements CatalogRepository {
   final CatalogRemoteDataSource? _remoteDataSource;
   final LoggerPort _logger;
 
+  /// Guard para prevenir syncAll() concurrentes.
+  /// Múltiples callers comparten el mismo Future.
+  Future<Result<void, Failure>>? _activeSyncAll;
+
   /// Obtiene el userId del usuario autenticado.
   String? get _currentUserId => Supabase.instance.client.auth.currentUser?.id;
 
@@ -212,6 +216,21 @@ class CatalogRepositoryImpl implements CatalogRepository {
 
   @override
   Future<Result<void, Failure>> syncAll() async {
+    // Si ya hay un sync en progreso, compartir el mismo Future
+    if (_activeSyncAll != null) {
+      _logger.debug('syncAll: ya en progreso, esperando sync existente');
+      return _activeSyncAll!;
+    }
+
+    _activeSyncAll = _doSyncAll();
+    try {
+      return await _activeSyncAll!;
+    } finally {
+      _activeSyncAll = null;
+    }
+  }
+
+  Future<Result<void, Failure>> _doSyncAll() async {
     _logger.debug('syncAll: iniciando sync de catálogos', ctx: {
       'hasRemoteDataSource': _remoteDataSource != null,
     });
@@ -245,6 +264,16 @@ class CatalogRepositoryImpl implements CatalogRepository {
           'catalog': catalog,
           'error': result.error.toString(),
         });
+
+        // Si es error de auth, abortar los catálogos restantes
+        if (result.error is AuthFailure) {
+          _logger.error('syncAll: error de auth, abortando catálogos restantes',
+              ctx: {
+            'failedAt': catalog,
+            'remaining': catalogs.length - catalogs.indexOf(catalog) - 1,
+          });
+          break;
+        }
       } else {
         successCount++;
       }
@@ -351,6 +380,21 @@ class CatalogRepositoryImpl implements CatalogRepository {
         'newVersion': remoteVersion,
       });
       return const Result.success(null);
+    } on PostgrestException catch (e) {
+      // Error de auth/permisos propagado desde fetchCatalogVersion
+      final code = e.code ?? '';
+      _logger.error('syncCatalog: error de auth/permisos', ctx: {
+        'catalog': catalogName,
+        'code': code,
+        'error': e.message,
+      });
+      return Result.failure(
+        AuthFailure(
+          message: 'Sin permisos para sincronizar $catalogName ($code)',
+          code: 'CATALOG_AUTH_ERROR',
+          isExpiredToken: code == 'PGRST301' || code == '401',
+        ),
+      );
     } catch (e) {
       _logger.error('syncCatalog: error', ctx: {
         'catalog': catalogName,
