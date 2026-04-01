@@ -138,6 +138,6 @@ class AddProductProcessor extends BaseQueueProcessor<AddProductQueueItem> {
       attemptCount: attemptCount ?? item.attemptCount,
       nextRetryAt: nextRetryAt,
     );
-    await box?.put(item.key, updated);
+    await box?.put(item.clientLocalId, updated);
   }
 }

@@ -118,7 +118,10 @@ abstract class BaseQueueProcessor<T extends HiveObject>
   /// Por defecto elimina el item de la box.
   Future<void> markCompleted(T item) async {
     if (_box != null) {
-      await _box!.delete(item.key);
+      final key = item is QueueItemMixin
+          ? (item as QueueItemMixin).clientLocalId
+          : item.key;
+      await _box!.delete(key);
     }
   }
 
@@ -188,8 +191,6 @@ abstract class BaseQueueProcessor<T extends HiveObject>
     var failureCount = 0;
     final errors = <String>[];
 
-    _logger.info('Starting processAll', ctx: {'processor': id});
-
     while (true) {
       final result = await processNext();
 
@@ -229,10 +230,13 @@ abstract class BaseQueueProcessor<T extends HiveObject>
       errors: errors,
     );
 
-    _logger.info('Finished processAll', ctx: {
-      'processor': id,
-      'summary': summary.toString(),
-    });
+    // Solo loguear si hubo items procesados
+    if (summary.totalProcessed > 0) {
+      _logger.info('Finished processAll', ctx: {
+        'processor': id,
+        'summary': summary.toString(),
+      });
+    }
 
     return summary;
   }
