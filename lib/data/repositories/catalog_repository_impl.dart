@@ -210,6 +210,16 @@ class CatalogRepositoryImpl implements CatalogRepository {
     }
   }
 
+  @override
+  Future<Result<List<UnidadMedida>, Failure>> getUnidades() async {
+    try {
+      final unidades = await _localDataSource.getUnidades();
+      return Result.success(unidades);
+    } catch (e) {
+      return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // SYNC
   // ══════════════════════════════════════════════════════════════════════════
@@ -249,6 +259,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
       'tareas',
       'tareas_piscina', // Scheduling por piscina (delta)
       'marcas', // Catálogo separado (delta)
+      'unidades',
       'items',
     ];
     int successCount = 0;
@@ -533,6 +544,10 @@ class CatalogRepositoryImpl implements CatalogRepository {
         final items = await _remoteDataSource!.fetchItems();
         await _localDataSource.saveItems(items);
         break;
+      case 'unidades':
+        final unidades = await _remoteDataSource!.fetchUnidades();
+        await _localDataSource.saveUnidades(unidades);
+        break;
       case 'medicion_tipos':
         final medicionTipos = await _remoteDataSource!.fetchMedicionTipos();
         await _localDataSource.saveMedicionTipos(medicionTipos);
@@ -635,6 +650,17 @@ class CatalogRepositoryImpl implements CatalogRepository {
             final id = change.datos!['id'] as int?;
             if (id != null) {
               await _localDataSource.deleteItem(id);
+            }
+          }
+          break;
+        case 'unidades':
+          if (!isDelete) {
+            final unidad = UnidadMedida.fromJson(change.datos!);
+            await _localDataSource.saveUnidades([unidad]);
+          } else {
+            final id = change.datos!['id'] as int?;
+            if (id != null) {
+              await _localDataSource.deleteUnidad(id);
             }
           }
           break;

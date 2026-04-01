@@ -41,6 +41,7 @@ class _ReportDetailViewState extends State<ReportDetailView> {
   Map<int, Item> _itemsMap = {};
   Map<int, Marca> _marcasMap = {};
   Map<int, Tarea> _tareasMap = {};
+  Map<int, UnidadMedida> _unidadesMap = {};
   
   // Para añadir productos
   AddProductPermission? _addProductPermission;
@@ -111,6 +112,12 @@ class _ReportDetailViewState extends State<ReportDetailView> {
     final tareasResult = await catalogRepo.getTareas();
     if (tareasResult.isSuccess) {
       _tareasMap = {for (final t in tareasResult.value) t.id: t};
+    }
+
+    // Cargar unidades de medida
+    final unidadesResult = await catalogRepo.getUnidades();
+    if (unidadesResult.isSuccess) {
+      _unidadesMap = {for (final u in unidadesResult.value) u.id: u};
     }
     
     if (mounted) setState(() {});
@@ -881,6 +888,7 @@ class _ReportDetailViewState extends State<ReportDetailView> {
       context: context,
       productos: productos,
       marcas: marcas,
+      unidades: _unidadesMap.values.toList(),
       title: 'Agregar producto al reporte',
     );
 
@@ -957,6 +965,9 @@ class _ReportDetailViewState extends State<ReportDetailView> {
     final nombre = item.nombreSnapshot ?? itemInfo?.nombre ?? 'Producto #${item.itemId}';
     final marca = item.marcaSnapshot ?? 
         (itemInfo?.marcaId != null ? _marcasMap[itemInfo!.marcaId]?.nombre : null);
+    final unidad = itemInfo?.unidadMedidaId != null
+      ? _unidadesMap[itemInfo!.unidadMedidaId!]?.abreviatura
+      : null;
 
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1000,7 +1011,7 @@ class _ReportDetailViewState extends State<ReportDetailView> {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                item.cantidadUsada!.toStringAsFixed(item.cantidadUsada! % 1 == 0 ? 0 : 1),
+                '${item.cantidadUsada!.toStringAsFixed(item.cantidadUsada! % 1 == 0 ? 0 : 1)}${unidad != null ? ' $unidad' : ''}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                   color: theme.colorScheme.primary,

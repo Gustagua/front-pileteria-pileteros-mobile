@@ -69,6 +69,7 @@ class ReportFormViewModel extends ChangeNotifier {
   Map<int, Tarea> _tareasLookup = {};
   List<Item> _productos = [];
   List<Marca> _marcas = [];
+  Map<int, UnidadMedida> _unidadesLookup = {};
 
   // Tareas agrupadas por clasificación de scheduling
   Map<TaskClassification, List<TareaPiscina>> _tareasAgrupadas = {};
@@ -142,6 +143,11 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Marcas disponibles.
   List<Marca> get marcas => _marcas;
+
+  /// Obtiene la unidad de medida por su ID.
+  UnidadMedida? getUnidadById(int unidadId) {
+    return _unidadesLookup[unidadId];
+  }
 
   /// Productos usados en el reporte.
   List<ProductoUsado> get productosUsados =>
@@ -401,6 +407,14 @@ class ReportFormViewModel extends ChangeNotifier {
       final marcasResult = await _catalogRepository.getMarcas();
       if (marcasResult.isSuccess) {
         _marcas = marcasResult.value;
+      }
+
+      // Cargar unidades de medida para mostrar junto a cantidades
+      final unidadesResult = await _catalogRepository.getUnidades();
+      if (unidadesResult.isSuccess) {
+        _unidadesLookup = {
+          for (final u in unidadesResult.value) u.id: u,
+        };
       }
 
       // Si es edición explícita, cargar reporte existente
