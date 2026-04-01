@@ -82,8 +82,22 @@ class ProductosCard extends StatelessWidget {
     }
 
     Item? productoSeleccionado;
-    Marca? marcaSeleccionada;
     final cantidadController = TextEditingController(text: '1');
+
+    // Marca por defecto: "Sin Marca" (1 producto por categoría, sin marca)
+    final marcaPorDefecto = viewModel.marcas.isNotEmpty
+        ? viewModel.marcas.firstWhere(
+            (m) => m.id == 1 || m.nombre.toLowerCase() == 'sin marca',
+            orElse: () => viewModel.marcas.first,
+          )
+        : null;
+
+    if (marcaPorDefecto == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No hay marcas disponibles')),
+      );
+      return;
+    }
 
     await showModalBottomSheet(
       context: context,
@@ -132,30 +146,6 @@ class ProductosCard extends StatelessWidget {
               ),
               const SizedBox(height: GustaguaSpacing.md),
 
-              // Selector de marca
-              DropdownButtonFormField<Marca>(
-                decoration: const InputDecoration(
-                  labelText: 'Marca',
-                  border: OutlineInputBorder(),
-                ),
-                value: marcaSeleccionada,
-                hint: const Text('Seleccione una marca'),
-                items: viewModel.marcas
-                    .map(
-                      (m) => DropdownMenuItem(
-                        value: m,
-                        child: Text(m.nombre),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (value) {
-                  setState(() {
-                    marcaSeleccionada = value;
-                  });
-                },
-              ),
-              const SizedBox(height: GustaguaSpacing.md),
-
               // Campo de cantidad
               TextFormField(
                 controller: cantidadController,
@@ -181,22 +171,21 @@ class ProductosCard extends StatelessWidget {
                   ),
                   const SizedBox(width: GustaguaSpacing.sm),
                   FilledButton(
-                    onPressed:
-                        productoSeleccionado != null && marcaSeleccionada != null
-                            ? () {
-                                final cantidad =
-                                    double.tryParse(cantidadController.text) ??
-                                        1;
-                                if (cantidad > 0) {
-                                  viewModel.agregarProducto(
-                                    productoSeleccionado!,
-                                    marcaSeleccionada!,
-                                    cantidad,
-                                  );
-                                  Navigator.pop(context);
-                                }
-                              }
-                            : null,
+                    onPressed: productoSeleccionado != null
+                        ? () {
+                            final cantidad =
+                                double.tryParse(cantidadController.text) ??
+                                    1;
+                            if (cantidad > 0) {
+                              viewModel.agregarProducto(
+                                productoSeleccionado!,
+                                marcaPorDefecto,
+                                cantidad,
+                              );
+                              Navigator.pop(context);
+                            }
+                          }
+                        : null,
                     child: const Text('Agregar'),
                   ),
                 ],
@@ -234,7 +223,7 @@ class _ProductoItem extends StatelessWidget {
           ),
         ),
         subtitle: Text(
-          'Marca: ${producto.marca.nombre} | Cantidad: ${producto.cantidad.toStringAsFixed(1)}',
+          'Cantidad: ${producto.cantidad.toStringAsFixed(1)}',
           style: theme.textTheme.bodySmall,
         ),
         trailing: IconButton(
