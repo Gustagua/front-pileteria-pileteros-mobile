@@ -6,8 +6,8 @@ import '../viewmodels/report_form_viewmodel.dart';
 
 /// Card de mediciones para el formulario de reporte.
 ///
-/// Muestra campos dinámicos basados en las propiedades de la piscina,
-/// o campos genéricos si no hay propiedades configuradas.
+/// Muestra campos dinámicos basados en los tipos de medición configurados
+/// en el catálogo. Si no hay tipos de medición, no muestra campos.
 class ReportMedicionesCard extends StatelessWidget {
   const ReportMedicionesCard({
     super.key,

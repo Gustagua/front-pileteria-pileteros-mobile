@@ -122,9 +122,7 @@ class _ReportFormViewState extends State<ReportFormView> {
             ),
           IconButton(
             icon: const Icon(Icons.settings),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SettingsView()),
-            ),
+            onPressed: () => SettingsView.navigateTo(context),
           ),
         ],
       ),
