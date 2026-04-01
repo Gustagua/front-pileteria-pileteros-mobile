@@ -5,6 +5,7 @@
 import 'package:hive/hive.dart';
 import 'package:uuid/uuid.dart';
 
+import '../base_queue_processor.dart';
 import '../queue_status.dart';
 
 part 'visita_queue_item.g.dart';
@@ -13,7 +14,7 @@ part 'visita_queue_item.g.dart';
 ///
 /// Representa una entrada o salida pendiente de sincronizar.
 @HiveType(typeId: 60)
-class VisitaQueueItem extends HiveObject {
+class VisitaQueueItem extends HiveObject implements QueueItemMixin {
   VisitaQueueItem({
     required this.clientLocalId,
     required this.visitaId,
@@ -76,6 +77,7 @@ class VisitaQueueItem extends HiveObject {
   }
 
   /// ID único del item en la cola.
+  @override
   @HiveField(0)
   final String clientLocalId;
 
@@ -112,22 +114,27 @@ class VisitaQueueItem extends HiveObject {
   final int? precisionMetros;
 
   /// Estado de sincronización.
+  @override
   @HiveField(9)
   QueueStatus status;
 
   /// Número de intentos de sincronización.
+  @override
   @HiveField(10)
   int attemptCount;
 
   /// Cuándo reintentar.
+  @override
   @HiveField(11)
   DateTime? nextRetryAt;
 
   /// Último error.
+  @override
   @HiveField(12)
   String? lastError;
 
   /// Fecha de creación en la cola.
+  @override
   @HiveField(13)
   final DateTime createdAt;
 
@@ -156,6 +163,21 @@ class VisitaQueueItem extends HiveObject {
     );
   }
 
+  @override
+  QueueItemMixin copyWithStatus({
+    required QueueStatus status,
+    int? attemptCount,
+    DateTime? nextRetryAt,
+    String? lastError,
+  }) {
+    return copyWith(
+      status: status,
+      attemptCount: attemptCount,
+      nextRetryAt: nextRetryAt,
+      lastError: lastError,
+    );
+  }
+
   /// True si es una entrada.
   bool get isEntrada => tipo == 'entrada';
 
@@ -171,8 +193,6 @@ class VisitaQueueItem extends HiveObject {
         'timestamp': timestamp.toIso8601String(),
         'latitud': latitud,
         'longitud': longitud,
-        'precision_metros': precisionMetros,
-        'client_local_id': clientLocalId,
       };
 
   @override

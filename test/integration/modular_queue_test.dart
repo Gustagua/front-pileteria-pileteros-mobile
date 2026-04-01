@@ -177,8 +177,10 @@ void main() {
       expect(map['tipo'], equals('entrada'));
       expect(map['latitud'], equals(-34.6));
       expect(map['longitud'], equals(-58.4));
-      expect(map['precision_metros'], equals(10));
-      expect(map['client_local_id'], equals(item.clientLocalId));
+      // precision_metros y client_local_id no se envían a Supabase
+      // (no existen como columnas en pileteria.ingresos)
+      expect(map.containsKey('precision_metros'), isFalse);
+      expect(map.containsKey('client_local_id'), isFalse);
       expect(map['timestamp'], isA<String>());
     });
   });
