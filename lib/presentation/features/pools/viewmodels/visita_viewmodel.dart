@@ -31,14 +31,14 @@ class VisitaViewModel extends ChangeNotifier {
     required VisitaStateCache visitaStateCache,
     required BackgroundSyncService backgroundSyncService,
     required LoggerPort logger,
-    required String pileteroId,
+    required String Function() getPileteroId,
     required String cuentaId,
     required String cuentaNombre,
   })  : _visitaRepository = visitaRepository,
         _visitaStateCache = visitaStateCache,
         _backgroundSyncService = backgroundSyncService,
         _logger = logger,
-        _pileteroId = pileteroId,
+        _getPileteroId = getPileteroId,
         _cuentaId = cuentaId,
         _cuentaNombre = cuentaNombre {
     _checkVisitaActiva();
@@ -48,7 +48,7 @@ class VisitaViewModel extends ChangeNotifier {
   final VisitaStateCache _visitaStateCache;
   final BackgroundSyncService _backgroundSyncService;
   final LoggerPort _logger;
-  final String _pileteroId;
+  final String Function() _getPileteroId;
   final String _cuentaId;
   final String _cuentaNombre;
   static const _uuid = Uuid();
@@ -131,12 +131,17 @@ class VisitaViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final pileteroId = _getPileteroId();
+      if (pileteroId.isEmpty) {
+        throw StateError('pileteroId vacío — sesión no disponible');
+      }
+
       final visitaId = _uuid.v4();
       final ts = timestamp ?? DateTime.now();
 
       await _visitaRepository.registrarEntrada(
         visitaId: visitaId,
-        pileteroId: _pileteroId,
+        pileteroId: pileteroId,
         cuentaId: _cuentaId,
         cuentaNombre: _cuentaNombre,
         timestamp: ts,
@@ -182,9 +187,14 @@ class VisitaViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final pileteroId = _getPileteroId();
+      if (pileteroId.isEmpty) {
+        throw StateError('pileteroId vacío — sesión no disponible');
+      }
+
       await _visitaRepository.registrarSalida(
         visitaId: _visitaId!,
-        pileteroId: _pileteroId,
+        pileteroId: pileteroId,
         timestamp: timestamp ?? DateTime.now(),
       );
 

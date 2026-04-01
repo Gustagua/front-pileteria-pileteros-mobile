@@ -227,7 +227,12 @@ class AppInitializationService {
     
     final t0 = DateTime.now();
     sl.logger.debug('AppInit: preparing for Home...');
-    
+
+    // Asegurar que el userId esté cacheado (puede no estarlo en login offline-first)
+    if (sl.authRepository.currentUserId == null) {
+      await sl.authRepository.isAuthenticated();
+    }
+
     // Inicializar boxes diferidos
     await sl.initDeferredBoxes();
     

@@ -33,7 +33,17 @@ class AuthRepositoryImpl implements AuthRepository {
   StreamSubscription<dynamic>? _authStateSub;
 
   @override
-  String? get currentUserId => _cachedUserId;
+  String? get currentUserId {
+    if (_cachedUserId != null) return _cachedUserId;
+    // Fallback: leer directamente del SDK si el caché no se pobló aún
+    try {
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId != null) _cachedUserId = userId;
+      return userId;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Escucha cambios de auth del SDK (incluido auto-refresh) y sincroniza
   /// los tokens al WorkerAuthStorage para que los workers de background
@@ -223,6 +233,9 @@ class AuthRepositoryImpl implements AuthRepository {
         supabaseUrl: EnvironmentConfig.supabaseUrl,
         supabaseAnonKey: EnvironmentConfig.supabaseAnonKey,
       );
+
+      // Cachear userId para acceso síncrono
+      _cachedUserId = session.userId;
       _logger.debug('signInWithEmail: datos guardados', ctx: {
         'step': 10,
         'elapsed_ms': DateTime.now().difference(t0).inMilliseconds,

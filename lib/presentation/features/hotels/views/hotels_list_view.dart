@@ -213,7 +213,7 @@ class _HotelsListContent extends StatelessWidget {
       visitaStateCache: sl.visitaStateCache,
       backgroundSyncService: sl.backgroundSync,
       logger: sl.logger,
-      pileteroId: sl.authRepository.currentUserId ?? '',
+      getPileteroId: () => sl.authRepository.currentUserId ?? '',
       cuentaId: cuenta.id,
       cuentaNombre: cuenta.nombre,
     );
