@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:gustagua_core/gustagua_core.dart';
+import 'package:http/http.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/core/result.dart';
@@ -391,6 +394,18 @@ class CatalogRepositoryImpl implements CatalogRepository {
         'newVersion': remoteVersion,
       });
       return const Result.success(null);
+    } on SocketException catch (e) {
+      _logger.warn('syncCatalog: error de red', ctx: {
+        'catalog': catalogName,
+        'error': e.toString(),
+      });
+      return Result.failure(NetworkFailure(message: e.toString()));
+    } on ClientException catch (e) {
+      _logger.warn('syncCatalog: error de red', ctx: {
+        'catalog': catalogName,
+        'error': e.toString(),
+      });
+      return Result.failure(NetworkFailure(message: e.toString()));
     } on PostgrestException catch (e) {
       // Error de auth/permisos propagado desde fetchCatalogVersion
       final code = e.code ?? '';

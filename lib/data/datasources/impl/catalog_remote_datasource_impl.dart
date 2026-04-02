@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:gustagua_core/gustagua_core.dart';
+import 'package:http/http.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../infra/logging/logger_port.dart';
 import '../catalog_datasource.dart';
@@ -344,8 +347,20 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
         'error': e.toString(),
       });
       return null;
+    } on SocketException catch (e) {
+      _logger.warn('fetchCatalogVersion: error de red', ctx: {
+        'catalog': catalog,
+        'error': e.toString(),
+      });
+      rethrow;
+    } on ClientException catch (e) {
+      _logger.warn('fetchCatalogVersion: error de red', ctx: {
+        'catalog': catalog,
+        'error': e.toString(),
+      });
+      rethrow;
     } catch (e) {
-      _logger.error('fetchCatalogVersion: error', ctx: {
+      _logger.error('fetchCatalogVersion: error inesperado', ctx: {
         'catalog': catalog,
         'error': e.toString(),
       });
