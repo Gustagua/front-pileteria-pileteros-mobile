@@ -132,6 +132,21 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
         .toList();
   }
 
+  @override
+  Future<List<PropiedadPiscina>> fetchAllPropiedadesPiscina() async {
+    _logger.debug('fetchAllPropiedadesPiscina: iniciando');
+
+    final response = await _pileteria('propiedades_piscina').select();
+
+    final items = (response as List)
+        .map((json) => PropiedadPiscina.fromJson(json as Map<String, dynamic>))
+        .toList();
+
+    _logger.info('fetchAllPropiedadesPiscina: completado',
+        ctx: {'count': items.length});
+    return items;
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // TAREAS
   // ══════════════════════════════════════════════════════════════════════════
@@ -162,6 +177,21 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
     return (response as List)
         .map((json) => TareaPiscina.fromJson(json as Map<String, dynamic>))
         .toList();
+  }
+
+  @override
+  Future<List<TareaPiscina>> fetchAllTareasPiscina() async {
+    _logger.debug('fetchAllTareasPiscina: iniciando');
+
+    final response = await _pileteria('tareas_piscina').select();
+
+    final items = (response as List)
+        .map((json) => TareaPiscina.fromJson(json as Map<String, dynamic>))
+        .toList();
+
+    _logger.info('fetchAllTareasPiscina: completado',
+        ctx: {'count': items.length});
+    return items;
   }
 
   // ══════════════════════════════════════════════════════════════════════════

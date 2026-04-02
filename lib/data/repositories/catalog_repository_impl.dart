@@ -465,48 +465,11 @@ class CatalogRepositoryImpl implements CatalogRepository {
         }
         final piscinas = await _remoteDataSource!.fetchPiscinas(userId);
         await _localDataSource.savePiscinas(piscinas);
-
-        // Sincronizar propiedades y tareas por piscina
-        for (final piscina in piscinas) {
-          final piscinaId = piscina.id.toString();
-
-          // Propiedades de la piscina
-          final propPiscina =
-              await _remoteDataSource!.fetchPropiedadesByPiscina(piscinaId);
-          await _localDataSource.savePropiedadesPiscina(propPiscina);
-
-          // Tareas de la piscina
-          final tareasPiscina =
-              await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
-          await _localDataSource.saveTareasPiscina(tareasPiscina);
-        }
         break;
       case 'propiedades_piscina':
-        // Full sync para relaciones: recorrer piscinas y bajar relaciones.
-        // Esto se usa cuando no hay lastSync/localVersion para este catálogo.
-        final piscinasLocales = await _localDataSource.getPiscinas();
-        final piscinas = piscinasLocales.isNotEmpty
-            ? piscinasLocales
-            : (userId != null
-                ? await _remoteDataSource!.fetchPiscinas(userId)
-                : <Piscina>[]);
-
-        if (piscinas.isEmpty) {
-          _logger.warn('_fullSync: sin piscinas para propiedades_piscina');
-          return;
-        }
-
-        // Guardar piscinas si vinieron remotas
-        if (piscinasLocales.isEmpty && piscinas.isNotEmpty) {
-          await _localDataSource.savePiscinas(piscinas);
-        }
-
-        for (final piscina in piscinas) {
-          final piscinaId = piscina.id.toString();
-          final rel =
-              await _remoteDataSource!.fetchPropiedadesByPiscina(piscinaId);
-          await _localDataSource.savePropiedadesPiscina(rel);
-        }
+        final propPiscina =
+            await _remoteDataSource!.fetchAllPropiedadesPiscina();
+        await _localDataSource.savePropiedadesPiscina(propPiscina);
         break;
       case 'propiedades':
         final propiedades = await _remoteDataSource!.fetchPropiedades();
@@ -515,39 +478,11 @@ class CatalogRepositoryImpl implements CatalogRepository {
       case 'tareas':
         final tareas = await _remoteDataSource!.fetchTareas();
         await _localDataSource.saveTareas(tareas);
-
-        // También sincronizar tareas_piscina para todas las piscinas locales
-        final piscinasLocales = await _localDataSource.getPiscinas();
-        for (final piscina in piscinasLocales) {
-          final piscinaId = piscina.id.toString();
-          final tareasPiscina =
-              await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
-          await _localDataSource.saveTareasPiscina(tareasPiscina);
-        }
         break;
       case 'tareas_piscina':
-        // Full sync de scheduling por piscina.
-        final piscinasLocales = await _localDataSource.getPiscinas();
-        final piscinas = piscinasLocales.isNotEmpty
-            ? piscinasLocales
-            : (userId != null
-                ? await _remoteDataSource!.fetchPiscinas(userId)
-                : <Piscina>[]);
-
-        if (piscinas.isEmpty) {
-          _logger.warn('_fullSync: sin piscinas para tareas_piscina');
-          return;
-        }
-
-        if (piscinasLocales.isEmpty && piscinas.isNotEmpty) {
-          await _localDataSource.savePiscinas(piscinas);
-        }
-
-        for (final piscina in piscinas) {
-          final piscinaId = piscina.id.toString();
-          final rel = await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
-          await _localDataSource.saveTareasPiscina(rel);
-        }
+        final tareasPiscina =
+            await _remoteDataSource!.fetchAllTareasPiscina();
+        await _localDataSource.saveTareasPiscina(tareasPiscina);
         break;
       case 'marcas':
         final marcas = await _remoteDataSource!.fetchMarcas();

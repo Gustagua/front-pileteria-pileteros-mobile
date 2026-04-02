@@ -27,11 +27,17 @@ abstract interface class CatalogRemoteDataSource {
   /// Obtiene propiedades de una piscina.
   Future<List<PropiedadPiscina>> fetchPropiedadesByPiscina(String piscinaId);
 
+  /// Obtiene todas las relaciones propiedad-piscina (bulk).
+  Future<List<PropiedadPiscina>> fetchAllPropiedadesPiscina();
+
   /// Obtiene todas las tareas.
   Future<List<Tarea>> fetchTareas();
 
   /// Obtiene tareas de una piscina (incluye campos de scheduling).
   Future<List<TareaPiscina>> fetchTareasByPiscina(String piscinaId);
+
+  /// Obtiene todas las relaciones tarea-piscina (bulk).
+  Future<List<TareaPiscina>> fetchAllTareasPiscina();
 
   /// Obtiene marcas activas.
   Future<List<Marca>> fetchMarcas();
