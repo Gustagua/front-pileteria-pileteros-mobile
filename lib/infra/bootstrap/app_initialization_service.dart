@@ -497,6 +497,20 @@ class AppInitializationService {
     final t0 = DateTime.now();
 
     try {
+      // Esperar a que los repos diferidos estén inicializados.
+      // startCatalogSyncInBackground() se dispara antes de initForHome(),
+      // así que _catalogRepository puede no existir aún.
+      for (var i = 0; i < 50 && !sl.isDeferredReady; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      if (!sl.isDeferredReady) {
+        sl.logger.warn('Catalog sync skipped: deferred repos not ready', ctx: {
+          'event': 'catalog_sync_skip_deferred_not_ready',
+        });
+        _catalogSyncStarted = false; // Permitir reintento
+        return;
+      }
+
       // Validar sesión SDK antes de hacer requests de red.
       // Sin esto, los requests van como rol anon → 401.
       final hasSession = await sl.authRepository.ensureValidSdkSession();
