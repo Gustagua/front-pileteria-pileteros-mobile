@@ -10,6 +10,7 @@ import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
 import '../../../../domain/services/photo_capture_service.dart';
 import '../../../../domain/services/task_scheduling_service.dart';
+import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../../infra/logging/console_logger.dart';
 import '../../../../infra/storage/adapters/report_draft_model.dart';
 
@@ -59,6 +60,7 @@ class ReportFormViewModel extends ChangeNotifier {
 
   ReportFormState _state = ReportFormState.initial;
   String? _errorMessage;
+  String? _loadingPhase;
 
   Piscina? _piscina;
   Reporte? _reporte;
@@ -98,6 +100,9 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Mensaje de error.
   String? get errorMessage => _errorMessage;
+
+  /// Fase actual de carga (para mostrar en la UI durante loading).
+  String? get loadingPhase => _loadingPhase;
 
   /// Piscina actual.
   Piscina? get piscina => _piscina;
@@ -313,12 +318,25 @@ class ReportFormViewModel extends ChangeNotifier {
     }
   }
 
+  /// Actualiza la fase de carga visible al usuario y notifica a la UI.
+  void _setPhase(String phase) {
+    _loadingPhase = phase;
+    notifyListeners();
+  }
+
   Future<void> _init() async {
     _state = ReportFormState.loading;
-    notifyListeners();
+    _setPhase('Descargando catálogos...');
 
     try {
-      // Cargar piscina
+      // ── Gate: esperar a que los catálogos estén sincronizados ──
+      // Los catálogos se descargan en background desde el login para
+      // aprovechar el tiempo mientras el usuario ingresa credenciales.
+      // Si ya terminaron, retorna inmediato. Si están en progreso, espera.
+      await appInit.ensureCatalogsForReportForm();
+
+      // ── Cargar datos específicos del formulario desde Hive ──
+      _setPhase('Cargando datos de piscina...');
       final piscinaResult = await _catalogRepository.getPiscinaById(piscinaId);
       if (piscinaResult.isFailure) {
         _errorMessage = 'Error cargando piscina';
@@ -378,6 +396,7 @@ class ReportFormViewModel extends ChangeNotifier {
       }
 
       // Cargar tareas de la piscina
+      _setPhase('Cargando tareas...');
       final tareasResult =
           await _catalogRepository.getTareasByPiscina(piscinaId);
       if (tareasResult.isSuccess) {
@@ -398,6 +417,7 @@ class ReportFormViewModel extends ChangeNotifier {
       }
 
       // Cargar productos
+      _setPhase('Cargando productos...');
       final prodResult = await _catalogRepository.getItems();
       if (prodResult.isSuccess) {
         _productos = prodResult.value;
@@ -435,8 +455,10 @@ class ReportFormViewModel extends ChangeNotifier {
         _loadFromDraftModel(draft);
       }
 
+      _loadingPhase = null;
       _state = ReportFormState.ready;
     } catch (e) {
+      _loadingPhase = null;
       _errorMessage = 'Error inicializando formulario: $e';
       _state = ReportFormState.error;
     }
