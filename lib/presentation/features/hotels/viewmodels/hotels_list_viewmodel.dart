@@ -4,6 +4,7 @@ import 'package:gustagua_core/gustagua_core.dart';
 import '../../../../data/services/report_draft_service.dart';
 import '../../../../domain/core/result.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
+import '../../../../infra/bootstrap/app_initialization_service.dart';
 
 /// Estado de carga.
 enum HotelsState {
@@ -27,6 +28,7 @@ class HotelsListViewModel extends ChangeNotifier {
   final ReportDraftService _draftService;
 
   HotelsState _state = HotelsState.initial;
+  String? _loadingPhase;
   List<Cuenta> _cuentas = [];
   List<Piscina> _piscinas = [];
   String? _errorMessage;
@@ -39,6 +41,9 @@ class HotelsListViewModel extends ChangeNotifier {
 
   /// Estado actual.
   HotelsState get state => _state;
+
+  /// Fase actual de carga (para mostrar en la UI durante loading).
+  String? get loadingPhase => _loadingPhase;
 
   /// Lista de cuentas/hoteles.
   List<Cuenta> get cuentas => _filteredCuentas;
@@ -113,33 +118,52 @@ class HotelsListViewModel extends ChangeNotifier {
   /// Query de búsqueda actual.
   String get searchQuery => _searchQuery;
 
+  /// Actualiza la fase de carga visible al usuario y notifica a la UI.
+  void _setPhase(String phase) {
+    _loadingPhase = phase;
+    notifyListeners();
+  }
+
   /// Carga los hoteles/cuentas y piscinas.
   Future<void> loadHotels() async {
     _state = HotelsState.loading;
     _errorMessage = null;
-    notifyListeners();
+    _setPhase('Descargando catálogos...');
 
-    // Cargar cuentas y piscinas en paralelo
-    final results = await Future.wait([
-      _catalogRepository.getCuentas(),
-      _catalogRepository.getPiscinas(),
-    ]);
+    try {
+      // Esperar a que los catálogos estén sincronizados
+      await appInit.ensureCatalogsForHome();
 
-    final cuentasResult = results[0] as Result<List<Cuenta>, Failure>;
-    final piscinasResult = results[1] as Result<List<Piscina>, Failure>;
+      // Cargar cuentas y piscinas en paralelo
+      _setPhase('Cargando hoteles...');
+      final results = await Future.wait([
+        _catalogRepository.getCuentas(),
+        _catalogRepository.getPiscinas(),
+      ]);
 
-    if (cuentasResult.isSuccess && piscinasResult.isSuccess) {
-      _cuentas = cuentasResult.value.where((c) => c.activo).toList();
-      _piscinas = piscinasResult.value;
+      final cuentasResult = results[0] as Result<List<Cuenta>, Failure>;
+      final piscinasResult = results[1] as Result<List<Piscina>, Failure>;
 
-      // Cargar estados de drafts
-      _loadDraftStates();
+      if (cuentasResult.isSuccess && piscinasResult.isSuccess) {
+        _cuentas = cuentasResult.value.where((c) => c.activo).toList();
+        _piscinas = piscinasResult.value;
 
-      _state = HotelsState.loaded;
-    } else {
-      _errorMessage = cuentasResult.isFailure
-          ? cuentasResult.error.message
-          : piscinasResult.error.message;
+        // Cargar estados de drafts
+        _setPhase('Cargando estados de reportes...');
+        _loadDraftStates();
+
+        _loadingPhase = null;
+        _state = HotelsState.loaded;
+      } else {
+        _loadingPhase = null;
+        _errorMessage = cuentasResult.isFailure
+            ? cuentasResult.error.message
+            : piscinasResult.error.message;
+        _state = HotelsState.error;
+      }
+    } catch (e) {
+      _loadingPhase = null;
+      _errorMessage = 'Error inicializando hoteles: $e';
       _state = HotelsState.error;
     }
 

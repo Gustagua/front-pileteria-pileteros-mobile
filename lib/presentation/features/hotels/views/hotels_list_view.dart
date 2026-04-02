@@ -71,19 +71,9 @@ class _HotelsListContent extends StatelessWidget {
     switch (viewModel.state) {
       case HotelsState.initial:
       case HotelsState.loading:
-        return const Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 16),
-              Text('Preparando datos...'),
-              SizedBox(height: 8),
-              Text(
-                'Cargando catálogos en segundo plano',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ],
+        return Center(
+          child: LoadingIndicator.large(
+            message: viewModel.loadingPhase ?? 'Preparando datos...',
           ),
         );
 
