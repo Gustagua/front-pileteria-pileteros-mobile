@@ -83,7 +83,7 @@ class _MedicionField extends StatelessWidget {
       initialValue: currentValue?.toString(),
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       inputFormatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
+        DecimalInputFormatter(),
       ],
       decoration: InputDecoration(
         labelText: medicion.nombre,
@@ -93,7 +93,8 @@ class _MedicionField extends StatelessWidget {
         border: const OutlineInputBorder(),
       ),
       onChanged: (text) {
-        final parsed = double.tryParse(text);
+        final normalized = text.replaceAll(',', '.');
+        final parsed = double.tryParse(normalized);
         viewModel.setMedicionValue(medicion.id, parsed);
       },
     );
