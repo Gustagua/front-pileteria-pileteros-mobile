@@ -259,7 +259,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
       'tareas',
       'tareas_piscina', // Scheduling por piscina (delta)
       'marcas', // Catálogo separado (delta)
-      'unidades',
+      'unidades_medida',
       'items',
     ];
     int successCount = 0;
@@ -544,7 +544,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
         final items = await _remoteDataSource!.fetchItems();
         await _localDataSource.saveItems(items);
         break;
-      case 'unidades':
+      case 'unidades_medida':
         final unidades = await _remoteDataSource!.fetchUnidades();
         await _localDataSource.saveUnidades(unidades);
         break;
@@ -653,7 +653,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
             }
           }
           break;
-        case 'unidades':
+        case 'unidades_medida':
           if (!isDelete) {
             final unidad = UnidadMedida.fromJson(change.datos!);
             await _localDataSource.saveUnidades([unidad]);

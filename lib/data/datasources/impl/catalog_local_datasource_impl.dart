@@ -548,9 +548,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         await _unidadesBox.clear();
         // Invalidar metadata de catálogo dependiente para forzar fullSync
         await _syncStateBox.delete('marcas');
-        await _syncStateBox.delete('unidades');
+        await _syncStateBox.delete('unidades_medida');
         break;
-      case 'unidades':
+      case 'unidades_medida':
         await _unidadesBox.clear();
         break;
       case 'marcas':
