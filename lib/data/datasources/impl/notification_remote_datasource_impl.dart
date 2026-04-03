@@ -77,6 +77,7 @@ class NotificationRemoteDataSourceImpl implements NotificationRemoteDataSource {
       final response = await _notifications('notifications')
           .select()
           .eq('recipient_id', userId)
+          .neq('category', 'visitas')
           .order('created_at', ascending: false)
           .range(offset, offset + limit - 1);
 
@@ -104,6 +105,7 @@ class NotificationRemoteDataSourceImpl implements NotificationRemoteDataSource {
           .select()
           .eq('recipient_id', userId)
           .neq('status', 'read')
+          .neq('category', 'visitas')
           .count(CountOption.exact);
 
       final count = response.count;
