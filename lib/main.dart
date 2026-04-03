@@ -5,9 +5,11 @@ import 'package:provider/provider.dart';
 
 import 'core/service_locator.dart';
 import 'domain/repositories/queue_repository.dart';
+import 'infra/notifications/active_visits_tracker.dart';
 import 'infra/notifications/push_notification_service.dart';
 import 'infra/notifications/worker_notification_service.dart';
 import 'presentation/features/features.dart';
+import 'presentation/features/notifications/viewmodels/supervisor_visits_viewmodel.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -182,7 +184,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
 }
 
 /// Widget que provee servicios una vez que están inicializados.
-class _AuthenticatedApp extends StatelessWidget {
+class _AuthenticatedApp extends StatefulWidget {
   const _AuthenticatedApp({
     required this.isAuthenticated,
     required this.onLoginSuccess,
@@ -194,13 +196,81 @@ class _AuthenticatedApp extends StatelessWidget {
   final VoidCallback onSignOut;
 
   @override
+  State<_AuthenticatedApp> createState() => _AuthenticatedAppState();
+}
+
+class _AuthenticatedAppState extends State<_AuthenticatedApp> {
+  SupervisorVisitsViewModel? _supervisorVisitsViewModel;
+  bool _supervisorInitDone = false;
+
+  @override
+  void didUpdateWidget(covariant _AuthenticatedApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Cuando cambia de no-autenticado a autenticado, inicializar tracker
+    if (widget.isAuthenticated && !oldWidget.isAuthenticated) {
+      _initSupervisorTracker();
+    }
+    // Cuando cambia de autenticado a no-autenticado (sign out), limpiar
+    if (!widget.isAuthenticated && oldWidget.isAuthenticated) {
+      _disposeSupervisorTracker();
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isAuthenticated) {
+      _initSupervisorTracker();
+    }
+  }
+
+  Future<void> _initSupervisorTracker() async {
+    if (_supervisorInitDone) return;
+    _supervisorInitDone = true;
+
+    final sl = ServiceLocator.instance;
+    final userResult = await sl.authRepository.getCurrentUser();
+    final user = userResult.when(success: (u) => u, failure: (_) => null);
+
+    if (user == null || !user.isSupervisor) return;
+
+    final tracker = ActiveVisitsTracker(
+      supervisorId: user.id,
+      cuentaIds: user.cuentasAsignadas,
+    );
+    await tracker.start();
+
+    if (!mounted) {
+      tracker.dispose();
+      return;
+    }
+
+    setState(() {
+      _supervisorVisitsViewModel =
+          SupervisorVisitsViewModel(tracker: tracker);
+    });
+  }
+
+  void _disposeSupervisorTracker() {
+    _supervisorVisitsViewModel?.dispose();
+    _supervisorVisitsViewModel = null;
+    _supervisorInitDone = false;
+  }
+
+  @override
+  void dispose() {
+    _disposeSupervisorTracker();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final sl = ServiceLocator.instance;
 
     // Si no está autenticado, solo mostrar LoginView sin providers diferidos
     // (los repos diferidos no están inicializados aún)
-    if (!isAuthenticated) {
-      return LoginView(onLoginSuccess: onLoginSuccess);
+    if (!widget.isAuthenticated) {
+      return LoginView(onLoginSuccess: widget.onLoginSuccess);
     }
 
     // Una vez autenticado, los repos diferidos ya están inicializados
@@ -215,8 +285,12 @@ class _AuthenticatedApp extends StatelessWidget {
         Provider.value(value: sl.syncEngine),
         Provider.value(value: sl.connectivity),
         Provider.value(value: sl.logger),
+        // Supervisor visits (null si no es supervisor o aún no inicializado)
+        ChangeNotifierProvider<SupervisorVisitsViewModel?>.value(
+          value: _supervisorVisitsViewModel,
+        ),
       ],
-      child: HomeView(onSignOut: onSignOut),
+      child: HomeView(onSignOut: widget.onSignOut),
     );
   }
 }
