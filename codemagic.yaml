@@ -21,9 +21,9 @@ workflows:
 
     triggering:
       events:
-        - push
-      branch_patterns:
-        - pattern: production
+        - tag
+      tag_patterns:
+        - pattern: 'deploy/mobile/gpg-ios@*'
           include: true
       cancel_previous_builds: true
 
@@ -245,3 +245,78 @@ workflows:
     artifacts:
       - build_artifacts/*.ipa
       - /tmp/xcodebuild_logs/*.log
+
+  gpg_mobile_android_release:
+    name: GPG Mobile Android Release
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+
+    environment:
+      flutter: stable
+      java: 17
+      groups:
+        - Supabase
+      vars:
+        GPG_APP_PATH: apps/pileteria/gpg-mobile
+        GUSTAGUA_ENV: production
+
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'deploy/mobile/gpg-android@*'
+          include: true
+      cancel_previous_builds: true
+
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+        - $HOME/.gradle/caches
+
+    scripts:
+      - name: Bootstrap monorepo (core/ui deps)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          dart pub get
+          dart run melos bootstrap
+
+      - name: Build APK (Flutter)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          flutter pub get
+          dart run flutter_launcher_icons
+
+          flutter build apk --release \
+            --build-number="$PROJECT_BUILD_NUMBER" \
+            --dart-define=GUSTAGUA_ENV="$GUSTAGUA_ENV" \
+            --dart-define=SUPABASE_URL_STAGING="$SUPABASE_URL_STAGING" \
+            --dart-define=SUPABASE_ANON_KEY_STAGING="$SUPABASE_ANON_KEY_STAGING" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_STAGING="$SUPABASE_PUBLISHABLE_KEY_STAGING" \
+            --dart-define=SUPABASE_URL_PROD="$SUPABASE_URL_PROD" \
+            --dart-define=SUPABASE_ANON_KEY_PROD="$SUPABASE_ANON_KEY_PROD" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD="$SUPABASE_PUBLISHABLE_KEY_PROD"
+
+          echo "=== Searching generated APK ==="
+          APK_PATH="$(find build/app -type f -name '*.apk' | head -n 1 || true)"
+
+          if [ -z "$APK_PATH" ]; then
+            echo "No APK generated under build/app"
+            find build/app -maxdepth 4 -type f | head -n 200 || true
+            exit 1
+          fi
+
+          echo "APK found at: $APK_PATH"
+          mkdir -p "$CM_BUILD_DIR/build_artifacts"
+          cp "$APK_PATH" "$CM_BUILD_DIR/build_artifacts/gpg-mobile.apk"
+          ls -la "$CM_BUILD_DIR/build_artifacts"
+
+    artifacts:
+      - build_artifacts/*.apk
+
+    publishing:
+      google_play:
+        credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+        track: internal
