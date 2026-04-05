@@ -343,11 +343,16 @@ class AppInitializationService {
     String password, {
     bool skipVerify = false,
   }) async {
-    if (!skipVerify) {
-      final ok = await LusKeyService().verify(password);
-      if (!ok) return;
+    try {
+      if (!skipVerify) {
+        final ok = await LusKeyService().verify(password);
+        if (!ok) return;
+      }
+      await _unlockAfterVerified(password);
+    } on StateError catch (e) {
+      // LUS fue limpiado (signOut) mientras se desbloqueaba en background
+      sl.logger.debug('LUS unlock abortado: $e');
     }
-    await _unlockAfterVerified(password);
   }
 
   Future<void> _unlockAfterVerified(String password) async {
