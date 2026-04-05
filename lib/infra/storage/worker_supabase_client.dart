@@ -73,13 +73,15 @@ class WorkerSupabaseClient {
       final buildAnonKey = _currentBuildAnonKey();
       final effectiveAnonKey = buildAnonKey ?? _credentials!.supabaseAnonKey;
       if (buildAnonKey != null && buildAnonKey != _credentials!.supabaseAnonKey) {
+        final storedFormat = _credentials!.supabaseAnonKey.startsWith('sb_publishable_')
+            ? 'publishable (sb_*)'
+            : 'JWT (eyJ...)';
+        final buildFormat = buildAnonKey.startsWith('sb_publishable_')
+            ? 'publishable (sb_*)'
+            : 'JWT (eyJ...)';
         _logger.info('Using build-time anonKey instead of stored one', ctx: {
-          'stored_prefix': _credentials!.supabaseAnonKey.length > 8
-              ? _credentials!.supabaseAnonKey.substring(0, 8)
-              : '?',
-          'build_prefix': buildAnonKey.length > 8
-              ? buildAnonKey.substring(0, 8)
-              : '?',
+          'stored_format': storedFormat,
+          'build_format': buildFormat,
         });
       }
 
