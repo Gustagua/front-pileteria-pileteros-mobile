@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'core/service_locator.dart';
+import 'domain/repositories/auth_repository.dart';
 import 'domain/repositories/queue_repository.dart';
 import 'infra/notifications/active_visits_tracker.dart';
 import 'infra/notifications/push_notification_service.dart';
@@ -80,6 +83,9 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   /// null = mostrando splash, true = autenticado, false = no autenticado
   bool? _isAuthenticated;
 
+  /// Suscripción a cambios de auth para detectar sesión inválida.
+  StreamSubscription<AuthUser?>? _authStateSub;
+
   @override
   void initState() {
     super.initState();
@@ -88,6 +94,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _authStateSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -152,19 +159,52 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   void _handleInitComplete(bool isAuthenticated) {
     if (mounted) {
       setState(() => _isAuthenticated = isAuthenticated);
+      if (isAuthenticated) _startAuthStateListener();
     }
   }
 
   void _handleLoginSuccess() {
     setState(() => _isAuthenticated = true);
+    _startAuthStateListener();
     // Sincronizar token FCM con servidor después del login
     PushNotificationService.instance.syncTokenWithServer();
   }
 
   void _handleSignOut() {
+    _authStateSub?.cancel();
+    _authStateSub = null;
     // Limpiar token FCM del servidor al cerrar sesión
     PushNotificationService.instance.clearServerToken();
     setState(() => _isAuthenticated = false);
+  }
+
+  /// Escucha cambios de auth para detectar sesión inválida y forzar re-login.
+  void _startAuthStateListener() {
+    _authStateSub?.cancel();
+    try {
+      final authRepo = ServiceLocator.instance.authRepository;
+      _authStateSub = authRepo.watchAuthState().listen((user) {
+        if (user == null && _isAuthenticated == true) {
+          debugPrint('[AppRoot] Sesión inválida detectada, forzando re-login');
+          _handleSignOut();
+          // Mostrar SnackBar en el próximo frame (después de rebuild)
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Tu sesión ha expirado. Por favor inicia sesión nuevamente.',
+                  ),
+                  duration: Duration(seconds: 5),
+                ),
+              );
+            }
+          });
+        }
+      });
+    } catch (e) {
+      debugPrint('[AppRoot] Error iniciando auth state listener: $e');
+    }
   }
 
   @override

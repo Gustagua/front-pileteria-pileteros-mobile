@@ -269,8 +269,8 @@ Future<bool> _processReportUploadTask() async {
     // 1. Inicializar Supabase (necesario para todos los processors)
     final supabase = await WorkerSupabaseClient.initialize();
     if (supabase == null) {
-      _workerLogger.info('Could not authenticate - skipping all uploads');
-      return true;
+      _workerLogger.warn('Could not authenticate - will retry later');
+      return false; // WorkManager reintentará con backoff
     }
     _workerLogger.info('Authenticated successfully');
 

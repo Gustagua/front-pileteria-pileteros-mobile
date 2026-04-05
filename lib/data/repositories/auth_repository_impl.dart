@@ -48,14 +48,28 @@ class AuthRepositoryImpl implements AuthRepository {
   /// Escucha cambios de auth del SDK (incluido auto-refresh) y sincroniza
   /// los tokens al WorkerAuthStorage para que los workers de background
   /// siempre tengan tokens frescos.
+  ///
+  /// También detecta sesión inválida (signedOut, token refresh sin sesión)
+  /// y emite null en [watchAuthState] para que la UI fuerce re-login.
   @override
   void startTokenSync() {
     _authStateSub?.cancel();
     _authStateSub =
         Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
+      // Sesión cerrada por el SDK (revocada, expirada irrecuperable)
+      if (data.event == AuthChangeEvent.signedOut) {
+        _logger.warn('Auth SDK: signedOut detectado, forzando re-login');
+        await _handleSessionLost();
+        return;
+      }
+
       if (data.event == AuthChangeEvent.tokenRefreshed) {
         final session = data.session;
-        if (session == null) return;
+        if (session == null) {
+          _logger.warn('Auth SDK: tokenRefreshed con session null');
+          await _handleSessionLost();
+          return;
+        }
         try {
           // No sobrescribir refreshToken si viene null - preservar el existente
           final currentCreds = await WorkerAuthStorage.getCredentials();
@@ -86,6 +100,19 @@ class AuthRepositoryImpl implements AuthRepository {
       }
     });
     _logger.debug('Token sync listener started');
+  }
+
+  /// Maneja la pérdida de sesión: limpia datos locales y notifica la UI.
+  Future<void> _handleSessionLost() async {
+    try {
+      await _localDataSource.clearAll();
+    } catch (e) {
+      _logger.warn('Error limpiando datos locales en session lost', ctx: {
+        'error': e.toString(),
+      });
+    }
+    _cachedUserId = null;
+    _authStateController.add(null);
   }
 
   @override
