@@ -1,3 +1,4 @@
+import 'package:gustagua_core/gustagua_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../logging/worker_logger.dart';
@@ -65,10 +66,26 @@ class WorkerSupabaseClient {
         return WorkerInitFailure(WorkerInitFailureReason.noCredentials);
       }
 
-      // Crear cliente con URL y anon key
+      // Crear cliente con URL y anon key.
+      // Preferir el key compilado en el build actual sobre el almacenado,
+      // ya que puede haber cambiado de formato (JWT → sb_publishable_* o
+      // viceversa) entre versiones de la app.
+      final buildAnonKey = _currentBuildAnonKey();
+      final effectiveAnonKey = buildAnonKey ?? _credentials!.supabaseAnonKey;
+      if (buildAnonKey != null && buildAnonKey != _credentials!.supabaseAnonKey) {
+        _logger.info('Using build-time anonKey instead of stored one', ctx: {
+          'stored_prefix': _credentials!.supabaseAnonKey.length > 8
+              ? _credentials!.supabaseAnonKey.substring(0, 8)
+              : '?',
+          'build_prefix': buildAnonKey.length > 8
+              ? buildAnonKey.substring(0, 8)
+              : '?',
+        });
+      }
+
       _client = SupabaseClient(
         _credentials!.supabaseUrl,
-        _credentials!.supabaseAnonKey,
+        effectiveAnonKey,
         authOptions: const AuthClientOptions(
           autoRefreshToken: false, // Lo manejamos manualmente
         ),
@@ -193,6 +210,20 @@ class WorkerSupabaseClient {
 
     _logger.error('Could not refresh session - user needs to open the app');
     return false;
+  }
+
+  /// Lee el anonKey compilado en el build actual (dart-define).
+  ///
+  /// Retorna null si EnvironmentConfig lanza (e.g. key no definido en
+  /// un build local sin dart-defines).
+  static String? _currentBuildAnonKey() {
+    try {
+      EnvironmentConfig.initializeFromBuild();
+      final key = EnvironmentConfig.supabaseAnonKey;
+      return key.isNotEmpty ? key : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Obtiene el cliente actual (debe llamar initialize primero).
