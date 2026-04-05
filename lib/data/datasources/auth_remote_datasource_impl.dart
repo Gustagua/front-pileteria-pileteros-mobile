@@ -25,6 +25,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       _logger.debug('signInWithEmail starting', ctx: {
         'env': EnvironmentConfig.current.name,
         'url': EnvironmentConfig.supabaseUrl,
+        'key_format': EnvironmentConfig.isPublishableKey ? 'sb_publishable' : 'JWT',
       });
       
       // Health check antes de intentar login

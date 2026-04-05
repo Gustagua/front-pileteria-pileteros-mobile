@@ -254,9 +254,13 @@ class AppInitializationService {
     if (_supabaseLoaded) return;
 
     final t0 = DateTime.now();
+    final anonKey = EnvironmentConfig.supabaseAnonKey;
+    final keyFormat = EnvironmentConfig.isPublishableKey ? 'publishable (sb_*)' : 'JWT (eyJ...)';
     sl.logger.info('Initializing Supabase...', ctx: {
       'event': 'supabase_init_start',
       'url': EnvironmentConfig.supabaseUrl,
+      'key_format': keyFormat,
+      'key_prefix': anonKey.length > 10 ? anonKey.substring(0, 10) : '(short)',
     });
 
     try {
