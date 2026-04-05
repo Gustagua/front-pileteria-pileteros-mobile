@@ -20,14 +20,17 @@ deploy/<plataforma>/<app>@<versión>
 
 ## Tags por plataforma
 
-### Web (Cloudflare Pages via GitHub Actions)
+### Web (Cloudflare Pages via GitHub Actions + rama deploy)
 
-| App | Tag | Ejemplo |
-|-----|-----|---------|
-| GPG Web | `deploy/web/gpg-web@<versión>` | `deploy/web/gpg-web@1.0.0` |
-| GSG Web | `deploy/web/gsg-web@<versión>` | `deploy/web/gsg-web@0.1.0` |
-| GWG Web | `deploy/web/gwg-web@<versión>` | `deploy/web/gwg-web@0.1.0` |
-| Clientes | `deploy/web/clientes@<versión>` | `deploy/web/clientes@0.1.0` |
+GitHub Actions buildea Flutter Web y pushea el output a una rama `deploy/<app>`.
+Cloudflare Pages está linkeado a esa rama y sirve los archivos estáticos.
+
+| App | Tag | Rama deploy en CF Pages |
+|-----|-----|------------------------|
+| GPG Web | `deploy/web/gpg-web@<versión>` | `deploy/gpg-web` |
+| GSG Web | `deploy/web/gsg-web@<versión>` | `deploy/gsg-web` |
+| GWG Web | `deploy/web/gwg-web@<versión>` | `deploy/gwg-web` |
+| Clientes | `deploy/web/clientes@<versión>` | `deploy/clientes-web` |
 
 ### Android (Codemagic → Google Play Internal)
 
@@ -104,14 +107,34 @@ git push origin gpg@2.0.4
 
 ### GitHub Actions (Web)
 
-- `CLOUDFLARE_API_TOKEN` - Token de API de Cloudflare
-- `CLOUDFLARE_ACCOUNT_ID` - ID de cuenta de Cloudflare
 - `SUPABASE_URL_PROD` - URL de Supabase producción
 - `SUPABASE_ANON_KEY_PROD` - Anon key de Supabase producción
 - `SUPABASE_PUBLISHABLE_KEY_PROD` - Publishable key de Supabase producción
+
+> No se necesitan tokens de Cloudflare. GH Actions pushea a una rama deploy
+> y Cloudflare Pages está configurado para servir esa rama.
 
 ### Codemagic (Mobile)
 
 - Variable group `Supabase` con las keys de Supabase
 - `GCLOUD_SERVICE_ACCOUNT_CREDENTIALS` - Credenciales de Google Play (Android)
 - App Store Connect integration `CodemagicApiKeyV2` (iOS)
+
+## Setup de Cloudflare Pages
+
+Para cada app web, crear un proyecto en Cloudflare Pages:
+
+1. Ir a Cloudflare Dashboard → Pages → Create a project → Connect to Git
+2. Seleccionar el repo `gustagua`
+3. Configurar:
+   - **Production branch**: `deploy/<app>` (ej. `deploy/gpg-web`)
+   - **Build command**: _(dejar vacío, GH Actions ya buildea)_
+   - **Build output directory**: `/`
+4. Deploy settings → **No auto-deploy** en ramas que no sean la de deploy
+
+| Proyecto CF Pages | Production branch |
+|-------------------|-------------------|
+| `gpg-web` | `deploy/gpg-web` |
+| `gsg-web` | `deploy/gsg-web` |
+| `gwg-web` | `deploy/gwg-web` |
+| `clientes-web` | `deploy/clientes-web` |
