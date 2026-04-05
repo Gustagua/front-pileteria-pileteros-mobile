@@ -267,11 +267,20 @@ Future<bool> _processReportUploadTask() async {
     _workerLogger.info('Processing report upload task');
 
     // 1. Inicializar Supabase (necesario para todos los processors)
-    final supabase = await WorkerSupabaseClient.initialize();
-    if (supabase == null) {
+    final initResult = await WorkerSupabaseClient.initialize();
+    if (initResult is WorkerInitFailure) {
+      if (initResult.reason == WorkerInitFailureReason.noCredentials) {
+        // Sin credenciales: el usuario cerró sesión. Nada que reintentar.
+        _workerLogger.info(
+          'No credentials found - user must log in, skipping retry',
+        );
+        return true; // Cortar retry automático de Workmanager
+      }
+      // Fallo transitorio (red, refresh token caducado): reintentar con backoff
       _workerLogger.warn('Could not authenticate - will retry later');
-      return false; // WorkManager reintentará con backoff
+      return false;
     }
+    final supabase = (initResult as WorkerInitSuccess).client;
     _workerLogger.info('Authenticated successfully');
 
     // 2. Crear orchestrator con todos los processors modulares

@@ -5,6 +5,37 @@ import 'worker_auth_storage.dart';
 
 const _logger = WorkerLogger(tag: 'WorkerSupabase');
 
+// ══════════════════════════════════════════════════════════════════════════════
+// WORKER INIT RESULT
+// ══════════════════════════════════════════════════════════════════════════════
+
+/// Resultado de inicializar el cliente de Supabase en un worker.
+sealed class WorkerInitResult {}
+
+/// Inicialización exitosa — contiene el cliente listo para usar.
+final class WorkerInitSuccess extends WorkerInitResult {
+  WorkerInitSuccess(this.client);
+  final SupabaseClient client;
+}
+
+/// Causas posibles de fallo al inicializar.
+enum WorkerInitFailureReason {
+  /// No hay credenciales guardadas (el usuario cerró sesión o nunca inició).
+  /// No tiene sentido reintentar: hay que esperar a que el usuario abra la app.
+  noCredentials,
+
+  /// Fallo transitorio (red, refresh token expirado temporalmente, etc.).
+  /// Vale la pena reintentar con backoff.
+  transientFailure,
+}
+
+/// Inicialización fallida — indica la razón para que el llamador decida si
+/// reintentar o abortar el retry de Workmanager.
+final class WorkerInitFailure extends WorkerInitResult {
+  WorkerInitFailure(this.reason);
+  final WorkerInitFailureReason reason;
+}
+
 /// Cliente de Supabase para uso en workers de background.
 ///
 /// Maneja la autenticación usando tokens guardados en WorkerAuthStorage,
@@ -22,14 +53,16 @@ class WorkerSupabaseClient {
 
   /// Inicializa el cliente con las credenciales guardadas.
   ///
-  /// Retorna null si no hay credenciales o falló la inicialización.
-  static Future<SupabaseClient?> initialize() async {
+  /// Retorna [WorkerInitSuccess] con el cliente listo, o [WorkerInitFailure]
+  /// indicando si el fallo se debe a credenciales ausentes ([WorkerInitFailureReason.noCredentials])
+  /// o a un error transitorio ([WorkerInitFailureReason.transientFailure]).
+  static Future<WorkerInitResult> initialize() async {
     try {
       // Obtener credenciales guardadas
       _credentials = await WorkerAuthStorage.getCredentials();
       if (_credentials == null) {
-        _logger.info('No saved credentials found');
-        return null;
+        _logger.info('No saved credentials found - user needs to log in');
+        return WorkerInitFailure(WorkerInitFailureReason.noCredentials);
       }
 
       // Crear cliente con URL y anon key
@@ -45,13 +78,13 @@ class WorkerSupabaseClient {
       final restored = await _restoreSession();
       if (!restored) {
         _logger.warn('Could not restore session');
-        return null;
+        return WorkerInitFailure(WorkerInitFailureReason.transientFailure);
       }
 
-      return _client;
+      return WorkerInitSuccess(_client!);
     } catch (e) {
       _logger.error('Error initializing', exception: e);
-      return null;
+      return WorkerInitFailure(WorkerInitFailureReason.transientFailure);
     }
   }
 
