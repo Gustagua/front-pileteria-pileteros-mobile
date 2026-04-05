@@ -405,6 +405,9 @@ class SettingsView extends StatelessWidget {
 
     if (confirmed == true) {
       await viewModel.signOut();
+      if (context.mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
       onSignOut?.call();
     }
   }

@@ -220,9 +220,12 @@ class _LoginViewState extends State<LoginView> {
           supabaseAnonKey: EnvironmentConfig.supabaseAnonKey,
         );
       }
-    } catch (_) {
-      // Silencioso: la operación offline sigue funcionando
-      // Se reintentará automáticamente más tarde
+    } on AuthException catch (e) {
+      // Loguear errores de auth para diagnóstico
+      debugPrint('[LoginView] Auth error en background session: '
+          '${e.message} (code: ${e.statusCode})');
+    } catch (e) {
+      debugPrint('[LoginView] Error en background session: $e');
     }
   }
 
