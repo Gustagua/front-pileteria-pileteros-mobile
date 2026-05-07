@@ -72,10 +72,26 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       if (kDebugMode) {
         _logger.info('Login successful', ctx: {'userId': session.user.id});
       }
-      
+
+      // BUG FIX: si Supabase no retorna refreshToken (null o vacío) la sesión
+      // queda inutilizable: el siguiente setSession('') falla y forzamos
+      // re-login innecesario. Preferimos errorar acá explícitamente para que
+      // el caller lo maneje (mostrar error de servidor) en vez de persistir
+      // credenciales corruptas en WorkerAuthStorage.
+      final refreshToken = session.refreshToken;
+      if (refreshToken == null || refreshToken.isEmpty) {
+        _logger.error('Login response missing refreshToken', ctx: {
+          'user_id': session.user.id,
+          'access_token_present': true,
+        });
+        throw StateError(
+          'Supabase signIn no retornó refreshToken (sesión inválida)',
+        );
+      }
+
       return AuthSession(
         accessToken: session.accessToken,
-        refreshToken: session.refreshToken ?? '',
+        refreshToken: refreshToken,
         userId: session.user.id,
         email: session.user.email ?? email,
         expiresAt: DateTime.fromMillisecondsSinceEpoch(
@@ -129,9 +145,19 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       throw Exception('No se pudo refrescar la sesión');
     }
 
+    final refreshToken = session.refreshToken;
+    if (refreshToken == null || refreshToken.isEmpty) {
+      _logger.error('Refresh response missing refreshToken', ctx: {
+        'user_id': session.user.id,
+      });
+      throw StateError(
+        'Supabase refreshSession no retornó refreshToken',
+      );
+    }
+
     return AuthSession(
       accessToken: session.accessToken,
-      refreshToken: session.refreshToken ?? '',
+      refreshToken: refreshToken,
       userId: session.user.id,
       email: session.user.email ?? '',
       expiresAt: DateTime.fromMillisecondsSinceEpoch(
@@ -145,9 +171,16 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     final session = _client.auth.currentSession;
     if (session == null) return null;
 
+    final refreshToken = session.refreshToken;
+    if (refreshToken == null || refreshToken.isEmpty) {
+      // Sesión activa en SDK pero sin refresh token: tratamos como ausente
+      // para evitar persistir un placeholder vacío que rompa el worker.
+      return null;
+    }
+
     return AuthSession(
       accessToken: session.accessToken,
-      refreshToken: session.refreshToken ?? '',
+      refreshToken: refreshToken,
       userId: session.user.id,
       email: session.user.email ?? '',
       expiresAt: DateTime.fromMillisecondsSinceEpoch(
@@ -162,9 +195,16 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       final session = event.session;
       if (session == null) return null;
 
+      final refreshToken = session.refreshToken;
+      if (refreshToken == null || refreshToken.isEmpty) {
+        // Mismo razonamiento que getCurrentSession: no propagamos sesiones
+        // sin refresh token para evitar guardar credenciales corruptas.
+        return null;
+      }
+
       return AuthSession(
         accessToken: session.accessToken,
-        refreshToken: session.refreshToken ?? '',
+        refreshToken: refreshToken,
         userId: session.user.id,
         email: session.user.email ?? '',
         expiresAt: DateTime.fromMillisecondsSinceEpoch(
