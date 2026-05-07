@@ -8,7 +8,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/service_locator.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../../infra/auth/lus_key_service.dart';
-import '../../../../infra/storage/worker_auth_storage.dart';
 
 /// Pantalla de login para pileteros con flujo LUS/RAS.
 ///
@@ -190,6 +189,15 @@ class _LoginViewState extends State<LoginView> {
   }
 
   /// Intenta renovar/crear sesión Supabase en background.
+  ///
+  /// Estrategia (offline-first):
+  ///   1. Si hay conexión, llamar a `authRepository.refreshSilently()`. Esto
+  ///      intenta primero recovery vía worker token (no requiere password)
+  ///      y luego fallback al refresh del SDK.
+  ///   2. Si refresh silencioso falla pero tenemos password + LUS validado,
+  ///      hacer signIn completo vía repo (también re-emite worker token).
+  ///   3. Si todo falla, AuthState quedará en `unsynced` y el banner
+  ///      persistente avisará al usuario. La navegación a Home no se bloquea.
   Future<void> _ensureRemoteSessionInBackground(
     String email,
     String password,
@@ -198,30 +206,24 @@ class _LoginViewState extends State<LoginView> {
       final connectivity = await Connectivity().checkConnectivity();
       if (connectivity.contains(ConnectivityResult.none)) return;
 
-      final supa = Supabase.instance.client;
-
-      // Si ya hay sesión válida, no hacer nada
-      if (supa.auth.currentSession != null) return;
-
-      // Intentar login silencioso
-      await supa.auth.signInWithPassword(email: email, password: password);
-
-      // Guardar credenciales para el worker (offline-first no pasa por signInWithEmail)
-      final session = supa.auth.currentSession;
-      if (session != null) {
-        await WorkerAuthStorage.saveCredentials(
-          accessToken: session.accessToken,
-          refreshToken: session.refreshToken ?? '',
-          userId: session.user.id,
-          expiresAt: DateTime.fromMillisecondsSinceEpoch(
-            (session.expiresAt ?? 0) * 1000,
-          ),
-          supabaseUrl: EnvironmentConfig.supabaseUrl,
-          supabaseAnonKey: EnvironmentConfig.supabaseAnonKey,
-        );
+      // 1. Refresh silencioso (worker token primero, luego SDK).
+      final ok = await sl.authRepository.refreshSilently();
+      if (ok) {
+        debugPrint('[LoginView] Sesión refrescada silenciosamente');
+        return;
       }
+
+      // 2. Refresh falló, hacer signIn completo (también re-emite worker token).
+      debugPrint(
+        '[LoginView] refreshSilently devolvió false, intentando signIn',
+      );
+      await sl.authRepository.signInWithEmail(
+        email: email,
+        password: password,
+      );
     } on AuthException catch (e) {
-      // Loguear errores de auth para diagnóstico
+      // 401/403: credenciales rechazadas en background. No bloquea el login
+      // local; el AuthState quedará en signedOut o unsynced según corresponda.
       debugPrint('[LoginView] Auth error en background session: '
           '${e.message} (code: ${e.statusCode})');
     } catch (e) {
