@@ -100,16 +100,31 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
       // 2. Deserializar payload
       final payload = domain.ReportUploadPayload.deserialize(item.payload);
 
-      // 3. Upload imágenes
+      // 3. Upload imágenes (idempotente: reanuda desde imageUrls ya guardadas).
       final imageUploader = ImageUploader(repository: _imageUploadRepository);
       final imageResult = await imageUploader.uploadAll(
         localPaths: payload.fotosPaths,
         reportLocalId: payload.localId,
+        alreadyUploadedUrls: item.imageUrls,
       );
 
       final List<String> imageUrls;
       switch (imageResult) {
-        case ImageUploadTransientError(:final reason, :final failedPath):
+        case ImageUploadTransientError(
+              :final reason,
+              :final failedPath,
+              :final partialUrls,
+            ):
+          // Persistir las URLs ya subidas antes del fallo para que el retry
+          // no las vuelva a subir (evita duplicados huérfanos en Storage).
+          if (partialUrls.length != item.imageUrls.length) {
+            await _persistPartialUrls(item, partialUrls);
+            _log.info('Report partial upload state persisted', ctx: {
+              'reporteLocalId': item.reporteLocalId,
+              'partial_count': partialUrls.length,
+              'total_count': payload.fotosPaths.length,
+            });
+          }
           throw SocketException(
             'Error subiendo imagen ($failedPath): $reason',
           );
@@ -186,6 +201,16 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
     await _mappingsBox?.close();
     _mappingsBox = null;
     await super.dispose();
+  }
+
+  /// Persiste las URLs subidas exitosamente en el item de cola, para que
+  /// el retry reanude desde ahí y no re-suba las mismas imágenes.
+  Future<void> _persistPartialUrls(
+    ReportQueueItem item,
+    List<String> partialUrls,
+  ) async {
+    final updated = item.copyWith(imageUrls: partialUrls);
+    await box?.put(item.clientLocalId, updated);
   }
 
   // ════════════════════════════════════════════════════════════════════════════
