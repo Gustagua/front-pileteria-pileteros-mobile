@@ -47,6 +47,30 @@ void main() {
       expect(result, isA<ImageUploadSuccess>());
       expect((result as ImageUploadSuccess).urls, isEmpty);
     });
+
+    test('alreadyUploadedUrls preservadas con lista vacía de paths nuevos',
+        () async {
+      // Si el caller ya subió todas las imágenes en un intento previo y las
+      // pasa como alreadyUploadedUrls con mismo length que localPaths, no
+      // se re-suben.
+      final result = await uploader.uploadAll(
+        localPaths: ['/img1.jpg', '/img2.jpg'],
+        reportLocalId: 'test',
+        alreadyUploadedUrls: ['https://r2/u1.jpg', 'https://r2/u2.jpg'],
+      );
+
+      expect(result, isA<ImageUploadSuccess>());
+      expect(
+        (result as ImageUploadSuccess).urls,
+        ['https://r2/u1.jpg', 'https://r2/u2.jpg'],
+      );
+      // No se llamó al repositorio (no hubo uploads).
+      verifyNever(() => mockRepository.uploadImage(
+            localPath: any(named: 'localPath'),
+            reportId: any(named: 'reportId'),
+            index: any(named: 'index'),
+          ));
+    });
   });
 
   group('[IMAGE_UPLOADER] Tipos de resultado', () {
@@ -65,6 +89,17 @@ void main() {
 
       expect(result.reason, 'Sin conexión');
       expect(result.failedPath, '/path/to/image.jpg');
+      expect(result.partialUrls, isEmpty);
+    });
+
+    test('ImageUploadTransientError preserva partialUrls (idempotencia)', () {
+      const result = ImageUploadTransientError(
+        reason: 'Timeout',
+        failedPath: '/path/img2.jpg',
+        partialUrls: ['https://r2/img1.jpg'],
+      );
+
+      expect(result.partialUrls, ['https://r2/img1.jpg']);
     });
 
     test('ImageUploadPartialSuccess contiene URLs e imágenes omitidas', () {
