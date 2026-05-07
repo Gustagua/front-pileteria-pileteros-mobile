@@ -226,9 +226,11 @@ class AuthRepositoryImpl implements AuthRepository {
   /// Emite un cambio de estado, evitando duplicados.
   void _emitSyncState(AuthState state, AuthStateReason reason) {
     if (_currentSyncState == state) return;
+    final previous = _currentSyncState;
     _currentSyncState = state;
     _logger.info('AuthState change', ctx: {
-      'from_to': '${_currentSyncState.name}',
+      'from': previous.name,
+      'to': state.name,
       'reason': reason.name,
     });
     _syncStateController.add(state);
