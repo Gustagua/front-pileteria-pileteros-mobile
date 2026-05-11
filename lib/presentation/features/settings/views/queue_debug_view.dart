@@ -125,6 +125,11 @@ class _QueueDebugViewState extends State<QueueDebugView> {
         title: const Text('Debug Cola de Subida'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.cloud_sync),
+            onPressed: _processAll,
+            tooltip: 'Sincronizar cola',
+          ),
+          IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loadItems,
             tooltip: 'Refrescar',
