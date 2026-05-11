@@ -6,6 +6,7 @@ import 'package:gustagua_core/gustagua_core.dart'
         AuthState,
         AuthStateReason,
         EnvironmentConfig,
+        WorkerAccessToken,
         WorkerTokenClient,
         WorkerTokenException;
 import 'package:supabase_flutter/supabase_flutter.dart'
@@ -46,6 +47,19 @@ class AuthRepositoryImpl implements AuthRepository {
   String? _cachedUserId;
 
   StreamSubscription<dynamic>? _authStateSub;
+
+  /// Timer que dispara la re-canje del worker token antes de que el access
+  /// token actual expire. El access token es un JWT firmado (no tiene
+  /// refresh_token), así que la única forma de extender la sesión es
+  /// volver a llamar `exchange-worker-token` mientras el worker_token siga
+  /// vigente.
+  Timer? _accessTokenRenewalTimer;
+
+  /// Margen antes de la expiración del access token para disparar la
+  /// renovación. Lo suficientemente grande para tolerar variaciones de
+  /// reloj y latencia del exchange, lo suficientemente chico para no
+  /// renovar innecesariamente.
+  static const Duration _accessTokenRenewalLead = Duration(minutes: 5);
 
   @override
   String? get currentUserId {
@@ -170,12 +184,15 @@ class AuthRepositoryImpl implements AuthRepository {
   /// Intenta recuperar la sesión usando el worker token.
   /// Retorna true si se restauró exitosamente.
   ///
-  /// Pedimos `requestSession: true` para que el servidor devuelva el
-  /// `refreshToken` de la sesión creada por `admin.createSession`. Con
-  /// eso podemos llamar `client.auth.setSession(refreshToken)` y dejar
-  /// al SDK con una sesión completa — los callers que leen
-  /// `currentSession`/`currentUser` ven el estado correcto y el SDK
-  /// auto-refresca sin tocar el `worker_token`.
+  /// El access token devuelto es un JWT firmado (stateless), así que no
+  /// hay `refresh_token` ni session row asociada en el SDK. Lo inyectamos
+  /// como header global del cliente HTTP y programamos el timer de
+  /// auto-renovación para re-canjear el worker_token antes de la
+  /// expiración (1h).
+  ///
+  /// Limitación documentada: `Supabase.instance.client.auth.currentSession`
+  /// queda `null` después de un recovery. Los callers deben preferir
+  /// `AuthRepository.currentUserId` antes que leer directo del SDK.
   Future<bool> _attemptRecovery() async {
     try {
       final workerStored = await WorkerAuthStorage.getWorkerToken();
@@ -186,48 +203,9 @@ class AuthRepositoryImpl implements AuthRepository {
 
       final exchanged = await _workerTokenClient.exchangeWorkerToken(
         workerToken: workerStored.token,
-        requestSession: true,
       );
 
-      final refreshToken = exchanged.refreshToken;
-      if (refreshToken != null && refreshToken.isNotEmpty) {
-        // Camino preferido: poblar la sesión real del SDK.
-        try {
-          final response =
-              await Supabase.instance.client.auth.setSession(refreshToken);
-          final session = response.session;
-          if (session != null) {
-            _cachedUserId = session.user.id;
-            // Sincronizar al worker storage los tokens frescos para
-            // que el próximo bootstrap del worker no tenga que canjear.
-            final newRefresh = session.refreshToken ?? refreshToken;
-            await WorkerAuthStorage.updateTokens(
-              accessToken: session.accessToken,
-              refreshToken: newRefresh,
-              expiresAt: DateTime.fromMillisecondsSinceEpoch(
-                (session.expiresAt ?? 0) * 1000,
-              ),
-            );
-            return true;
-          }
-        } catch (e) {
-          _logger.warn(
-            'Recovery: setSession falló, cayendo a header injection',
-            ctx: {'error': e.toString()},
-          );
-        }
-      }
-
-      // Fallback: el servidor no devolvió refreshToken (versión vieja de
-      // la edge function) o setSession falló. Inyectamos el access token
-      // como header global — funciona para llamadas REST pero
-      // `currentSession` queda null. Documentado como degradado.
-      Supabase.instance.client.headers['Authorization'] =
-          'Bearer ${exchanged.accessToken}';
-      _cachedUserId = exchanged.userId;
-      _logger.warn(
-        'Recovery: usando header injection (currentSession quedará null)',
-      );
+      _applyWorkerAccessToken(exchanged);
       return true;
     } on WorkerTokenException catch (e) {
       _logger.warn('Recovery: WorkerTokenException', ctx: {
@@ -245,6 +223,61 @@ class AuthRepositoryImpl implements AuthRepository {
     }
   }
 
+  /// Aplica un access token recién canjeado:
+  ///   1. Inyecta `Authorization` global en el SDK.
+  ///   2. Actualiza el caché de userId.
+  ///   3. Programa el timer de auto-renovación pre-expiración.
+  void _applyWorkerAccessToken(WorkerAccessToken token) {
+    Supabase.instance.client.headers['Authorization'] =
+        'Bearer ${token.accessToken}';
+    _cachedUserId = token.userId;
+    _scheduleAccessTokenRenewal(token.expiresAt);
+  }
+
+  /// Programa la renovación silenciosa del access token.
+  ///
+  /// Como el JWT no tiene refresh_token, la única forma de extender la
+  /// sesión sin re-login es volver a llamar `exchange-worker-token`
+  /// mientras el `worker_token` (90 días) siga vivo. Disparamos
+  /// [_accessTokenRenewalLead] antes de la expiración para tolerar
+  /// latencia del exchange y variación de reloj.
+  void _scheduleAccessTokenRenewal(DateTime expiresAt) {
+    _accessTokenRenewalTimer?.cancel();
+    final renewAt = expiresAt.subtract(_accessTokenRenewalLead);
+    final delay = renewAt.difference(DateTime.now());
+    if (delay.isNegative || delay == Duration.zero) {
+      // El access token ya está dentro del margen — re-canjear ya.
+      unawaited(_renewAccessTokenSilently());
+      return;
+    }
+    _accessTokenRenewalTimer = Timer(delay, _renewAccessTokenSilently);
+    _logger.debug('Access token renewal scheduled', ctx: {
+      'fires_in_seconds': delay.inSeconds,
+      'expires_at': expiresAt.toIso8601String(),
+    });
+  }
+
+  Future<void> _renewAccessTokenSilently() async {
+    try {
+      final ok = await _attemptRecovery();
+      if (!ok) {
+        // Recovery falló (worker_token revocado/expirado o red caída).
+        // Reintentar en 1 minuto sin escalar — el listener de
+        // onAuthStateChange manejará el caso terminal si Supabase rechaza.
+        _logger.warn(
+          'Access token renewal failed, reintentando en 60s',
+        );
+        _accessTokenRenewalTimer?.cancel();
+        _accessTokenRenewalTimer = Timer(
+          const Duration(minutes: 1),
+          _renewAccessTokenSilently,
+        );
+      }
+    } catch (e) {
+      _logger.warn('Access token renewal threw', ctx: {'error': e.toString()});
+    }
+  }
+
   /// Limpia toda la sesión local. Solo se invoca en signOut explícito o
   /// cuando estamos seguros de que la sesión es irrecuperable.
   Future<void> _hardSignOut() async {
@@ -256,6 +289,8 @@ class AuthRepositoryImpl implements AuthRepository {
         'error': e.toString(),
       });
     }
+    _accessTokenRenewalTimer?.cancel();
+    _accessTokenRenewalTimer = null;
     _cachedUserId = null;
     _authStateController.add(null);
   }
