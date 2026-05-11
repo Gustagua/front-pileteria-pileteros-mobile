@@ -85,7 +85,7 @@ class SettingsViewModel extends ChangeNotifier {
   /// Refresca los datos.
   Future<void> refresh() => _loadData();
 
-  /// Ejecuta sincronización completa.
+  /// Ejecuta sincronización completa: catálogos + cola de uploads.
   Future<void> syncAll() async {
     if (_isSyncing) return;
 
@@ -93,6 +93,7 @@ class SettingsViewModel extends ChangeNotifier {
     notifyListeners();
 
     await _syncEngine.syncAll();
+    await _backgroundSyncService.scheduleImmediateSync();
 
     _isSyncing = false;
     await _loadData();

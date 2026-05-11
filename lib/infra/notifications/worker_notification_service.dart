@@ -70,7 +70,11 @@ class WorkerNotificationService {
 
   /// Inicializa el servicio de notificaciones.
   /// Seguro llamar múltiples veces (idempotente).
-  static Future<void> initialize() async {
+  ///
+  /// [onRetrySync] - si se provee, la notificación de espera/sin-conexión
+  /// registra un tap handler que llama a este callback para disparar
+  /// scheduleImmediateSync. Solo debe pasarse desde el isolate principal.
+  static Future<void> initialize({void Function()? onRetrySync}) async {
     if (_initialized && _plugin != null) return;
 
     _plugin = FlutterLocalNotificationsPlugin();
@@ -87,7 +91,14 @@ class WorkerNotificationService {
       iOS: iosSettings,
     );
 
-    await _plugin!.initialize(initSettings);
+    await _plugin!.initialize(
+      initSettings,
+      onDidReceiveNotificationResponse: onRetrySync != null
+          ? (response) {
+              if (response.payload == 'retry_sync') onRetrySync();
+            }
+          : null,
+    );
 
     // Crear canal en Android
     if (Platform.isAndroid) {
@@ -135,7 +146,7 @@ class WorkerNotificationService {
     final (title, body, ongoing, showProgress, importance) = switch (state) {
       QueueNotificationState.waitingConnection => (
           'Reportes pendientes',
-          '${_pluralize(pendingCount > 0 ? pendingCount : total, 'reporte', 'reportes')} esperando conexión',
+          '${_pluralize(pendingCount > 0 ? pendingCount : total, 'reporte', 'reportes')} esperando conexión — Toca para reintentar',
           true,
           false,
           Importance.low,
@@ -149,7 +160,7 @@ class WorkerNotificationService {
         ),
       QueueNotificationState.noConnection => (
           'Sin conexión',
-          _pluralize(pendingCount > 0 ? pendingCount : total, 'reporte pendiente', 'reportes pendientes'),
+          '${_pluralize(pendingCount > 0 ? pendingCount : total, 'reporte pendiente', 'reportes pendientes')} — Toca para reintentar',
           false,
           false,
           Importance.low,
@@ -163,6 +174,11 @@ class WorkerNotificationService {
       return;
     }
 
+    final payload = (state == QueueNotificationState.waitingConnection ||
+            state == QueueNotificationState.noConnection)
+        ? 'retry_sync'
+        : null;
+
     await _showNotification(
       id: WorkerNotificationIds.queueProgress,
       title: title,
@@ -172,6 +188,7 @@ class WorkerNotificationService {
       showProgress: showProgress,
       progress: current,
       maxProgress: total,
+      payload: payload,
     );
   }
 
@@ -257,6 +274,7 @@ class WorkerNotificationService {
     int progress = 0,
     int maxProgress = 100,
     bool autoCancel = false,
+    String? payload,
   }) async {
     if (_plugin == null) return;
 
@@ -286,6 +304,7 @@ class WorkerNotificationService {
       title,
       body,
       NotificationDetails(android: androidDetails, iOS: iosDetails),
+      payload: payload,
     );
   }
 
