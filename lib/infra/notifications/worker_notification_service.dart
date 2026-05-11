@@ -11,6 +11,8 @@ import 'dart:io';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../logging/console_logger.dart';
+
 /// IDs fijos para cada tipo de notificación.
 /// Usar el mismo ID permite actualizar/cancelar correctamente.
 class WorkerNotificationIds {
@@ -65,6 +67,7 @@ class WorkerNotificationService {
   static FlutterLocalNotificationsPlugin? _plugin;
   static bool _initialized = false;
   static Future<void> Function()? _onRetrySync;
+  static final _logger = ConsoleLogger(tag: 'WorkerNotifications');
 
   static const _channelId = 'gpg_queue_channel';
   static const _channelName = 'Cola de Sincronización';
@@ -139,7 +142,12 @@ class WorkerNotificationService {
 
     try {
       await onRetrySync();
-    } catch (_) {}
+    } catch (e, st) {
+      _logger.warn(
+        'Retry sync failed from notification tap',
+        ctx: {'error': e.toString(), 'stack_trace': st.toString()},
+      );
+    }
   }
 
   /// Muestra notificación de progreso de cola.
