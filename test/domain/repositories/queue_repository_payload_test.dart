@@ -45,7 +45,7 @@ void main() {
   // ReportUploadPayload – ciclo completo
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[PAYLOAD] ReportUploadPayload toJson / fromJson', () {
+  group('[QUEUE] ReportUploadPayload toJson / fromJson', () {
     test('ciclo completo es idempotente', () {
       final original = _buildFullPayload();
       final json = original.toJson();
@@ -105,7 +105,7 @@ void main() {
   // PayloadMedicion
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[PAYLOAD] PayloadMedicion', () {
+  group('[QUEUE] PayloadMedicion', () {
     test('con valorNumerico se serializa y restaura correctamente', () {
       const m = PayloadMedicion(medicionTipoId: 1, valorNumerico: 7.2);
       final restored = PayloadMedicion.fromJson(m.toJson());
@@ -148,7 +148,7 @@ void main() {
   // PayloadTarea
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[PAYLOAD] PayloadTarea', () {
+  group('[QUEUE] PayloadTarea', () {
     test('completada=true se preserva', () {
       const t = PayloadTarea(tareaId: 'tarea-1', completada: true);
       final restored = PayloadTarea.fromJson(t.toJson());
@@ -184,7 +184,7 @@ void main() {
   // PayloadProducto
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[PAYLOAD] PayloadProducto', () {
+  group('[QUEUE] PayloadProducto', () {
     test('campos básicos se preservan', () {
       const p = PayloadProducto(
         productoId: 'prod-abc',
@@ -223,7 +223,7 @@ void main() {
   // ReportUploadPayload – listas de datos anidados
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[PAYLOAD] ReportUploadPayload – datos anidados', () {
+  group('[QUEUE] ReportUploadPayload – datos anidados', () {
     test('mediciones preservan valores numéricos', () {
       final payload = ReportUploadPayload(
         localId: 'test',

@@ -304,7 +304,7 @@ void main() {
   // ══════════════════════════════════════════════════════════════════════════
 
   group('[ENTITY] Report equality', () {
-    test('dos reportes con mismo id son iguales', () {
+    test('dos reportes con los mismos props son iguales', () {
       final a = _buildReport(id: 'abc');
       final b = _buildReport(id: 'abc');
       expect(a, equals(b));
@@ -313,6 +313,12 @@ void main() {
     test('dos reportes con diferente id no son iguales', () {
       final a = _buildReport(id: 'abc');
       final b = _buildReport(id: 'xyz');
+      expect(a, isNot(equals(b)));
+    });
+
+    test('dos reportes con mismo id pero distinto status no son iguales', () {
+      final a = _buildReport(id: 'abc', status: ReportStatus.draft);
+      final b = _buildReport(id: 'abc', status: ReportStatus.synced);
       expect(a, isNot(equals(b)));
     });
   });

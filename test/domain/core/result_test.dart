@@ -12,7 +12,7 @@ void main() {
   // Result – predicados
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[Result] isSuccess / isFailure', () {
+  group('[VO] Result isSuccess / isFailure', () {
     test('Success retorna isSuccess=true e isFailure=false', () {
       const result = Result<int, ValidationFailure>.success(42);
 
@@ -34,7 +34,7 @@ void main() {
   // Result – accessors y guards
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[Result] value / error accessors', () {
+  group('[VO] Result value / error accessors', () {
     test('value retorna datos en Success', () {
       const result = Result<String, ValidationFailure>.success('hola');
       expect(result.value, equals('hola'));
@@ -63,7 +63,7 @@ void main() {
   // Result – when
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[Result] when', () {
+  group('[VO] Result when', () {
     test('when llama success callback en Success', () {
       const result = Result<int, Failure>.success(10);
       final out = result.when(
@@ -89,7 +89,7 @@ void main() {
   // Result – map
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[Result] map', () {
+  group('[VO] Result map', () {
     test('map transforma el valor en Success', () {
       const result = Result<int, Failure>.success(5);
       final mapped = result.map((v) => v * 2);
@@ -117,7 +117,7 @@ void main() {
   // Result – flatMap
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[Result] flatMap', () {
+  group('[VO] Result flatMap', () {
     test('flatMap encadena operaciones exitosas', () {
       const result = Result<int, Failure>.success(3);
       final chained = result.flatMap(
@@ -157,7 +157,7 @@ void main() {
   // Result – getOrElse
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[Result] getOrElse', () {
+  group('[VO] Result getOrElse', () {
     test('getOrElse retorna valor en Success', () {
       const result = Result<int, Failure>.success(7);
       expect(result.getOrElse(() => 0), equals(7));
@@ -175,7 +175,7 @@ void main() {
   // Result – igualdad
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[Result] equality', () {
+  group('[VO] Result equality', () {
     test('dos Success con el mismo valor son iguales', () {
       const a = Result<int, Failure>.success(42);
       const b = Result<int, Failure>.success(42);
@@ -199,7 +199,7 @@ void main() {
   // Failure subclasses – isTransient
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[Failure] isTransient', () {
+  group('[VO] Failure isTransient', () {
     test('NetworkFailure es transient', () {
       expect(const NetworkFailure().isTransient, isTrue);
     });
@@ -251,7 +251,7 @@ void main() {
   // ConflictFailure – treatAsSuccess
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[Failure] ConflictFailure', () {
+  group('[VO] Failure ConflictFailure', () {
     test('treatAsSuccess siempre es true', () {
       expect(const ConflictFailure().treatAsSuccess, isTrue);
     });
@@ -266,7 +266,7 @@ void main() {
   // HttpStatusToFailure – extensión
   // ══════════════════════════════════════════════════════════════════════════
 
-  group('[HttpStatusToFailure] toFailure extension', () {
+  group('[VO] HttpStatusToFailure toFailure extension', () {
     test('400 → ValidationFailure', () {
       expect(400.toFailure(), isA<ValidationFailure>());
     });
