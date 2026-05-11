@@ -143,8 +143,12 @@ class AppInitializationService {
   Future<void> _initNotifications() async {
     try {
       await NotificationService.instance.initialize();
-      // También inicializar servicio de notificaciones de cola
-      await WorkerNotificationService.initialize();
+      // También inicializar servicio de notificaciones de cola.
+      // onRetrySync: al tocar la notificación de espera/sin-conexión,
+      // agenda un sync inmediato vía WorkManager.
+      await WorkerNotificationService.initialize(
+        onRetrySync: () => sl.backgroundSync.scheduleImmediateSync(),
+      );
     } catch (e) {
       // No es crítico, continuar sin notificaciones
       if (_serviceLocatorLoaded) {
@@ -416,6 +420,9 @@ class AppInitializationService {
 
     // Inicializar WorkManager primero (requerido antes de registrar tareas)
     await sl.backgroundSync.initialize();
+
+    // Registrar tarea periódica (cada 15 min) para reintentos cuando la app está cerrada
+    await sl.backgroundSync.schedulePeriodicSync();
 
     // Registrar worker de upload
     _registerUploadWorker(encKey);
