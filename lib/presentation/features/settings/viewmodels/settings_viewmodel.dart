@@ -92,11 +92,13 @@ class SettingsViewModel extends ChangeNotifier {
     _isSyncing = true;
     notifyListeners();
 
-    await _syncEngine.syncAll();
-    await _backgroundSyncService.scheduleImmediateSync();
-
-    _isSyncing = false;
-    await _loadData();
+    try {
+      await _syncEngine.syncAll();
+      await _backgroundSyncService.scheduleImmediateSync();
+    } finally {
+      _isSyncing = false;
+      await _loadData();
+    }
   }
 
   /// Sincroniza solo catálogos.
@@ -120,10 +122,12 @@ class SettingsViewModel extends ChangeNotifier {
     _isSyncing = true;
     notifyListeners();
 
-    await _backgroundSyncService.scheduleImmediateSync();
-
-    _isSyncing = false;
-    await _loadData();
+    try {
+      await _backgroundSyncService.scheduleImmediateSync();
+    } finally {
+      _isSyncing = false;
+      await _loadData();
+    }
   }
 
   /// Fuerza resincronización completa de todos los catálogos.

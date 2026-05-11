@@ -422,7 +422,13 @@ class AppInitializationService {
     await sl.backgroundSync.initialize();
 
     // Registrar tarea periódica (cada 15 min) para reintentos cuando la app está cerrada
-    await sl.backgroundSync.schedulePeriodicSync();
+    try {
+      await sl.backgroundSync.schedulePeriodicSync();
+    } catch (e) {
+      sl.logger.warn('Failed to schedule periodic background sync', ctx: {
+        'error': e.toString(),
+      });
+    }
 
     // Registrar worker de upload
     _registerUploadWorker(encKey);

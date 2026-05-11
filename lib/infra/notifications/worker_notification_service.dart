@@ -6,6 +6,7 @@
 // IMPORTANTE: Todos los sistemas (Worker, Banner, main.dart) deben usar
 // este servicio para evitar notificaciones colgadas.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -63,10 +64,12 @@ enum QueueNotificationState {
 class WorkerNotificationService {
   static FlutterLocalNotificationsPlugin? _plugin;
   static bool _initialized = false;
+  static Future<void> Function()? _onRetrySync;
 
   static const _channelId = 'gpg_queue_channel';
   static const _channelName = 'Cola de Sincronización';
   static const _channelDesc = 'Estado de subida de reportes y datos';
+  static const _retrySyncPayload = 'retry_sync';
 
   /// Inicializa el servicio de notificaciones.
   /// Seguro llamar múltiples veces (idempotente).
@@ -74,10 +77,16 @@ class WorkerNotificationService {
   /// [onRetrySync] - si se provee, la notificación de espera/sin-conexión
   /// registra un tap handler que llama a este callback para disparar
   /// scheduleImmediateSync. Solo debe pasarse desde el isolate principal.
-  static Future<void> initialize({void Function()? onRetrySync}) async {
-    if (_initialized && _plugin != null) return;
+  static Future<void> initialize({
+    Future<void> Function()? onRetrySync,
+  }) async {
+    if (onRetrySync != null) {
+      _onRetrySync = onRetrySync;
+    }
 
-    _plugin = FlutterLocalNotificationsPlugin();
+    if (_initialized && _plugin != null && onRetrySync == null) return;
+
+    _plugin ??= FlutterLocalNotificationsPlugin();
 
     const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
     const iosSettings = DarwinInitializationSettings(
@@ -93,12 +102,12 @@ class WorkerNotificationService {
 
     await _plugin!.initialize(
       initSettings,
-      onDidReceiveNotificationResponse: onRetrySync != null
-          ? (response) {
-              if (response.payload == 'retry_sync') onRetrySync();
-            }
+      onDidReceiveNotificationResponse: _onRetrySync != null
+          ? _handleNotificationResponse
           : null,
     );
+
+    if (_initialized) return;
 
     // Crear canal en Android
     if (Platform.isAndroid) {
@@ -117,6 +126,20 @@ class WorkerNotificationService {
     }
 
     _initialized = true;
+  }
+
+  static void _handleNotificationResponse(NotificationResponse response) {
+    if (response.payload != _retrySyncPayload || _onRetrySync == null) return;
+    unawaited(_runRetrySync());
+  }
+
+  static Future<void> _runRetrySync() async {
+    final onRetrySync = _onRetrySync;
+    if (onRetrySync == null) return;
+
+    try {
+      await onRetrySync();
+    } catch (_) {}
   }
 
   /// Muestra notificación de progreso de cola.
@@ -176,7 +199,7 @@ class WorkerNotificationService {
 
     final payload = (state == QueueNotificationState.waitingConnection ||
             state == QueueNotificationState.noConnection)
-        ? 'retry_sync'
+        ? _retrySyncPayload
         : null;
 
     await _showNotification(
