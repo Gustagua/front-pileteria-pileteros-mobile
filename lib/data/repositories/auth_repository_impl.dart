@@ -169,28 +169,65 @@ class AuthRepositoryImpl implements AuthRepository {
 
   /// Intenta recuperar la sesión usando el worker token.
   /// Retorna true si se restauró exitosamente.
+  ///
+  /// Pedimos `requestSession: true` para que el servidor devuelva el
+  /// `refreshToken` de la sesión creada por `admin.createSession`. Con
+  /// eso podemos llamar `client.auth.setSession(refreshToken)` y dejar
+  /// al SDK con una sesión completa — los callers que leen
+  /// `currentSession`/`currentUser` ven el estado correcto y el SDK
+  /// auto-refresca sin tocar el `worker_token`.
   Future<bool> _attemptRecovery() async {
     try {
-      // Worker token canjea contra exchange-worker-token edge function.
       final workerStored = await WorkerAuthStorage.getWorkerToken();
       if (workerStored == null || workerStored.isExpired) {
         _logger.debug('Recovery: no worker token disponible o expirado');
         return false;
       }
 
-      final accessToken = await _workerTokenClient.exchangeWorkerToken(
+      final exchanged = await _workerTokenClient.exchangeWorkerToken(
         workerToken: workerStored.token,
+        requestSession: true,
       );
 
-      // El access token viene firmado con SUPABASE_JWT_SECRET y es válido
-      // como user JWT. No tenemos refresh token (el worker no lo necesita)
-      // pero podemos inyectarlo en el SDK del main app vía el header
-      // global del cliente HTTP.
-      Supabase.instance.client.headers['Authorization'] =
-          'Bearer ${accessToken.accessToken}';
+      final refreshToken = exchanged.refreshToken;
+      if (refreshToken != null && refreshToken.isNotEmpty) {
+        // Camino preferido: poblar la sesión real del SDK.
+        try {
+          final response =
+              await Supabase.instance.client.auth.setSession(refreshToken);
+          final session = response.session;
+          if (session != null) {
+            _cachedUserId = session.user.id;
+            // Sincronizar al worker storage los tokens frescos para
+            // que el próximo bootstrap del worker no tenga que canjear.
+            final newRefresh = session.refreshToken ?? refreshToken;
+            await WorkerAuthStorage.updateTokens(
+              accessToken: session.accessToken,
+              refreshToken: newRefresh,
+              expiresAt: DateTime.fromMillisecondsSinceEpoch(
+                (session.expiresAt ?? 0) * 1000,
+              ),
+            );
+            return true;
+          }
+        } catch (e) {
+          _logger.warn(
+            'Recovery: setSession falló, cayendo a header injection',
+            ctx: {'error': e.toString()},
+          );
+        }
+      }
 
-      // Cachear userId
-      _cachedUserId = accessToken.userId;
+      // Fallback: el servidor no devolvió refreshToken (versión vieja de
+      // la edge function) o setSession falló. Inyectamos el access token
+      // como header global — funciona para llamadas REST pero
+      // `currentSession` queda null. Documentado como degradado.
+      Supabase.instance.client.headers['Authorization'] =
+          'Bearer ${exchanged.accessToken}';
+      _cachedUserId = exchanged.userId;
+      _logger.warn(
+        'Recovery: usando header injection (currentSession quedará null)',
+      );
       return true;
     } on WorkerTokenException catch (e) {
       _logger.warn('Recovery: WorkerTokenException', ctx: {
