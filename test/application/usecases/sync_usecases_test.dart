@@ -162,7 +162,7 @@ class _FakeCatalogRepository implements CatalogRepository {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// Mock do Logger e ConnectivityService para BackgroundSyncService
+// Mock del Logger y ConnectivityService para BackgroundSyncService
 // ════════════════════════════════════════════════════════════════════════════
 
 class _NoopLogger implements LoggerPort {
