@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../logging/console_logger.dart';
 import 'notification_service.dart';
+import 'visit_notification_service.dart';
 
 /// Handler para mensajes en background (debe ser top-level function).
 /// 
@@ -17,14 +18,20 @@ import 'notification_service.dart';
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   // Asegurar que Firebase esté inicializado
   await Firebase.initializeApp();
-  
+
   // Log del mensaje recibido
   // ignore: avoid_print
-  print('[FCM Background] Message: ${message.notification?.title}');
-  
-  // Mostrar notificación local si viene con datos
-  // El sistema ya muestra la notificación si viene con notification payload,
-  // pero si solo viene con data, la mostramos manualmente.
+  print('[FCM Background] Message: ${message.notification?.title ?? message.data['title']}');
+
+  // Mensajes data-only de visitas: mostrar como notificación actualizable
+  if (message.data['category'] == 'visitas' && message.data.containsKey('visita_id')) {
+    await VisitNotificationService.initialize();
+    final data = VisitNotificationService.fromFcmData(message.data);
+    await VisitNotificationService.showOrUpdate(data);
+    return;
+  }
+
+  // Mostrar notificación local si viene con datos pero sin notification payload
   if (message.notification == null && message.data.isNotEmpty) {
     await _showLocalNotification(message);
   }
@@ -164,11 +171,20 @@ class PushNotificationService {
       description: 'Notificaciones push de Gustagua',
       importance: Importance.high,
     );
-    
+
+    // Canal adicional para visitas de supervisores
+    const visitChannel = AndroidNotificationChannel(
+      'gpg_supervisor_visits',
+      'Visitas de Pileteros',
+      description: 'Entrada y salida de pileteros en hoteles',
+      importance: Importance.high,
+    );
+
     final plugin = FlutterLocalNotificationsPlugin();
-    await plugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-        ?.createNotificationChannel(channel);
+    final androidImpl = plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    await androidImpl?.createNotificationChannel(channel);
+    await androidImpl?.createNotificationChannel(visitChannel);
   }
   
   /// Maneja el refresh del token FCM.
@@ -185,12 +201,25 @@ class PushNotificationService {
   /// Maneja mensajes recibidos en foreground.
   void _handleForegroundMessage(RemoteMessage message) {
     _logger.debug('Foreground message received', ctx: {
-      'title': message.notification?.title,
+      'title': message.notification?.title ?? message.data['title'],
       'data': message.data,
     });
-    
-    // Mostrar notificación local
+
+    // Mensajes data-only de visitas: mostrar como notificación actualizable
+    if (message.data['category'] == 'visitas' && message.data.containsKey('visita_id')) {
+      _handleVisitNotification(message.data);
+      return;
+    }
+
+    // Mostrar notificación local estándar
     _showForegroundNotification(message);
+  }
+
+  /// Maneja un mensaje de visita (data-only) mostrando notificación actualizable.
+  Future<void> _handleVisitNotification(Map<String, dynamic> data) async {
+    await VisitNotificationService.initialize();
+    final visitData = VisitNotificationService.fromFcmData(data);
+    await VisitNotificationService.showOrUpdate(visitData);
   }
   
   /// Muestra una notificación local para un mensaje en foreground.

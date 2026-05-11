@@ -7,13 +7,14 @@
 // Los tests de procesamiento están en background_sync_service_test.dart.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/data/datasources/queue_datasource.dart';
 import 'package:gpg/data/repositories/queue_repository_impl.dart';
 import 'package:gpg/domain/core/result.dart';
 import 'package:gpg/domain/repositories/queue_repository.dart';
 import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gpg/infra/sync/background_sync_service.dart';
+import 'package:gpg/infra/sync/queue/models/report_queue_item.dart';
+import 'package:gpg/infra/sync/queue/queue_status.dart' as modular;
 import 'package:hive/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -21,9 +22,9 @@ import 'package:mocktail/mocktail.dart';
 // MOCKS
 // ════════════════════════════════════════════════════════════════════════════
 
-class MockQueueLocalDataSource extends Mock implements QueueLocalDataSource {}
-
 class MockDraftsBox extends Mock implements Box<ReportDraftModel> {}
+
+class MockReportQueueBox extends Mock implements Box<ReportQueueItem> {}
 
 class MockBackgroundSyncService extends Mock implements BackgroundSyncService {}
 
@@ -66,39 +67,50 @@ class TestLogger implements LoggerPort {
   }
 }
 
-// Fake para mocktail
+// Fakes para mocktail
 class FakeQueueItem extends Fake implements QueueItem {}
+
+class FakeReportQueueItem extends Fake implements ReportQueueItem {}
 
 void main() {
   // Registrar fallback values para mocktail
   setUpAll(() {
     registerFallbackValue(FakeQueueItem());
+    registerFallbackValue(FakeReportQueueItem());
     registerFallbackValue(QueueItemStatus.pending);
   });
 
-  late MockQueueLocalDataSource mockQueueDataSource;
   late MockDraftsBox mockDraftsBox;
+  late MockReportQueueBox mockReportQueueBox;
   late MockBackgroundSyncService mockBackgroundSyncService;
   late TestLogger testLogger;
   late QueueRepositoryImpl repository;
 
   setUp(() {
-    mockQueueDataSource = MockQueueLocalDataSource();
     mockDraftsBox = MockDraftsBox();
+    mockReportQueueBox = MockReportQueueBox();
     mockBackgroundSyncService = MockBackgroundSyncService();
     testLogger = TestLogger();
 
     repository = QueueRepositoryImpl(
-      queueDataSource: mockQueueDataSource,
       draftsBox: mockDraftsBox,
+      reportQueueBox: mockReportQueueBox,
       backgroundSyncService: mockBackgroundSyncService,
       logger: testLogger,
     );
 
-    // Defaults
+    // Defaults — stub flush() and scheduleImmediateSync() BEFORE any() stubs
+    // to avoid matcher leak between mock objects.
     when(() => mockDraftsBox.flush()).thenAnswer((_) async {});
     when(() => mockBackgroundSyncService.scheduleImmediateSync())
         .thenAnswer((_) async {});
+
+    // Default: modular box is empty
+    when(() => mockReportQueueBox.values).thenReturn([]);
+    when(() => mockReportQueueBox.keys).thenReturn([]);
+    when(() => mockReportQueueBox.get(any())).thenReturn(null);
+    when(() => mockReportQueueBox.containsKey(any())).thenReturn(false);
+    when(() => mockReportQueueBox.delete(any())).thenAnswer((_) async {});
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -145,11 +157,24 @@ void main() {
     test('getQueueItems retorna todos los items', () async {
       // Arrange
       final items = [
-        createQueueItem('q1', 'r1'),
-        createQueueItem('q2', 'r2', status: QueueItemStatus.completed),
+        ReportQueueItem.fromDraft(
+          reporteLocalId: 'r1',
+          piscinaId: 'p1',
+          cuentaId: 'c1',
+          fechaVisita: DateTime.now(),
+          payload: '{}',
+          imagePaths: const [],
+        ),
+        ReportQueueItem.fromDraft(
+          reporteLocalId: 'r2',
+          piscinaId: 'p1',
+          cuentaId: 'c1',
+          fechaVisita: DateTime.now(),
+          payload: '{}',
+          imagePaths: const [],
+        ).copyWith(status: modular.QueueStatus.completed),
       ];
-      when(() => mockQueueDataSource.getAllItems())
-          .thenAnswer((_) async => items);
+      when(() => mockReportQueueBox.values).thenReturn(items);
 
       // Act
       final result = await repository.getQueueItems();
@@ -161,9 +186,17 @@ void main() {
 
     test('getPendingItems retorna solo items pending', () async {
       // Arrange
-      final pendingItems = [createQueueItem('q1', 'r1')];
-      when(() => mockQueueDataSource.getItemsByStatus(QueueItemStatus.pending))
-          .thenAnswer((_) async => pendingItems);
+      final pendingItems = [
+        ReportQueueItem.fromDraft(
+          reporteLocalId: 'r1',
+          piscinaId: 'p1',
+          cuentaId: 'c1',
+          fechaVisita: DateTime.now(),
+          payload: '{}',
+          imagePaths: const [],
+        ),
+      ];
+      when(() => mockReportQueueBox.values).thenReturn(pendingItems);
 
       // Act
       final result = await repository.getPendingItems();
@@ -176,9 +209,15 @@ void main() {
 
     test('getQueueItemByReporte retorna item por reporteId', () async {
       // Arrange
-      final item = createQueueItem('q1', 'r1');
-      when(() => mockQueueDataSource.getQueueItemByReporte('r1'))
-          .thenAnswer((_) async => item);
+      final item = ReportQueueItem.fromDraft(
+        reporteLocalId: 'r1',
+        piscinaId: 'p1',
+        cuentaId: 'c1',
+        fechaVisita: DateTime.now(),
+        payload: '{}',
+        imagePaths: const [],
+      );
+      when(() => mockReportQueueBox.values).thenReturn([item]);
 
       // Act
       final result = await repository.getQueueItemByReporte('r1');
@@ -190,8 +229,7 @@ void main() {
 
     test('getQueueItemByReporte retorna null si no existe', () async {
       // Arrange
-      when(() => mockQueueDataSource.getQueueItemByReporte('nonexistent'))
-          .thenThrow(Exception('Not found'));
+      when(() => mockReportQueueBox.values).thenReturn([]);
 
       // Act
       final result = await repository.getQueueItemByReporte('nonexistent');
@@ -203,21 +241,42 @@ void main() {
 
     test('getQueueStats retorna conteo por status', () async {
       // Arrange
-      final stats = {
-        QueueItemStatus.pending: 3,
-        QueueItemStatus.completed: 5,
-        QueueItemStatus.failed: 1,
-      };
-      when(() => mockQueueDataSource.countByStatus())
-          .thenAnswer((_) async => stats);
+      final statsItems = [
+        ReportQueueItem.fromDraft(
+          reporteLocalId: 'r1',
+          piscinaId: 'p1',
+          cuentaId: 'c1',
+          fechaVisita: DateTime.now(),
+          payload: '{}',
+          imagePaths: const [],
+        ),
+        ReportQueueItem.fromDraft(
+          reporteLocalId: 'r2',
+          piscinaId: 'p1',
+          cuentaId: 'c1',
+          fechaVisita: DateTime.now(),
+          payload: '{}',
+          imagePaths: const [],
+        ).copyWith(status: modular.QueueStatus.completed),
+        ReportQueueItem.fromDraft(
+          reporteLocalId: 'r3',
+          piscinaId: 'p1',
+          cuentaId: 'c1',
+          fechaVisita: DateTime.now(),
+          payload: '{}',
+          imagePaths: const [],
+        ).copyWith(status: modular.QueueStatus.failed),
+      ];
+      when(() => mockReportQueueBox.values).thenReturn(statsItems);
 
       // Act
       final result = await repository.getQueueStats();
 
       // Assert
       expect(result.isSuccess, isTrue);
-      expect(result.value[QueueItemStatus.pending], 3);
-      expect(result.value[QueueItemStatus.completed], 5);
+      expect(result.value[QueueItemStatus.pending], 1);
+      expect(result.value[QueueItemStatus.completed], 1);
+      expect(result.value[QueueItemStatus.failed], 1);
     });
   });
 
@@ -229,12 +288,9 @@ void main() {
     test('enqueue crea nuevo item cuando no existe', () async {
       // Arrange
       final draft = createMockDraft('report_new');
-      when(() => mockQueueDataSource.getQueueItemByReporte('report_new'))
-          .thenThrow(Exception('Not found'));
       when(() => mockDraftsBox.get('report_new')).thenReturn(draft);
-      when(() => mockQueueDataSource.saveQueueItem(any()))
+      when(() => mockReportQueueBox.put(any(), any()))
           .thenAnswer((_) async {});
-      when(() => mockQueueDataSource.getAllItems()).thenAnswer((_) async => []);
 
       // Act
       final result = await repository.enqueue('report_new');
@@ -244,8 +300,8 @@ void main() {
       expect(result.value.reporteId, 'report_new');
       expect(result.value.status, QueueItemStatus.pending);
 
-      // Verifica que se guardó
-      verify(() => mockQueueDataSource.saveQueueItem(any())).called(1);
+      // Verifica que se guardó en box modular
+      verify(() => mockReportQueueBox.put(any(), any())).called(1);
 
       // Verifica que se programó sync inmediato
       verify(() => mockBackgroundSyncService.scheduleImmediateSync()).called(1);
@@ -254,29 +310,32 @@ void main() {
       expect(testLogger.infoLogs.any((l) => l.contains('enqueued')), isTrue);
     });
 
-    test('enqueue retorna item existente si ya está en cola', () async {
+    test('enqueue retorna item existente si ya está en cola modular', () async {
       // Arrange
-      final existingItem = createQueueItem('q_existing', 'report_existing');
-      when(() => mockQueueDataSource.getQueueItemByReporte('report_existing'))
-          .thenAnswer((_) async => existingItem);
+      final existingItem = ReportQueueItem.fromDraft(
+        reporteLocalId: 'report_existing',
+        piscinaId: 'p1',
+        cuentaId: 'c1',
+        fechaVisita: DateTime.now(),
+        payload: '{}',
+        imagePaths: [],
+      );
+      when(() => mockReportQueueBox.values).thenReturn([existingItem]);
 
       // Act
       final result = await repository.enqueue('report_existing');
 
       // Assert
       expect(result.isSuccess, isTrue);
-      expect(result.value.id, 'q_existing');
+      expect(result.value.reporteId, 'report_existing');
 
       // No debería guardar nuevo item
-      verifyNever(() => mockQueueDataSource.saveQueueItem(any()));
+      verifyNever(() => mockReportQueueBox.put(any(), any()));
     });
 
     test('enqueue falla si draft no existe', () async {
       // Arrange
-      when(() => mockQueueDataSource.getQueueItemByReporte('nonexistent'))
-          .thenThrow(Exception('Not found'));
       when(() => mockDraftsBox.get('nonexistent')).thenReturn(null);
-      // No necesita mockear getAllItems porque el flujo retorna antes de notificar
 
       // Act
       final result = await repository.enqueue('nonexistent');
@@ -320,16 +379,13 @@ void main() {
         updatedAt: DateTime.now(),
       );
 
-      when(() => mockQueueDataSource.getQueueItemByReporte('r1'))
-          .thenThrow(Exception('Not found'));
       when(() => mockDraftsBox.get('r1')).thenReturn(draft);
 
-      QueueItem? savedItem;
-      when(() => mockQueueDataSource.saveQueueItem(any()))
+      ReportQueueItem? savedItem;
+      when(() => mockReportQueueBox.put(any(), any()))
           .thenAnswer((invocation) async {
-        savedItem = invocation.positionalArguments[0] as QueueItem;
+        savedItem = invocation.positionalArguments[1] as ReportQueueItem;
       });
-      when(() => mockQueueDataSource.getAllItems()).thenAnswer((_) async => []);
 
       // Act
       await repository.enqueue('r1');
@@ -350,12 +406,16 @@ void main() {
   group('[QUEUE] Retry', () {
     test('retry marca item como pending y programa sync', () async {
       // Arrange
-      final item = createQueueItem('q1', 'r1', status: QueueItemStatus.failed);
-      when(() => mockQueueDataSource.getQueueItemById('q1'))
-          .thenAnswer((_) async => item);
-      when(() => mockQueueDataSource.updateStatus(any(), any()))
-          .thenAnswer((_) async {});
-      when(() => mockQueueDataSource.getAllItems()).thenAnswer((_) async => []);
+      final item = ReportQueueItem.fromDraft(
+        reporteLocalId: 'r1',
+        piscinaId: 'p1',
+        cuentaId: 'c1',
+        fechaVisita: DateTime.now(),
+        payload: '{}',
+        imagePaths: const [],
+      ).copyWith(status: modular.QueueStatus.failed);
+      when(() => mockReportQueueBox.get('q1')).thenReturn(item);
+      when(() => mockReportQueueBox.put(any(), any())).thenAnswer((_) async {});
 
       // Act
       final result = await repository.retry('q1');
@@ -363,18 +423,13 @@ void main() {
       // Assert
       expect(result.isSuccess, isTrue);
 
-      verify(() => mockQueueDataSource.updateStatus(
-            'q1',
-            QueueItemStatus.pending,
-          )).called(1);
+      verify(() => mockReportQueueBox.put('q1', any())).called(1);
 
       verify(() => mockBackgroundSyncService.scheduleImmediateSync()).called(1);
     });
 
     test('retry falla si item no existe', () async {
-      // Arrange
-      when(() => mockQueueDataSource.getQueueItemById('nonexistent'))
-          .thenAnswer((_) async => null);
+      // Arrange — default setUp already stubs getQueueItemById → null
 
       // Act
       final result = await repository.retry('nonexistent');
@@ -392,16 +447,15 @@ void main() {
   group('[QUEUE] Cancel', () {
     test('cancel elimina item de la cola', () async {
       // Arrange
-      when(() => mockQueueDataSource.deleteQueueItem('q1'))
-          .thenAnswer((_) async {});
-      when(() => mockQueueDataSource.getAllItems()).thenAnswer((_) async => []);
+      when(() => mockReportQueueBox.containsKey('q1')).thenReturn(true);
+      when(() => mockReportQueueBox.delete('q1')).thenAnswer((_) async {});
 
       // Act
       final result = await repository.cancel('q1');
 
       // Assert
       expect(result.isSuccess, isTrue);
-      verify(() => mockQueueDataSource.deleteQueueItem('q1')).called(1);
+      verify(() => mockReportQueueBox.delete('q1')).called(1);
     });
   });
 
@@ -412,16 +466,35 @@ void main() {
   group('[QUEUE] Clear Completed', () {
     test('clearCompleted elimina items completados y retorna count', () async {
       // Arrange
-      when(() => mockQueueDataSource.deleteCompleted())
-          .thenAnswer((_) async => 5);
-      when(() => mockQueueDataSource.getAllItems()).thenAnswer((_) async => []);
+      when(() => mockReportQueueBox.keys).thenReturn(['a', 'b']);
+      when(() => mockReportQueueBox.get('a')).thenReturn(
+        ReportQueueItem.fromDraft(
+          reporteLocalId: 'r1',
+          piscinaId: 'p1',
+          cuentaId: 'c1',
+          fechaVisita: DateTime.now(),
+          payload: '{}',
+          imagePaths: const [],
+        ).copyWith(status: modular.QueueStatus.completed),
+      );
+      when(() => mockReportQueueBox.get('b')).thenReturn(
+        ReportQueueItem.fromDraft(
+          reporteLocalId: 'r2',
+          piscinaId: 'p1',
+          cuentaId: 'c1',
+          fechaVisita: DateTime.now(),
+          payload: '{}',
+          imagePaths: const [],
+        ).copyWith(status: modular.QueueStatus.pending),
+      );
+      when(() => mockReportQueueBox.delete('a')).thenAnswer((_) async {});
 
       // Act
       final result = await repository.clearCompleted();
 
       // Assert
       expect(result.isSuccess, isTrue);
-      expect(result.value, 5);
+      expect(result.value, 1);
     });
   });
 
@@ -433,28 +506,41 @@ void main() {
     test('watchQueue emite cambios después de enqueue', () async {
       // Arrange
       final draft = createMockDraft('r1');
-      final newItem = createQueueItem('q1', 'r1');
 
-      when(() => mockQueueDataSource.getQueueItemByReporte('r1'))
-          .thenThrow(Exception('Not found'));
       when(() => mockDraftsBox.get('r1')).thenReturn(draft);
-      when(() => mockQueueDataSource.saveQueueItem(any()))
+      when(() => mockReportQueueBox.put(any(), any()))
           .thenAnswer((_) async {});
-      when(() => mockQueueDataSource.getAllItems())
-          .thenAnswer((_) async => [newItem]);
 
-      final emissions = <List<QueueItem>>[];
-      final subscription = repository.watchQueue().listen(emissions.add);
+      final modularItem = ReportQueueItem.fromDraft(
+        reporteLocalId: 'r1',
+        piscinaId: 'piscina_1',
+        cuentaId: 'cuenta_1',
+        fechaVisita: DateTime.now(),
+        payload: '{"localId":"r1"}',
+        imagePaths: [],
+      );
 
-      // Act
+      // First call to .values (duplicate check) returns empty,
+      // second call (_notifyQueueChanged) returns the enqueued item.
+      var callCount = 0;
+      when(() => mockReportQueueBox.values).thenAnswer((_) {
+        callCount++;
+        if (callCount <= 1) return [];
+        return [modularItem];
+      });
+
+      // Subscribe to the broadcast stream BEFORE enqueue
+      final firstEmission = repository.watchQueue().first;
+
+      // Act — enqueue triggers _notifyQueueChanged which adds to the stream
       await repository.enqueue('r1');
-      await Future.delayed(const Duration(milliseconds: 50));
+
+      // Wait for the stream emission
+      final items = await firstEmission;
 
       // Assert
-      expect(emissions, isNotEmpty);
-      expect(emissions.last, hasLength(1));
-
-      await subscription.cancel();
+      expect(items, hasLength(1));
+      expect(items.first.reporteId, 'r1');
     });
   });
 }

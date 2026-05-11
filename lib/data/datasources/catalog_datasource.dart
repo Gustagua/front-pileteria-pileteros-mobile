@@ -27,17 +27,26 @@ abstract interface class CatalogRemoteDataSource {
   /// Obtiene propiedades de una piscina.
   Future<List<PropiedadPiscina>> fetchPropiedadesByPiscina(String piscinaId);
 
+  /// Obtiene todas las relaciones propiedad-piscina (bulk).
+  Future<List<PropiedadPiscina>> fetchAllPropiedadesPiscina();
+
   /// Obtiene todas las tareas.
   Future<List<Tarea>> fetchTareas();
 
   /// Obtiene tareas de una piscina (incluye campos de scheduling).
   Future<List<TareaPiscina>> fetchTareasByPiscina(String piscinaId);
 
+  /// Obtiene todas las relaciones tarea-piscina (bulk).
+  Future<List<TareaPiscina>> fetchAllTareasPiscina();
+
   /// Obtiene marcas activas.
   Future<List<Marca>> fetchMarcas();
 
   /// Obtiene items activos.
   Future<List<Item>> fetchItems();
+
+  /// Obtiene unidades de medida activas.
+  Future<List<UnidadMedida>> fetchUnidades();
 
   // ══════════════════════════════════════════════════════════════════════════
   // MEDICIONES
@@ -126,6 +135,12 @@ abstract interface class CatalogLocalDataSource {
   /// Obtiene items del caché.
   Future<List<Item>> getItems();
 
+  /// Guarda unidades de medida en caché.
+  Future<void> saveUnidades(List<UnidadMedida> unidades);
+
+  /// Obtiene unidades de medida del caché.
+  Future<List<UnidadMedida>> getUnidades();
+
   // ══════════════════════════════════════════════════════════════════════════
   // MEDICIONES
   // ══════════════════════════════════════════════════════════════════════════
@@ -199,6 +214,9 @@ abstract interface class CatalogLocalDataSource {
 
   /// Elimina un item/producto.
   Future<void> deleteItem(int id);
+
+  /// Elimina una unidad de medida.
+  Future<void> deleteUnidad(int id);
 
   /// Limpia todo el caché de catálogos.
   Future<void> clearAll();

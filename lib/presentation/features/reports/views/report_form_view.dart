@@ -122,9 +122,7 @@ class _ReportFormViewState extends State<ReportFormView> {
             ),
           IconButton(
             icon: const Icon(Icons.settings),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SettingsView()),
-            ),
+            onPressed: () => SettingsView.navigateTo(context),
           ),
         ],
       ),
@@ -150,14 +148,9 @@ class _ReportFormViewState extends State<ReportFormView> {
 
   Widget _buildBody(ThemeData theme, ReportFormViewModel viewModel) {
     if (viewModel.isLoading) {
-      return const Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(height: GustaguaSpacing.md),
-            Text('Cargando datos...'),
-          ],
+      return Center(
+        child: LoadingIndicator.large(
+          message: viewModel.loadingPhase ?? 'Preparando formulario...',
         ),
       );
     }
@@ -187,9 +180,11 @@ class _ReportFormViewState extends State<ReportFormView> {
           LocationCard(viewModel: viewModel),
           const SizedBox(height: GustaguaSpacing.md),
 
-          // Mediciones
-          MedicionesCard(viewModel: viewModel),
-          const SizedBox(height: GustaguaSpacing.md),
+          // Mediciones (solo si hay tipos configurados para esta piscina)
+          if (viewModel.medicionTipos.isNotEmpty) ...[  
+            MedicionesCard(viewModel: viewModel),
+            const SizedBox(height: GustaguaSpacing.md),
+          ],
 
           // Checklist de tareas
           if (viewModel.tareas.isNotEmpty) ...[

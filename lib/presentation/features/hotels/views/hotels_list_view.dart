@@ -71,19 +71,9 @@ class _HotelsListContent extends StatelessWidget {
     switch (viewModel.state) {
       case HotelsState.initial:
       case HotelsState.loading:
-        return const Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 16),
-              Text('Preparando datos...'),
-              SizedBox(height: 8),
-              Text(
-                'Cargando catálogos en segundo plano',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ],
+        return Center(
+          child: LoadingIndicator.large(
+            message: viewModel.loadingPhase ?? 'Preparando datos...',
           ),
         );
 
@@ -213,7 +203,7 @@ class _HotelsListContent extends StatelessWidget {
       visitaStateCache: sl.visitaStateCache,
       backgroundSyncService: sl.backgroundSync,
       logger: sl.logger,
-      pileteroId: sl.authRepository.currentUserId ?? '',
+      getPileteroId: () => sl.authRepository.currentUserId ?? '',
       cuentaId: cuenta.id,
       cuentaNombre: cuenta.nombre,
     );
@@ -361,20 +351,7 @@ class _HotelsListContent extends StatelessWidget {
   }
 
   void _navigateToSettings(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ChangeNotifierProvider(
-          create: (_) => SettingsViewModel(
-            authRepository: sl.authRepository,
-            catalogRepository: sl.catalogRepository,
-            queueRepository: sl.queueRepository,
-            syncEngine: sl.syncEngine,
-            backgroundSyncService: sl.backgroundSync,
-          ),
-          child: const SettingsView(),
-        ),
-      ),
-    );
+    SettingsView.navigateTo(context);
   }
 }
 

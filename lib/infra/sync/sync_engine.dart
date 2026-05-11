@@ -46,13 +46,16 @@ class SyncEngine {
     required CatalogRepository catalogRepository,
     required ConnectivityService connectivityService,
     required LoggerPort logger,
+    Future<bool> Function()? ensureSession,
   })  : _catalogRepository = catalogRepository,
         _connectivityService = connectivityService,
-        _logger = logger;
+        _logger = logger,
+        _ensureSession = ensureSession;
 
   final CatalogRepository _catalogRepository;
   final ConnectivityService _connectivityService;
   final LoggerPort _logger;
+  final Future<bool> Function()? _ensureSession;
 
   final _stateController = StreamController<SyncEngineState>.broadcast();
   final _resultController = StreamController<SyncEngineResult>.broadcast();
@@ -132,6 +135,18 @@ class SyncEngine {
         success: false,
         errorMessage: 'Sin conexión a internet',
       );
+    }
+
+    // Validar sesión SDK antes de sincronizar
+    if (_ensureSession != null) {
+      final hasSession = await _ensureSession!();
+      if (!hasSession) {
+        _logger.warn('Sync skipped: no valid SDK session');
+        return const SyncEngineResult(
+          success: false,
+          errorMessage: 'Sin sesión válida',
+        );
+      }
     }
 
     _isSyncing = true;

@@ -1,0 +1,172 @@
+// lib/infra/sync/queue/models/report_queue_item.dart
+//
+// Modelo Hive para cola de upload de reportes (sistema modular).
+
+import 'package:hive/hive.dart';
+import 'package:uuid/uuid.dart';
+
+import '../base_queue_processor.dart';
+import '../queue_status.dart';
+
+part 'report_queue_item.g.dart';
+
+/// Item de cola para upload de reportes de piletería.
+///
+/// Reemplaza al legacy `QueueItemModel` (typeId 15) con el sistema
+/// modular basado en `BaseQueueProcessor`.
+@HiveType(typeId: 70)
+class ReportQueueItem extends HiveObject with QueueItemMixin {
+  ReportQueueItem({
+    required this.clientLocalId,
+    required this.reporteLocalId,
+    required this.piscinaId,
+    required this.cuentaId,
+    required this.fechaVisita,
+    required this.payload,
+    required this.imagePaths,
+    this.imageUrls = const [],
+    this.remoteId,
+    this.status = QueueStatus.pending,
+    this.attemptCount = 0,
+    this.maxAttempts = 10,
+    this.nextRetryAt,
+    this.lastError,
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
+
+  /// Factory para crear un item desde un draft serializado.
+  factory ReportQueueItem.fromDraft({
+    required String reporteLocalId,
+    required String piscinaId,
+    required String cuentaId,
+    required DateTime fechaVisita,
+    required String payload,
+    required List<String> imagePaths,
+  }) {
+    return ReportQueueItem(
+      clientLocalId: const Uuid().v4(),
+      reporteLocalId: reporteLocalId,
+      piscinaId: piscinaId,
+      cuentaId: cuentaId,
+      fechaVisita: fechaVisita,
+      payload: payload,
+      imagePaths: imagePaths,
+    );
+  }
+
+  /// ID único del item en la cola (UUID, para idempotencia).
+  @override
+  @HiveField(0)
+  final String clientLocalId;
+
+  /// ID local del reporte (draft localId).
+  @HiveField(1)
+  final String reporteLocalId;
+
+  /// ID de la piscina.
+  @HiveField(2)
+  final String piscinaId;
+
+  /// ID de la cuenta.
+  @HiveField(3)
+  final String cuentaId;
+
+  /// Fecha de la visita.
+  @HiveField(4)
+  final DateTime fechaVisita;
+
+  /// Payload JSON serializado (ReportUploadPayload).
+  @HiveField(5)
+  final String payload;
+
+  /// Paths locales de imágenes por subir.
+  @HiveField(6)
+  final List<String> imagePaths;
+
+  /// URLs de imágenes ya subidas (se va rellenando).
+  @HiveField(7)
+  List<String> imageUrls;
+
+  /// ID remoto del reporte (asignado post-upload).
+  @HiveField(8)
+  String? remoteId;
+
+  /// Estado de sincronización.
+  @override
+  @HiveField(9)
+  QueueStatus status;
+
+  /// Número de intentos.
+  @override
+  @HiveField(10)
+  int attemptCount;
+
+  /// Máximo de intentos antes de marcar como fallido.
+  @HiveField(11)
+  final int maxAttempts;
+
+  /// Cuándo reintentar.
+  @override
+  @HiveField(12)
+  DateTime? nextRetryAt;
+
+  /// Último error.
+  @override
+  @HiveField(13)
+  String? lastError;
+
+  /// Fecha de creación en la cola.
+  @override
+  @HiveField(14)
+  final DateTime createdAt;
+
+  /// Crea una copia con campos actualizados.
+  ReportQueueItem copyWith({
+    QueueStatus? status,
+    int? attemptCount,
+    DateTime? nextRetryAt,
+    String? lastError,
+    List<String>? imageUrls,
+    String? remoteId,
+  }) {
+    return ReportQueueItem(
+      clientLocalId: clientLocalId,
+      reporteLocalId: reporteLocalId,
+      piscinaId: piscinaId,
+      cuentaId: cuentaId,
+      fechaVisita: fechaVisita,
+      payload: payload,
+      imagePaths: imagePaths,
+      imageUrls: imageUrls ?? this.imageUrls,
+      remoteId: remoteId ?? this.remoteId,
+      status: status ?? this.status,
+      attemptCount: attemptCount ?? this.attemptCount,
+      maxAttempts: maxAttempts,
+      nextRetryAt: nextRetryAt ?? this.nextRetryAt,
+      lastError: lastError ?? this.lastError,
+      createdAt: createdAt,
+    );
+  }
+
+  @override
+  QueueItemMixin copyWithStatus({
+    required QueueStatus status,
+    int? attemptCount,
+    DateTime? nextRetryAt,
+    String? lastError,
+  }) {
+    return copyWith(
+      status: status,
+      attemptCount: attemptCount,
+      nextRetryAt: nextRetryAt,
+      lastError: lastError,
+    );
+  }
+
+  @override
+  String toString() {
+    return 'ReportQueueItem(clientLocalId: $clientLocalId, '
+        'reporteLocalId: $reporteLocalId, piscinaId: $piscinaId, '
+        'status: $status, attemptCount: $attemptCount)';
+  }
+}

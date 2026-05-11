@@ -1,19 +1,56 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'core/service_locator.dart';
+import 'domain/repositories/auth_repository.dart';
 import 'domain/repositories/queue_repository.dart';
+import 'infra/notifications/active_visits_tracker.dart';
 import 'infra/notifications/push_notification_service.dart';
 import 'infra/notifications/worker_notification_service.dart';
 import 'presentation/features/features.dart';
+import 'presentation/features/notifications/viewmodels/supervisor_visits_viewmodel.dart';
+import 'presentation/widgets/persistent_sync_banner.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Entorno resuelto centralmente desde core (dart-define/build mode).
-  EnvironmentConfig.initializeFromBuild();
+  try {
+    EnvironmentConfig.initializeFromBuild();
+
+    // Validar que la configuración sea válida antes de continuar
+    final url = EnvironmentConfig.supabaseUrl;
+    final key = EnvironmentConfig.supabaseAnonKey;
+
+    // ignore: avoid_print
+    print('[MAIN] Environment: ${EnvironmentConfig.current}');
+    // ignore: avoid_print
+    print('[MAIN] Supabase URL: $url');
+    // ignore: avoid_print
+    print('[MAIN] Supabase key length: ${key.length}');
+
+    if (url.isEmpty || key.isEmpty) {
+      // ignore: avoid_print
+      print('[MAIN] ❌ FATAL: Invalid Supabase configuration');
+      runApp(_ErrorApp(
+        message: 'Error de configuración: credenciales de Supabase inválidas.\n\n'
+            'Por favor, reinstala la aplicación desde TestFlight.',
+      ));
+      return;
+    }
+  } catch (e, st) {
+    // ignore: avoid_print
+    print('[MAIN] ❌ FATAL: Environment initialization failed: $e\n$st');
+    runApp(_ErrorApp(
+      message: 'Error de inicialización: $e\n\n'
+          'Por favor, contacta a soporte.',
+    ));
+    return;
+  }
 
   // Ejecutar app inmediatamente - la inicialización pesada se hace en SplashScreen
   runApp(const GpgApp());
@@ -47,6 +84,14 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   /// null = mostrando splash, true = autenticado, false = no autenticado
   bool? _isAuthenticated;
 
+  /// Suscripción a cambios de auth para detectar sesión inválida.
+  StreamSubscription<AuthUser?>? _authStateSub;
+
+  /// Suscripción a la máquina de estados (synced/unsynced/signedOut).
+  /// Detecta signedOut para forzar logout; el banner unsynced lo maneja
+  /// el widget [PersistentSyncBanner] suscripto independientemente.
+  StreamSubscription? _syncStateSub;
+
   @override
   void initState() {
     super.initState();
@@ -55,6 +100,8 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _authStateSub?.cancel();
+    _syncStateSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -119,19 +166,76 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   void _handleInitComplete(bool isAuthenticated) {
     if (mounted) {
       setState(() => _isAuthenticated = isAuthenticated);
+      if (isAuthenticated) _startAuthStateListener();
     }
   }
 
   void _handleLoginSuccess() {
     setState(() => _isAuthenticated = true);
+    _startAuthStateListener();
     // Sincronizar token FCM con servidor después del login
     PushNotificationService.instance.syncTokenWithServer();
   }
 
   void _handleSignOut() {
+    _authStateSub?.cancel();
+    _authStateSub = null;
+    _syncStateSub?.cancel();
+    _syncStateSub = null;
     // Limpiar token FCM del servidor al cerrar sesión
     PushNotificationService.instance.clearServerToken();
+    // Limpiar el stack de navegación para volver a la raíz
+    if (mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
     setState(() => _isAuthenticated = false);
+  }
+
+  /// Escucha la máquina de estados de auth.
+  ///
+  /// - [AuthState.signedOut]: forzar redirect a login (sesión revocada o
+  ///   logout explícito).
+  /// - [AuthState.unsynced]: NO forzar logout. La app sigue funcionando
+  ///   offline; el banner [PersistentSyncBanner] avisa al usuario.
+  /// - [AuthState.synced]: nada que hacer.
+  void _startAuthStateListener() {
+    _authStateSub?.cancel();
+    _syncStateSub?.cancel();
+    try {
+      final authRepo = ServiceLocator.instance.authRepository;
+
+      _syncStateSub = authRepo.watchSyncState().listen((state) {
+        if (state == AuthState.signedOut && _isAuthenticated == true) {
+          debugPrint('[AppRoot] Sesión revocada, forzando re-login');
+          _handleSignOut();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Tu sesión fue revocada. Por favor iniciá sesión nuevamente.',
+                  ),
+                  duration: Duration(seconds: 5),
+                ),
+              );
+            }
+          });
+        }
+        // unsynced y synced: no hace nada acá; el banner se renderiza
+        // independientemente vía PersistentSyncBanner suscripto al stream.
+      });
+
+      // Backwards-compat: si algún consumidor antiguo emite null vía
+      // watchAuthState (signOut explícito), también lo manejamos.
+      _authStateSub = authRepo.watchAuthState().listen((user) {
+        if (user == null && _isAuthenticated == true) {
+          debugPrint('[AppRoot] watchAuthState emitió null (legacy)');
+          _handleSignOut();
+        }
+      });
+    } catch (e) {
+      debugPrint('[AppRoot] Error iniciando auth state listener: $e');
+    }
   }
 
   @override
@@ -151,7 +255,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
 }
 
 /// Widget que provee servicios una vez que están inicializados.
-class _AuthenticatedApp extends StatelessWidget {
+class _AuthenticatedApp extends StatefulWidget {
   const _AuthenticatedApp({
     required this.isAuthenticated,
     required this.onLoginSuccess,
@@ -163,13 +267,81 @@ class _AuthenticatedApp extends StatelessWidget {
   final VoidCallback onSignOut;
 
   @override
+  State<_AuthenticatedApp> createState() => _AuthenticatedAppState();
+}
+
+class _AuthenticatedAppState extends State<_AuthenticatedApp> {
+  SupervisorVisitsViewModel? _supervisorVisitsViewModel;
+  bool _supervisorInitDone = false;
+
+  @override
+  void didUpdateWidget(covariant _AuthenticatedApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Cuando cambia de no-autenticado a autenticado, inicializar tracker
+    if (widget.isAuthenticated && !oldWidget.isAuthenticated) {
+      _initSupervisorTracker();
+    }
+    // Cuando cambia de autenticado a no-autenticado (sign out), limpiar
+    if (!widget.isAuthenticated && oldWidget.isAuthenticated) {
+      _disposeSupervisorTracker();
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isAuthenticated) {
+      _initSupervisorTracker();
+    }
+  }
+
+  Future<void> _initSupervisorTracker() async {
+    if (_supervisorInitDone) return;
+    _supervisorInitDone = true;
+
+    final sl = ServiceLocator.instance;
+    final userResult = await sl.authRepository.getCurrentUser();
+    final user = userResult.when(success: (u) => u, failure: (_) => null);
+
+    if (user == null || !user.isSupervisor) return;
+
+    final tracker = ActiveVisitsTracker(
+      supervisorId: user.id,
+      cuentaIds: user.cuentasAsignadas,
+    );
+    await tracker.start();
+
+    if (!mounted) {
+      tracker.dispose();
+      return;
+    }
+
+    setState(() {
+      _supervisorVisitsViewModel =
+          SupervisorVisitsViewModel(tracker: tracker);
+    });
+  }
+
+  void _disposeSupervisorTracker() {
+    _supervisorVisitsViewModel?.dispose();
+    _supervisorVisitsViewModel = null;
+    _supervisorInitDone = false;
+  }
+
+  @override
+  void dispose() {
+    _disposeSupervisorTracker();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final sl = ServiceLocator.instance;
 
     // Si no está autenticado, solo mostrar LoginView sin providers diferidos
     // (los repos diferidos no están inicializados aún)
-    if (!isAuthenticated) {
-      return LoginView(onLoginSuccess: onLoginSuccess);
+    if (!widget.isAuthenticated) {
+      return LoginView(onLoginSuccess: widget.onLoginSuccess);
     }
 
     // Una vez autenticado, los repos diferidos ya están inicializados
@@ -184,8 +356,71 @@ class _AuthenticatedApp extends StatelessWidget {
         Provider.value(value: sl.syncEngine),
         Provider.value(value: sl.connectivity),
         Provider.value(value: sl.logger),
+        // Supervisor visits (null si no es supervisor o aún no inicializado)
+        ChangeNotifierProvider<SupervisorVisitsViewModel?>.value(
+          value: _supervisorVisitsViewModel,
+        ),
       ],
-      child: HomeView(onSignOut: onSignOut),
+      // Stack: banner arriba (visible solo si AuthState.unsynced) + HomeView.
+      child: Column(
+        children: [
+          PersistentSyncBanner(authRepository: sl.authRepository),
+          Expanded(child: HomeView(onSignOut: widget.onSignOut)),
+        ],
+      ),
+    );
+  }
+}
+
+/// App de error para mostrar cuando falla la inicialización crítica.
+class _ErrorApp extends StatelessWidget {
+  const _ErrorApp({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'GPGustagua - Error',
+      debugShowCheckedModeBanner: false,
+      theme: GustaguaTheme.light,
+      home: Scaffold(
+        backgroundColor: GustaguaColors.error,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(GustaguaSpacing.xl),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  size: 80,
+                  color: Colors.white,
+                ),
+                const SizedBox(height: GustaguaSpacing.xl),
+                const Text(
+                  'Error de Inicialización',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: GustaguaSpacing.lg),
+                Text(
+                  message,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    color: Colors.white,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

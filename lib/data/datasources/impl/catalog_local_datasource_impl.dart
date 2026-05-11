@@ -228,6 +228,20 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     return _productosBox.values.map((m) => m.toEntity()).toList();
   }
 
+  @override
+  Future<void> saveUnidades(List<UnidadMedida> unidades) async {
+    final models = <String, UnidadMedidaModel>{};
+    for (final u in unidades) {
+      models[u.id.toString()] = UnidadMedidaModel.fromEntity(u);
+    }
+    await _unidadesBox.putAll(models);
+  }
+
+  @override
+  Future<List<UnidadMedida>> getUnidades() async {
+    return _unidadesBox.values.map((m) => m.toEntity()).toList();
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // MEDICIONES
   // ══════════════════════════════════════════════════════════════════════════
@@ -309,6 +323,11 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
   @override
   Future<void> deleteItem(int id) async {
     await _productosBox.delete(id.toString());
+  }
+
+  @override
+  Future<void> deleteUnidad(int id) async {
+    await _unidadesBox.delete(id.toString());
   }
 
   @override
@@ -500,6 +519,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         // También limpiar relaciones piscina-propiedad y piscina-tarea
         await _propiedadesPiscinaBox.clear();
         await _tareasPiscinaBox.clear();
+        // Invalidar metadata de catálogos dependientes para forzar fullSync
+        await _syncStateBox.delete('propiedades_piscina');
+        await _syncStateBox.delete('tareas_piscina');
         break;
       case 'propiedades_piscina':
         await _propiedadesPiscinaBox.clear();
@@ -507,10 +529,14 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       case 'propiedades':
         await _propiedadesBox.clear();
         await _propiedadesPiscinaBox.clear();
+        // Invalidar metadata de catálogo dependiente para forzar fullSync
+        await _syncStateBox.delete('propiedades_piscina');
         break;
       case 'tareas':
         await _tareasBox.clear();
         await _tareasPiscinaBox.clear();
+        // Invalidar metadata de catálogo dependiente para forzar fullSync
+        await _syncStateBox.delete('tareas_piscina');
         break;
       case 'tareas_piscina':
         await _tareasPiscinaBox.clear();
@@ -520,6 +546,12 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         await _marcasBox.clear();
         await _categoriasBox.clear();
         await _unidadesBox.clear();
+        // Invalidar metadata de catálogo dependiente para forzar fullSync
+        await _syncStateBox.delete('marcas');
+        await _syncStateBox.delete('unidades_medida');
+        break;
+      case 'unidades_medida':
+        await _unidadesBox.clear();
         break;
       case 'marcas':
         await _marcasBox.clear();
@@ -527,6 +559,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       case 'mediciones':
         await _medicionTiposBox.clear();
         await _propiedadMedicionesBox.clear();
+        // Invalidar metadata de catálogos dependientes para forzar fullSync
+        await _syncStateBox.delete('medicion_tipos');
+        await _syncStateBox.delete('propiedad_mediciones');
         break;
       case 'medicion_tipos':
         await _medicionTiposBox.clear();

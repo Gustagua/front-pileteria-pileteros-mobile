@@ -394,10 +394,10 @@ group('[DELTA] CatalogDeltaService', () {
 ```dart
 group('[QUEUE] Report upload queue', () {
   late HiveReportUploadQueueAdapter queue;
-  late Box<QueueItemModel> box;
+  late Box<ReportQueueItem> box;
   
   setUp(() async {
-    box = await Hive.openBox<QueueItemModel>('test_queue');
+    box = await Hive.openBox<ReportQueueItem>('test_report_queue_modular');
     queue = HiveReportUploadQueueAdapter(box);
   });
   

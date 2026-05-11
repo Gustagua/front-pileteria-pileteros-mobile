@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:gustagua_core/gustagua_core.dart';
+import 'package:http/http.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../infra/logging/logger_port.dart';
 import '../catalog_datasource.dart';
@@ -129,6 +132,21 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
         .toList();
   }
 
+  @override
+  Future<List<PropiedadPiscina>> fetchAllPropiedadesPiscina() async {
+    _logger.debug('fetchAllPropiedadesPiscina: iniciando');
+
+    final response = await _pileteria('propiedades_piscina').select();
+
+    final items = (response as List)
+        .map((json) => PropiedadPiscina.fromJson(json as Map<String, dynamic>))
+        .toList();
+
+    _logger.info('fetchAllPropiedadesPiscina: completado',
+        ctx: {'count': items.length});
+    return items;
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // TAREAS
   // ══════════════════════════════════════════════════════════════════════════
@@ -159,6 +177,21 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
     return (response as List)
         .map((json) => TareaPiscina.fromJson(json as Map<String, dynamic>))
         .toList();
+  }
+
+  @override
+  Future<List<TareaPiscina>> fetchAllTareasPiscina() async {
+    _logger.debug('fetchAllTareasPiscina: iniciando');
+
+    final response = await _pileteria('tareas_piscina').select();
+
+    final items = (response as List)
+        .map((json) => TareaPiscina.fromJson(json as Map<String, dynamic>))
+        .toList();
+
+    _logger.info('fetchAllTareasPiscina: completado',
+        ctx: {'count': items.length});
+    return items;
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -192,6 +225,23 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
         .toList();
 
     _logger.info('fetchItems: completado', ctx: {'count': items.length});
+    return items;
+  }
+
+  @override
+  Future<List<UnidadMedida>> fetchUnidades() async {
+    _logger.debug('fetchUnidades: iniciando');
+
+    final response = await _stock('unidades_medida')
+        .select()
+        .eq('activo', true)
+        .order('nombre');
+
+    final items = (response as List)
+        .map((json) => UnidadMedida.fromJson(json as Map<String, dynamic>))
+        .toList();
+
+    _logger.info('fetchUnidades: completado', ctx: {'count': items.length});
     return items;
   }
 
@@ -309,8 +359,38 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
 
       if (response == null) return null;
       return CatalogVersion.fromJson(response);
-    } catch (e) {
+    } on PostgrestException catch (e) {
+      final code = e.code ?? '';
+      // Errores de auth/permisos (42501, 401) → rethrow para que el caller
+      // pueda distinguir entre "no hay row" y "no hay sesión válida"
+      if (code == '42501' || code == 'PGRST301' || code == '401') {
+        _logger.error('fetchCatalogVersion: error de auth/permisos', ctx: {
+          'catalog': catalog,
+          'code': code,
+          'error': e.message,
+        });
+        rethrow;
+      }
       _logger.error('fetchCatalogVersion: error', ctx: {
+        'catalog': catalog,
+        'code': code,
+        'error': e.toString(),
+      });
+      return null;
+    } on SocketException catch (e) {
+      _logger.warn('fetchCatalogVersion: error de red', ctx: {
+        'catalog': catalog,
+        'error': e.toString(),
+      });
+      rethrow;
+    } on ClientException catch (e) {
+      _logger.warn('fetchCatalogVersion: error de red', ctx: {
+        'catalog': catalog,
+        'error': e.toString(),
+      });
+      rethrow;
+    } catch (e) {
+      _logger.error('fetchCatalogVersion: error inesperado', ctx: {
         'catalog': catalog,
         'error': e.toString(),
       });

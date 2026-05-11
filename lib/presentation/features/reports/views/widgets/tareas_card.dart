@@ -149,6 +149,8 @@ class _TareaItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tarea = viewModel.getTareaById(tareaPiscina.tareaId);
+    final descripcion = tarea?.descripcion?.trim();
+    final nombreTarea = tarea?.nombre ?? 'Tarea #${tareaPiscina.tareaId}';
     final schedulingInfo = viewModel.schedulingService.getProximaFechaDisplay(
       tareaPiscina,
       DateTime.now(),
@@ -164,9 +166,19 @@ class _TareaItem extends StatelessWidget {
         value: viewModel.isTareaCompletada(tareaPiscina.tareaId),
         onChanged: (_) => viewModel.toggleTarea(tareaPiscina.tareaId.toString()),
         title: Text(
-          tarea?.nombre ?? 'Tarea ${tareaPiscina.tareaId}',
+          nombreTarea,
           style: _getTitleStyle(theme),
         ),
+        secondary: (descripcion != null && descripcion.isNotEmpty)
+            ? IconButton(
+                tooltip: 'Ver descripcion',
+                icon: Icon(
+                  Icons.info_outline,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                onPressed: () => _showTaskInfo(context, nombreTarea, descripcion),
+              )
+            : null,
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -184,15 +196,6 @@ class _TareaItem extends StatelessWidget {
                           : theme.colorScheme.onSurfaceVariant,
                   fontWeight:
                       (isOverdue || isCompletedToday) ? FontWeight.w600 : null,
-                ),
-              ),
-            if (tarea?.descripcion != null)
-              Text(
-                tarea!.descripcion!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
           ],
@@ -249,5 +252,27 @@ class _TareaItem extends StatelessWidget {
       );
     }
     return null;
+  }
+
+  void _showTaskInfo(BuildContext context, String nombre, String descripcion) {
+    showDialog<void>(
+      context: context,
+      builder: (context) {
+        final theme = Theme.of(context);
+        return AlertDialog(
+          title: Text(nombre),
+          content: Text(
+            descripcion,
+            style: theme.textTheme.bodyMedium,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cerrar'),
+            ),
+          ],
+        );
+      },
+    );
   }
 }

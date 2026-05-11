@@ -3,17 +3,12 @@
 // Servicio de sincronización en background usando Workmanager.
 // ÚNICO procesador de la cola de uploads - evita race conditions.
 
-import 'dart:async';
-import 'dart:io';
-
 import 'package:hive_flutter/hive_flutter.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../../core/constants/workmanager_ids.dart';
 import '../../data/repositories/signed_upload_image_repository.dart';
-import '../../domain/repositories/image_upload_repository.dart';
-import '../../domain/repositories/queue_repository.dart' as domain;
+import '../edge_functions/edge_functions_service.dart';
 import '../logging/logger_port.dart';
 import '../logging/worker_logger.dart';
 import '../network/connectivity_service.dart';
@@ -22,17 +17,18 @@ import '../storage/adapters/adapters.dart';
 import '../storage/hive_config.dart';
 import '../storage/worker_supabase_client.dart';
 import 'queue/models/add_product_queue_item.dart';
+import 'queue/models/report_queue_item.dart';
 import 'queue/models/visita_queue_item.dart';
 import 'queue/models/stock_usage_queue_item.dart';
 import 'queue/models/notification_retry_item.dart';
 import 'queue/queue_orchestrator.dart';
 import 'queue/queue_status.dart';
 import 'queue/processors/add_product_processor.dart';
+import 'queue/processors/report_processor.dart';
 import 'queue/processors/visita_processor.dart';
 import 'queue/processors/stock_usage_processor.dart';
 import 'queue/processors/notification_processor.dart';
 import 'queue_worker/connectivity_waiter.dart';
-import 'queue_worker/image_uploader.dart';
 
 /// Configuración de sincronización en background.
 class BackgroundSyncConfig {
@@ -52,7 +48,7 @@ class BackgroundSyncConfig {
 }
 
 /// Servicio de sincronización en background usando Workmanager.
-/// 
+///
 /// Este es el ÚNICO procesador de la cola de uploads.
 /// Funciona tanto con la app abierta como cerrada.
 class BackgroundSyncService {
@@ -130,7 +126,7 @@ class BackgroundSyncService {
   }
 
   /// Programa una sincronización única inmediata.
-  /// 
+  ///
   /// Llamar después de encolar un reporte para que se procese pronto.
   Future<void> scheduleImmediateSync() async {
     if (!_isInitialized) {
@@ -219,6 +215,7 @@ void _callbackDispatcher() {
 
 /// Registra los adapters de Hive necesarios para el worker.
 void _registerHiveAdapters() {
+  // Drafts (10-14)
   if (!Hive.isAdapterRegistered(10)) {
     Hive.registerAdapter(ReportDraftModelAdapter());
   }
@@ -233,15 +230,6 @@ void _registerHiveAdapters() {
   }
   if (!Hive.isAdapterRegistered(14)) {
     Hive.registerAdapter(DraftMedicionItemAdapter());
-  }
-  if (!Hive.isAdapterRegistered(15)) {
-    Hive.registerAdapter(QueueItemModelAdapter());
-  }
-  if (!Hive.isAdapterRegistered(17)) {
-    Hive.registerAdapter(QueueItemTypeAdapter());
-  }
-  if (!Hive.isAdapterRegistered(18)) {
-    Hive.registerAdapter(QueueItemStatusAdapter());
   }
   if (!Hive.isAdapterRegistered(19)) {
     Hive.registerAdapter(DraftStatusAdapter());
@@ -263,6 +251,10 @@ void _registerHiveAdapters() {
   if (!Hive.isAdapterRegistered(69)) {
     Hive.registerAdapter(AddProductQueueItemAdapter());
   }
+  // Reportes modular (70)
+  if (!Hive.isAdapterRegistered(70)) {
+    Hive.registerAdapter(ReportQueueItemAdapter());
+  }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -274,25 +266,35 @@ Future<bool> _processReportUploadTask() async {
   try {
     _workerLogger.info('Processing report upload task');
 
-    // 1. Verificar reportes legacy (todavía usa sistema viejo)
-    final queueBox = await Hive.openBox<QueueItemModel>(HiveBoxes.queue);
-    final pendingReports = _getPendingItems(queueBox);
-    _workerLogger.info('Found pending legacy reports', ctx: {'count': pendingReports.length});
-
-    // 2. Inicializar Supabase primero (necesario para orchestrator)
-    final supabase = await WorkerSupabaseClient.initialize();
-    if (supabase == null) {
-      _workerLogger.info('Could not authenticate - skipping all uploads');
-      await queueBox.close();
-      return true; // No es error, simplemente no hay auth
+    // 1. Inicializar Supabase (necesario para todos los processors)
+    final initResult = await WorkerSupabaseClient.initialize();
+    if (initResult is WorkerInitFailure) {
+      if (initResult.reason == WorkerInitFailureReason.noCredentials) {
+        // Sin credenciales: el usuario cerró sesión. Nada que reintentar.
+        _workerLogger.info(
+          'No credentials found - user must log in, skipping retry',
+        );
+        return true; // Cortar retry automático de Workmanager
+      }
+      // Fallo transitorio (red, refresh token caducado): reintentar con backoff
+      _workerLogger.warn('Could not authenticate - will retry later');
+      return false;
     }
+    final supabase = (initResult as WorkerInitSuccess).client;
     _workerLogger.info('Authenticated successfully');
 
-    // 3. Crear orchestrator con todos los processors modulares
+    // 2. Crear orchestrator con todos los processors modulares
+    final imageUploadRepository = SignedUploadImageRepository(
+      edgeFunctions: EdgeFunctionsService(supabase: supabase),
+    );
     final orchestrator = QueueOrchestrator(logger: _workerLogger);
-    
-    // Registrar processors (se procesan en orden de prioridad)
+
     orchestrator.registerAll([
+      ReportProcessor(
+        supabase: supabase,
+        imageUploadRepository: imageUploadRepository,
+        logger: _workerLogger,
+      ),
       AddProductProcessor(supabase: supabase, logger: _workerLogger),
       VisitaProcessor(supabase: supabase, logger: _workerLogger),
       StockUsageProcessor(supabase: supabase, logger: _workerLogger),
@@ -301,26 +303,22 @@ Future<bool> _processReportUploadTask() async {
 
     await orchestrator.initialize();
 
-    // 4. Verificar si hay items pendientes en CUALQUIER cola
-    final hasPendingModular = await orchestrator.hasAnyPending();
-    final totalPending = pendingReports.length + (hasPendingModular ? 1 : 0);
+    // 3. Verificar si hay items pendientes en CUALQUIER cola
+    final hasPending = await orchestrator.hasAnyPending();
 
-    if (totalPending == 0) {
+    if (!hasPending) {
       _workerLogger.info('No pending items in any queue');
-      await queueBox.close();
       await orchestrator.dispose();
       return true;
     }
 
-    // 5. Inicializar notificaciones
+    // 4. Inicializar notificaciones
     await WorkerNotificationService.initialize();
     await WorkerNotificationService.showProgress(
       state: QueueNotificationState.waitingConnection,
-      total: totalPending,
-      pendingCount: totalPending,
     );
 
-    // 6. Esperar conexión
+    // 5. Esperar conexión
     final hasConnection = await ConnectivityWaiter().waitForConnection(
       timeout: const Duration(minutes: 5),
     );
@@ -329,83 +327,20 @@ Future<bool> _processReportUploadTask() async {
       _workerLogger.warn('No connection after timeout, will retry later');
       await WorkerNotificationService.showProgress(
         state: QueueNotificationState.noConnection,
-        pendingCount: totalPending,
       );
-      await queueBox.close();
       await orchestrator.dispose();
       return false;
     }
 
+    // 6. Procesar TODAS las colas con orchestrator
+    await WorkerNotificationService.showProgress(
+      state: QueueNotificationState.uploading,
+    );
+
+    final summaries = await orchestrator.processAll();
+
     var successCount = 0;
     var failedCount = 0;
-
-    // 7. Procesar reportes legacy (si hay)
-    if (pendingReports.isNotEmpty) {
-      final mappingsBox = await Hive.openBox<dynamic>(HiveBoxes.mappings);
-      final imageUploadRepository = _createImageUploadRepository();
-
-      await WorkerNotificationService.showProgress(
-        state: QueueNotificationState.uploading,
-        current: 0,
-        total: totalPending,
-      );
-
-      final completedIds = <String>[];
-      final skippedImages = <SkippedImage>[];
-
-      for (var i = 0; i < pendingReports.length; i++) {
-        final item = pendingReports[i];
-
-        await WorkerNotificationService.showProgress(
-          state: QueueNotificationState.uploading,
-          current: i + 1,
-          total: totalPending,
-        );
-
-        final result = await _processItem(
-          item: item,
-          queueBox: queueBox,
-          mappingsBox: mappingsBox,
-          imageUploadRepository: imageUploadRepository,
-          supabase: supabase,
-          onImagesSkipped: (skipped) => skippedImages.addAll(skipped),
-        );
-
-        switch (result) {
-          case _UploadSuccess(:final remoteId, :final alreadyExists):
-            successCount++;
-            completedIds.add(item.id);
-            _workerLogger.info('Upload success', ctx: {
-              'local_id': item.localId,
-              'remote_id': remoteId,
-              'already_exists': alreadyExists,
-            });
-
-          case _UploadRetryLater():
-            break;
-
-          case _UploadPermanentFailure():
-            failedCount++;
-        }
-      }
-
-      for (final id in completedIds) {
-        await queueBox.delete(id);
-      }
-
-      if (skippedImages.isNotEmpty) {
-        _workerLogger.info('Images were skipped', ctx: {
-          'count': skippedImages.length,
-        });
-      }
-
-      await mappingsBox.close();
-    }
-
-    // 8. Procesar TODAS las colas modulares con orchestrator
-    final summaries = await orchestrator.processAll();
-    
-    // Agregar resultados
     for (final summary in summaries) {
       successCount += summary.successCount;
       failedCount += summary.failureCount;
@@ -414,7 +349,7 @@ Future<bool> _processReportUploadTask() async {
     // Limpiar items completados
     await orchestrator.cleanupAll();
 
-    // 9. Notificación final
+    // 7. Notificación final
     if (successCount > 0 || failedCount > 0) {
       await WorkerNotificationService.showResult(
         successCount: successCount,
@@ -424,8 +359,7 @@ Future<bool> _processReportUploadTask() async {
       await WorkerNotificationService.cancelProgress();
     }
 
-    // 10. Cerrar recursos
-    await queueBox.close();
+    // 8. Cerrar recursos
     await orchestrator.dispose();
 
     _workerLogger.info('Upload complete', ctx: {
@@ -445,295 +379,6 @@ Future<bool> _processReportUploadTask() async {
       errorMessage: 'Error inesperado: $e',
     );
     return false;
-  }
-}
-
-/// Factory para crear el repositorio de imágenes.
-/// Se usa en el worker donde no tenemos acceso al ServiceLocator.
-ImageUploadRepository _createImageUploadRepository() {
-  _workerLogger.info('Usando upload firmado provider-agnóstico', ctx: {
-    'event': 'image_repo_init',
-    'backend': 'signed_upload',
-  });
-  return SignedUploadImageRepository();
-}
-
-/// Obtiene items pendientes de procesar.
-List<QueueItemModel> _getPendingItems(Box<QueueItemModel> box) {
-  final items = <QueueItemModel>[];
-  final now = DateTime.now();
-
-  for (final key in box.keys) {
-    final item = box.get(key);
-    if (item == null) continue;
-
-    // Items pendientes
-    if (item.status == QueueItemStatus.pending) {
-      items.add(item);
-      continue;
-    }
-
-    // Items en retry que ya pueden reintentarse
-    if (item.status == QueueItemStatus.retrying) {
-      final nextRetry = item.nextRetryAt;
-      if (nextRetry == null || nextRetry.isBefore(now)) {
-        items.add(item);
-      }
-    }
-  }
-
-  // Ordenar por createdAt (FIFO)
-  items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-
-  return items;
-}
-
-/// Procesa un item individual de la cola.
-Future<_UploadResult> _processItem({
-  required QueueItemModel item,
-  required Box<QueueItemModel> queueBox,
-  required Box<dynamic> mappingsBox,
-  required ImageUploadRepository imageUploadRepository,
-  required SupabaseClient supabase,
-  void Function(List<SkippedImage>)? onImagesSkipped,
-}) async {
-  try {
-    // Marcar como uploading
-    await _updateItemStatus(queueBox, item, QueueItemStatus.uploading);
-
-    // Validar payload
-    if (item.payload.isEmpty) {
-      await _markItemFailed(queueBox, item, 'Payload vacío');
-      return const _UploadPermanentFailure(reason: 'Payload vacío');
-    }
-
-    // Deserializar payload
-    final payload = domain.ReportUploadPayload.deserialize(item.payload);
-
-    // 1. Subir imágenes usando ImageUploader con repositorio inyectado
-    final imageUploader = ImageUploader(repository: imageUploadRepository);
-    final imageResult = await imageUploader.uploadAll(
-      localPaths: payload.fotosPaths,
-      reportLocalId: payload.localId,
-    );
-
-    // Manejar resultado de imágenes
-    final List<String> imageUrls;
-    switch (imageResult) {
-      case ImageUploadTransientError(:final reason, :final failedPath):
-        // Error transitorio: reintentar todo el item
-        return await _handleTransientError(
-          queueBox,
-          item,
-          'Error subiendo imagen ($failedPath): $reason',
-        );
-      case ImageUploadSuccess(:final urls):
-        imageUrls = urls;
-      case ImageUploadPartialSuccess(:final urls, :final skippedImages):
-        imageUrls = urls;
-        onImagesSkipped?.call(skippedImages);
-    }
-
-    // 2. Enviar via RPC
-    final rpcPayload = _buildRpcPayload(payload, imageUrls);
-
-    final result = await supabase
-        .schema('pileteria')
-        .rpc('submit_reporte', params: rpcPayload);
-
-    final response = result as Map<String, dynamic>;
-
-    if (response['success'] != true) {
-      throw Exception('RPC returned success=false: $response');
-    }
-
-    final remoteId = response['reporte_id'] as int;
-    final alreadyExists = response['already_exists'] as bool? ?? false;
-
-    // 3. Guardar mapeo y marcar completado
-    await mappingsBox.put('report_${item.localId}', remoteId.toString());
-
-    final completed = item.copyWith(
-      status: QueueItemStatus.completed,
-      remoteId: remoteId.toString(),
-      lastAttemptAt: DateTime.now(),
-    );
-    await queueBox.put(item.id, completed);
-
-    // 4. Eliminar imágenes locales ya subidas
-    await _deleteLocalImages(payload.fotosPaths);
-
-    return _UploadSuccess(remoteId: remoteId, alreadyExists: alreadyExists);
-
-  } on SocketException catch (e) {
-    return await _handleTransientError(queueBox, item, 'Sin conexión: $e');
-  } on TimeoutException catch (e) {
-    return await _handleTransientError(queueBox, item, 'Timeout: $e');
-  } on PostgrestException catch (e) {
-    return await _handlePostgrestError(queueBox, item, e);
-  } catch (e) {
-    return await _handleUnknownError(queueBox, item, e.toString());
-  }
-}
-
-/// Construye el payload para la función RPC submit_reporte.
-Map<String, dynamic> _buildRpcPayload(
-  domain.ReportUploadPayload payload,
-  List<String> imageUrls,
-) {
-  return {
-    'p_piscina_id': int.tryParse(payload.piscinaId) ?? 0,
-    'p_client_local_id': payload.localId,
-    'p_estado': _estadoPiscinaToString(payload.estadoPiscina),
-    'p_observaciones': payload.observacionGeneral,
-    'p_realizado_en': payload.fechaVisita.toIso8601String(),
-    // Filtrar medición tipo 6 (estado_piscina) - ahora va en p_estado
-    'p_mediciones': payload.mediciones
-        .where((m) => m.medicionTipoId != 6)
-        .map((m) => {
-              'medicion_tipo_id': m.medicionTipoId,
-              'valor_decimal': m.valorNumerico,
-              'valor_entero': null,
-              'valor_enum': m.valorEnum,
-            })
-        .toList(),
-    'p_tareas': payload.tareas
-        .map((t) => {
-              'tarea_id': int.tryParse(t.tareaId) ?? 0,
-              'observacion': t.observacion,
-            })
-        .toList(),
-    'p_items': payload.productos
-        .map((p) => {
-              'item_id': int.tryParse(p.productoId) ?? 0,
-              'cantidad': p.cantidad,
-              'precio_unitario': null,
-              'marca_snapshot': null,
-            })
-        .toList(),
-    'p_imagenes': imageUrls.map((url) => {'url': url}).toList(),
-  };
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-// ERROR HANDLING
-// ══════════════════════════════════════════════════════════════════════════════
-
-Future<_UploadResult> _handleTransientError(
-  Box<QueueItemModel> queueBox,
-  QueueItemModel item,
-  String error,
-) async {
-  final delay = _calculateBackoff(item.retryCount);
-
-  final updated = item.copyWith(
-    status: QueueItemStatus.retrying,
-    retryCount: item.retryCount + 1,
-    nextRetryAt: DateTime.now().add(delay),
-    lastAttemptAt: DateTime.now(),
-    errorMessage: error,
-  );
-  await queueBox.put(item.id, updated);
-
-  return _UploadRetryLater(reason: error, delay: delay);
-}
-
-Future<_UploadResult> _handlePostgrestError(
-  Box<QueueItemModel> queueBox,
-  QueueItemModel item,
-  PostgrestException e,
-) async {
-  // 409 Conflict: idempotencia (ya existe)
-  if (e.code == '409' || e.message.contains('already exists')) {
-    final completed = item.copyWith(
-      status: QueueItemStatus.completed,
-      lastAttemptAt: DateTime.now(),
-    );
-    await queueBox.put(item.id, completed);
-    return const _UploadSuccess(remoteId: 0, alreadyExists: true);
-  }
-
-  // 401: intentar refresh
-  if (e.code == '401') {
-    try {
-      final refreshed = await WorkerSupabaseClient.refreshSession();
-      if (refreshed) {
-        return await _handleTransientError(queueBox, item, 'Auth refresh');
-      }
-    } catch (_) {}
-    return await _handleTransientError(queueBox, item, 'Auth error');
-  }
-
-  // 400, 404, 422: permanentes
-  if (e.code == '400' || e.code == '404' || e.code == '422') {
-    await _markItemFailed(queueBox, item, e.toString());
-    return _UploadPermanentFailure(reason: e.toString());
-  }
-
-  return await _handleTransientError(queueBox, item, e.toString());
-}
-
-Future<_UploadResult> _handleUnknownError(
-  Box<QueueItemModel> queueBox,
-  QueueItemModel item,
-  String error,
-) async {
-  if (item.retryCount >= item.maxRetries) {
-    await _markItemFailed(queueBox, item, error);
-    return _UploadPermanentFailure(reason: error);
-  }
-  return await _handleTransientError(queueBox, item, error);
-}
-
-Future<void> _updateItemStatus(
-  Box<QueueItemModel> queueBox,
-  QueueItemModel item,
-  QueueItemStatus status,
-) async {
-  final updated = item.copyWith(
-    status: status,
-    lastAttemptAt: DateTime.now(),
-  );
-  await queueBox.put(item.id, updated);
-}
-
-Future<void> _markItemFailed(
-  Box<QueueItemModel> queueBox,
-  QueueItemModel item,
-  String error,
-) async {
-  final failed = item.copyWith(
-    status: QueueItemStatus.failed,
-    lastAttemptAt: DateTime.now(),
-    errorMessage: error,
-  );
-  await queueBox.put(item.id, failed);
-}
-
-Duration _calculateBackoff(int retryCount) {
-  // 30s, 60s, 120s, 240s, 300s (max 5min)
-  const baseSeconds = 30;
-  final multiplier = 1 << retryCount; // 2^retryCount
-  final seconds = (baseSeconds * multiplier).clamp(30, 300);
-  return Duration(seconds: seconds);
-}
-
-/// Elimina las imágenes locales después de subirlas exitosamente.
-Future<void> _deleteLocalImages(List<String> localPaths) async {
-  for (final path in localPaths) {
-    try {
-      final file = File(path);
-      if (await file.exists()) {
-        await file.delete();
-        _workerLogger.debug('Local image deleted', ctx: {'path': path});
-      }
-    } catch (e) {
-      // No es crítico
-      _workerLogger.debug('Error deleting local image', ctx: {
-        'path': path,
-        'error': e.toString(),
-      });
-    }
   }
 }
 
@@ -788,46 +433,4 @@ Future<bool> _processDraftCleanupTask() async {
     _workerLogger.error('Error cleaning drafts', exception: e);
     return false;
   }
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-// UPLOAD RESULT TYPES
-// ══════════════════════════════════════════════════════════════════════════════
-
-sealed class _UploadResult {
-  const _UploadResult();
-}
-
-class _UploadSuccess extends _UploadResult {
-  const _UploadSuccess({required this.remoteId, this.alreadyExists = false});
-  final int remoteId;
-  final bool alreadyExists;
-}
-
-class _UploadRetryLater extends _UploadResult {
-  const _UploadRetryLater({required this.reason, required this.delay});
-  final String reason;
-  final Duration delay;
-}
-
-class _UploadPermanentFailure extends _UploadResult {
-  const _UploadPermanentFailure({required this.reason});
-  final String reason;
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-// HELPERS
-// ══════════════════════════════════════════════════════════════════════════════
-
-/// Convierte el índice numérico de estadoPiscina a string para el enum de la DB.
-/// 0 = muy_malo, 1 = malo, 2 = regular, 3 = bueno, 4 = excelente
-String _estadoPiscinaToString(int? estado) {
-  return switch (estado) {
-    0 => 'muy_malo',
-    1 => 'malo',
-    2 => 'regular',
-    3 => 'bueno',
-    4 => 'excelente',
-    _ => 'regular', // Default
-  };
 }

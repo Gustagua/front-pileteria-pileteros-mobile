@@ -1,79 +1,4 @@
 workflows:
-  gpg_mobile_android_release:
-    name: GPG Mobile Android Release
-    max_build_duration: 120
-    instance_type: mac_mini_m2
-
-    environment:
-      flutter: stable
-      xcode: latest
-      groups:
-        - gpg_mobile_shared
-        - gpg_mobile_android
-      vars:
-        GPG_APP_PATH: apps/pileteria/gpg-mobile
-        GUSTAGUA_ENV: production
-
-    triggering:
-      events:
-        - push
-      branch_patterns:
-        - pattern: production
-          include: true
-      cancel_previous_builds: true
-
-    scripts:
-      - name: Bootstrapping monorepo
-        script: |
-          set -e
-          cd "$CM_BUILD_DIR"
-          dart pub get
-          dart run melos bootstrap
-
-      - name: Configurar firma Android
-        script: |
-          set -e
-          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
-
-          test -n "$CM_KEYSTORE_BASE64"
-          test -n "$CM_KEYSTORE_PASSWORD"
-          test -n "$CM_KEY_ALIAS"
-          test -n "$CM_KEY_PASSWORD"
-
-          echo "$CM_KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
-
-          cat > android/key.properties <<EOF
-          storePassword=$CM_KEYSTORE_PASSWORD
-          keyPassword=$CM_KEY_PASSWORD
-          keyAlias=$CM_KEY_ALIAS
-          storeFile=../upload-keystore.jks
-          EOF
-
-      - name: Build Android App Bundle (AAB)
-        script: |
-          set -e
-          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
-
-          flutter build appbundle --release \
-            --build-number=$PROJECT_BUILD_NUMBER \
-            --dart-define=GUSTAGUA_ENV=$GUSTAGUA_ENV \
-            --dart-define=SUPABASE_URL_STAGING=$SUPABASE_URL_STAGING \
-            --dart-define=SUPABASE_ANON_KEY_STAGING=$SUPABASE_ANON_KEY_STAGING \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY_STAGING=$SUPABASE_PUBLISHABLE_KEY_STAGING \
-            --dart-define=SUPABASE_URL_PROD=$SUPABASE_URL_PROD \
-            --dart-define=SUPABASE_ANON_KEY_PROD=$SUPABASE_ANON_KEY_PROD \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD=$SUPABASE_PUBLISHABLE_KEY_PROD
-
-    artifacts:
-      - apps/pileteria/gpg-mobile/build/app/outputs/bundle/release/*.aab
-      - apps/pileteria/gpg-mobile/build/app/outputs/mapping/release/mapping.txt
-
-    publishing:
-      google_play:
-        credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
-        track: internal
-        submit_as_draft: true
-
   gpg_mobile_ios_release:
     name: GPG Mobile iOS Release
     max_build_duration: 120
@@ -84,72 +9,122 @@ workflows:
       xcode: latest
       cocoapods: default
       groups:
-        - gpg_mobile_shared
-        - gpg_mobile_ios
+        - Supabase
       vars:
         GPG_APP_PATH: apps/pileteria/gpg-mobile
-        BUNDLE_ID: com.gustagua.gpg.gpgMobile
+        BUNDLE_ID: com.gustagua.gpg
         GUSTAGUA_ENV: production
+        IOS_MIN_VERSION: '14.0'
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: com.gustagua.gpg.gpgMobile
+        bundle_identifier: com.gustagua.gpg
 
     triggering:
       events:
-        - push
-      branch_patterns:
-        - pattern: production
+        - tag
+      tag_patterns:
+        - pattern: 'deploy/mobile/gpg-ios@*'
           include: true
       cancel_previous_builds: true
 
     integrations:
-      app_store_connect: codemagic
+      app_store_connect: CodemagicApiKeyV2
+
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+        - $HOME/Library/Caches/CocoaPods
+        - $HOME/.cocoapods/repos
 
     scripts:
-      - name: Bootstrapping monorepo
+      - name: Bootstrap monorepo (core/ui deps)
         script: |
-          set -e
+          set -euo pipefail
           cd "$CM_BUILD_DIR"
           dart pub get
           dart run melos bootstrap
 
-      - name: Preparar proyecto iOS
+      - name: Prepare iOS project
         script: |
-          set -e
+          set -euo pipefail
           cd "$CM_BUILD_DIR/$GPG_APP_PATH"
 
+          flutter pub get
+
+          # Regenerar iconos para asegurar compatibilidad con validaciones de App Store.
+          dart run flutter_launcher_icons
+
+          # Si falta Podfile en repo, regenera scaffolding iOS.
           if [ ! -f ios/Podfile ]; then
             flutter create --platforms=ios .
           fi
 
+          # Forzar target minimo iOS compatible con plugins (ej. workmanager_apple).
+          if grep -q "^# platform :ios" ios/Podfile; then
+            sed -i '' "s/^# platform :ios.*/platform :ios, '$IOS_MIN_VERSION'/" ios/Podfile
+          elif grep -q "^platform :ios" ios/Podfile; then
+            sed -i '' "s/^platform :ios.*/platform :ios, '$IOS_MIN_VERSION'/" ios/Podfile
+          else
+            { echo "platform :ios, '$IOS_MIN_VERSION'"; cat ios/Podfile; } > ios/Podfile.tmp
+            mv ios/Podfile.tmp ios/Podfile
+          fi
+
+          if [ -f ios/Runner.xcodeproj/project.pbxproj ]; then
+            sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 12.0;/IPHONEOS_DEPLOYMENT_TARGET = $IOS_MIN_VERSION;/g" ios/Runner.xcodeproj/project.pbxproj
+          fi
+
+          echo "=== iOS minimum deployment target configured ==="
+          grep -n "platform :ios\|IPHONEOS_DEPLOYMENT_TARGET" ios/Podfile ios/Runner.xcodeproj/project.pbxproj || true
+
           cd ios
-          pod install
+          pod install --repo-update
           cd ..
 
-      - name: Obtener perfiles y certificados
+      - name: Set up Xcode signing with fetched profiles
         script: |
-          set -e
-          keychain initialize
-          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
-          xcode-project use-profiles --project "$CM_BUILD_DIR/$GPG_APP_PATH/ios/Runner.xcodeproj"
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
 
-      - name: Build iOS IPA
+          if [ ! -d ios/Runner.xcodeproj ]; then
+            echo "No se encontró ios/Runner.xcodeproj en $CM_BUILD_DIR/$GPG_APP_PATH"
+            ls -la ios || true
+            exit 1
+          fi
+
+          xcode-project use-profiles --project ios/Runner.xcodeproj
+
+      - name: Build IPA (Flutter)
         script: |
-          set -e
+          set -euo pipefail
           cd "$CM_BUILD_DIR/$GPG_APP_PATH"
 
           flutter build ipa --release \
-            --build-number=$PROJECT_BUILD_NUMBER \
-            --dart-define=GUSTAGUA_ENV=$GUSTAGUA_ENV \
-            --dart-define=SUPABASE_URL_STAGING=$SUPABASE_URL_STAGING \
-            --dart-define=SUPABASE_ANON_KEY_STAGING=$SUPABASE_ANON_KEY_STAGING \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY_STAGING=$SUPABASE_PUBLISHABLE_KEY_STAGING \
-            --dart-define=SUPABASE_URL_PROD=$SUPABASE_URL_PROD \
-            --dart-define=SUPABASE_ANON_KEY_PROD=$SUPABASE_ANON_KEY_PROD \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD=$SUPABASE_PUBLISHABLE_KEY_PROD
+            --build-number="$PROJECT_BUILD_NUMBER" \
+            --export-options-plist="$HOME/export_options.plist" \
+            --dart-define=GUSTAGUA_ENV="$GUSTAGUA_ENV" \
+            --dart-define=SUPABASE_URL_STAGING="$SUPABASE_URL_STAGING" \
+            --dart-define=SUPABASE_ANON_KEY_STAGING="$SUPABASE_ANON_KEY_STAGING" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_STAGING="$SUPABASE_PUBLISHABLE_KEY_STAGING" \
+            --dart-define=SUPABASE_URL_PROD="$SUPABASE_URL_PROD" \
+            --dart-define=SUPABASE_ANON_KEY_PROD="$SUPABASE_ANON_KEY_PROD" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD="$SUPABASE_PUBLISHABLE_KEY_PROD"
+
+          echo "=== Searching generated IPA ==="
+          IPA_PATH="$(find build/ios -type f -name '*.ipa' | head -n 1 || true)"
+
+          if [ -z "$IPA_PATH" ]; then
+            echo "No IPA generated under build/ios"
+            find build/ios -maxdepth 4 -type f | head -n 200 || true
+            exit 1
+          fi
+
+          echo "IPA found at: $IPA_PATH"
+          mkdir -p "$CM_BUILD_DIR/build_artifacts"
+          cp "$IPA_PATH" "$CM_BUILD_DIR/build_artifacts/gpg-mobile.ipa"
+          ls -la "$CM_BUILD_DIR/build_artifacts"
 
     artifacts:
-      - apps/pileteria/gpg-mobile/build/ios/ipa/*.ipa
+      - build_artifacts/*.ipa
       - /tmp/xcodebuild_logs/*.log
 
     publishing:
@@ -158,3 +133,190 @@ workflows:
         submit_to_testflight: true
         beta_groups:
           - Internal Testers
+
+  gpg_mobile_ios_debug_production:
+    name: GPG Mobile iOS Debug (Production Endpoints)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      groups:
+        - Supabase
+      vars:
+        GPG_APP_PATH: apps/pileteria/gpg-mobile
+        BUNDLE_ID: com.gustagua.gpg
+        GUSTAGUA_ENV: production
+        IOS_MIN_VERSION: '14.0'
+      ios_signing:
+        distribution_type: development
+        bundle_identifier: com.gustagua.gpg
+
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+        - $HOME/Library/Caches/CocoaPods
+        - $HOME/.cocoapods/repos
+
+    scripts:
+      - name: Bootstrap monorepo (core/ui deps)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          dart pub get
+          dart run melos bootstrap
+
+      - name: Prepare iOS project
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          flutter pub get
+
+          if [ ! -f ios/Podfile ]; then
+            flutter create --platforms=ios .
+          fi
+
+          if grep -q "^# platform :ios" ios/Podfile; then
+            sed -i '' "s/^# platform :ios.*/platform :ios, '$IOS_MIN_VERSION'/" ios/Podfile
+          elif grep -q "^platform :ios" ios/Podfile; then
+            sed -i '' "s/^platform :ios.*/platform :ios, '$IOS_MIN_VERSION'/" ios/Podfile
+          else
+            { echo "platform :ios, '$IOS_MIN_VERSION'"; cat ios/Podfile; } > ios/Podfile.tmp
+            mv ios/Podfile.tmp ios/Podfile
+          fi
+
+          if [ -f ios/Runner.xcodeproj/project.pbxproj ]; then
+            sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 12.0;/IPHONEOS_DEPLOYMENT_TARGET = $IOS_MIN_VERSION;/g" ios/Runner.xcodeproj/project.pbxproj
+          fi
+
+          echo "=== iOS minimum deployment target configured ==="
+          grep -n "platform :ios\|IPHONEOS_DEPLOYMENT_TARGET" ios/Podfile ios/Runner.xcodeproj/project.pbxproj || true
+
+          cd ios
+          pod install --repo-update
+          cd ..
+
+      - name: Set up Xcode signing with fetched profiles
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          if [ ! -d ios/Runner.xcodeproj ]; then
+            echo "No se encontró ios/Runner.xcodeproj en $CM_BUILD_DIR/$GPG_APP_PATH"
+            ls -la ios || true
+            exit 1
+          fi
+
+          xcode-project use-profiles --project ios/Runner.xcodeproj
+
+      - name: Build IPA (Flutter debug + production env)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          flutter build ipa --debug \
+            --build-number="$PROJECT_BUILD_NUMBER" \
+            --export-options-plist="$HOME/export_options.plist" \
+            --dart-define=GUSTAGUA_ENV="$GUSTAGUA_ENV" \
+            --dart-define=SUPABASE_URL_STAGING="$SUPABASE_URL_STAGING" \
+            --dart-define=SUPABASE_ANON_KEY_STAGING="$SUPABASE_ANON_KEY_STAGING" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_STAGING="$SUPABASE_PUBLISHABLE_KEY_STAGING" \
+            --dart-define=SUPABASE_URL_PROD="$SUPABASE_URL_PROD" \
+            --dart-define=SUPABASE_ANON_KEY_PROD="$SUPABASE_ANON_KEY_PROD" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD="$SUPABASE_PUBLISHABLE_KEY_PROD"
+
+          echo "=== Searching generated IPA ==="
+          IPA_PATH="$(find build/ios -type f -name '*.ipa' | head -n 1 || true)"
+
+          if [ -z "$IPA_PATH" ]; then
+            echo "No IPA generated under build/ios"
+            find build/ios -maxdepth 4 -type f | head -n 200 || true
+            exit 1
+          fi
+
+          echo "IPA found at: $IPA_PATH"
+          mkdir -p "$CM_BUILD_DIR/build_artifacts"
+          cp "$IPA_PATH" "$CM_BUILD_DIR/build_artifacts/gpg-mobile-debug-production.ipa"
+          ls -la "$CM_BUILD_DIR/build_artifacts"
+
+    artifacts:
+      - build_artifacts/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+  gpg_mobile_android_release:
+    name: GPG Mobile Android Release
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+
+    environment:
+      flutter: stable
+      java: 17
+      groups:
+        - Supabase
+      vars:
+        GPG_APP_PATH: apps/pileteria/gpg-mobile
+        GUSTAGUA_ENV: production
+
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'deploy/mobile/gpg-android@*'
+          include: true
+      cancel_previous_builds: true
+
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+        - $HOME/.gradle/caches
+
+    scripts:
+      - name: Bootstrap monorepo (core/ui deps)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          dart pub get
+          dart run melos bootstrap
+
+      - name: Build APK (Flutter)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+
+          flutter pub get
+          dart run flutter_launcher_icons
+
+          flutter build apk --release \
+            --build-number="$PROJECT_BUILD_NUMBER" \
+            --dart-define=GUSTAGUA_ENV="$GUSTAGUA_ENV" \
+            --dart-define=SUPABASE_URL_STAGING="$SUPABASE_URL_STAGING" \
+            --dart-define=SUPABASE_ANON_KEY_STAGING="$SUPABASE_ANON_KEY_STAGING" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_STAGING="$SUPABASE_PUBLISHABLE_KEY_STAGING" \
+            --dart-define=SUPABASE_URL_PROD="$SUPABASE_URL_PROD" \
+            --dart-define=SUPABASE_ANON_KEY_PROD="$SUPABASE_ANON_KEY_PROD" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD="$SUPABASE_PUBLISHABLE_KEY_PROD"
+
+          echo "=== Searching generated APK ==="
+          APK_PATH="$(find build/app -type f -name '*.apk' | head -n 1 || true)"
+
+          if [ -z "$APK_PATH" ]; then
+            echo "No APK generated under build/app"
+            find build/app -maxdepth 4 -type f | head -n 200 || true
+            exit 1
+          fi
+
+          echo "APK found at: $APK_PATH"
+          mkdir -p "$CM_BUILD_DIR/build_artifacts"
+          cp "$APK_PATH" "$CM_BUILD_DIR/build_artifacts/gpg-mobile.apk"
+          ls -la "$CM_BUILD_DIR/build_artifacts"
+
+    artifacts:
+      - build_artifacts/*.apk
+
+    publishing:
+      google_play:
+        credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+        track: internal

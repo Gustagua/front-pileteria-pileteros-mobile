@@ -28,6 +28,8 @@ class SettingsViewModel extends ChangeNotifier {
   final SyncEngine _syncEngine;
   final BackgroundSyncService _backgroundSyncService;
 
+  bool _disposed = false;
+
   AuthUser? _user;
   Map<QueueItemStatus, int> _queueStats = {};
   final Map<String, DateTime?> _catalogDates = {};
@@ -131,8 +133,22 @@ class SettingsViewModel extends ChangeNotifier {
     _isSyncing = true;
     notifyListeners();
 
-    // Invalidar todos los catálogos para forzar fullSync
-    for (final catalog in ['piscinas', 'propiedades', 'tareas', 'items']) {
+    // Invalidar TODOS los catálogos para forzar fullSync.
+    // Incluir catálogos de relación (propiedades_piscina, tareas_piscina, etc.)
+    // que se sincronizan de forma independiente.
+    for (final catalog in [
+      'cuentas',
+      'propiedades',
+      'medicion_tipos',
+      'propiedad_mediciones',
+      'piscinas',
+      'propiedades_piscina',
+      'tareas',
+      'tareas_piscina',
+      'marcas',
+      'unidades_medida',
+      'items',
+    ]) {
       await _catalogRepository.invalidateCatalog(catalog);
     }
 
@@ -146,5 +162,16 @@ class SettingsViewModel extends ChangeNotifier {
   /// Cierra sesión.
   Future<void> signOut() async {
     await _authRepository.signOut();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

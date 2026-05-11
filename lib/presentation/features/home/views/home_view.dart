@@ -8,6 +8,7 @@ import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../widgets/notification_badge.dart';
 import '../../hotels/hotels.dart';
 import '../../notifications/notifications.dart';
+import '../../notifications/viewmodels/supervisor_visits_viewmodel.dart';
 import '../../reports/reports.dart';
 import '../../settings/settings.dart';
 
@@ -136,31 +137,27 @@ class _HomeViewState extends State<HomeView> {
   }
 
   void _navigateToSettings(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ChangeNotifierProvider(
-          create: (_) => SettingsViewModel(
-            authRepository: sl.authRepository,
-            catalogRepository: sl.catalogRepository,
-            queueRepository: sl.queueRepository,
-            syncEngine: sl.syncEngine,
-            backgroundSyncService: sl.backgroundSync,
-          ),
-          child: SettingsView(onSignOut: widget.onSignOut),
-        ),
-      ),
-    );
+    SettingsView.navigateTo(context, onSignOut: widget.onSignOut);
   }
 
   void _navigateToNotifications(BuildContext context) {
+    final supervisorVm = context.read<SupervisorVisitsViewModel?>();
+
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ChangeNotifierProvider(
-          create: (_) => NotificationsViewModel(
-            repository: sl.notificationRepository,
-            syncService: sl.notificationSync,
-            logger: sl.logger,
-          ),
+        builder: (_) => MultiProvider(
+          providers: [
+            ChangeNotifierProvider(
+              create: (_) => NotificationsViewModel(
+                repository: sl.notificationRepository,
+                syncService: sl.notificationSync,
+                logger: sl.logger,
+              ),
+            ),
+            ChangeNotifierProvider<SupervisorVisitsViewModel?>.value(
+              value: supervisorVm,
+            ),
+          ],
           child: const NotificationsListView(),
         ),
       ),

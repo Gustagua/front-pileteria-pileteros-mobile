@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:gustagua_core/gustagua_core.dart';
+import 'package:http/http.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/core/result.dart';
@@ -19,6 +22,10 @@ class CatalogRepositoryImpl implements CatalogRepository {
   final CatalogLocalDataSource _localDataSource;
   final CatalogRemoteDataSource? _remoteDataSource;
   final LoggerPort _logger;
+
+  /// Guard para prevenir syncAll() concurrentes.
+  /// Múltiples callers comparten el mismo Future.
+  Future<Result<void, Failure>>? _activeSyncAll;
 
   /// Obtiene el userId del usuario autenticado.
   String? get _currentUserId => Supabase.instance.client.auth.currentUser?.id;
@@ -206,12 +213,37 @@ class CatalogRepositoryImpl implements CatalogRepository {
     }
   }
 
+  @override
+  Future<Result<List<UnidadMedida>, Failure>> getUnidades() async {
+    try {
+      final unidades = await _localDataSource.getUnidades();
+      return Result.success(unidades);
+    } catch (e) {
+      return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // SYNC
   // ══════════════════════════════════════════════════════════════════════════
 
   @override
   Future<Result<void, Failure>> syncAll() async {
+    // Si ya hay un sync en progreso, compartir el mismo Future
+    if (_activeSyncAll != null) {
+      _logger.debug('syncAll: ya en progreso, esperando sync existente');
+      return _activeSyncAll!;
+    }
+
+    _activeSyncAll = _doSyncAll();
+    try {
+      return await _activeSyncAll!;
+    } finally {
+      _activeSyncAll = null;
+    }
+  }
+
+  Future<Result<void, Failure>> _doSyncAll() async {
     _logger.debug('syncAll: iniciando sync de catálogos', ctx: {
       'hasRemoteDataSource': _remoteDataSource != null,
     });
@@ -230,6 +262,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
       'tareas',
       'tareas_piscina', // Scheduling por piscina (delta)
       'marcas', // Catálogo separado (delta)
+      'unidades_medida',
       'items',
     ];
     int successCount = 0;
@@ -245,6 +278,16 @@ class CatalogRepositoryImpl implements CatalogRepository {
           'catalog': catalog,
           'error': result.error.toString(),
         });
+
+        // Si es error de auth, abortar los catálogos restantes
+        if (result.error is AuthFailure) {
+          _logger.error('syncAll: error de auth, abortando catálogos restantes',
+              ctx: {
+            'failedAt': catalog,
+            'remaining': catalogs.length - catalogs.indexOf(catalog) - 1,
+          });
+          break;
+        }
       } else {
         successCount++;
       }
@@ -351,6 +394,33 @@ class CatalogRepositoryImpl implements CatalogRepository {
         'newVersion': remoteVersion,
       });
       return const Result.success(null);
+    } on SocketException catch (e) {
+      _logger.warn('syncCatalog: error de red', ctx: {
+        'catalog': catalogName,
+        'error': e.toString(),
+      });
+      return Result.failure(NetworkFailure(message: e.toString()));
+    } on ClientException catch (e) {
+      _logger.warn('syncCatalog: error de red', ctx: {
+        'catalog': catalogName,
+        'error': e.toString(),
+      });
+      return Result.failure(NetworkFailure(message: e.toString()));
+    } on PostgrestException catch (e) {
+      // Error de auth/permisos propagado desde fetchCatalogVersion
+      final code = e.code ?? '';
+      _logger.error('syncCatalog: error de auth/permisos', ctx: {
+        'catalog': catalogName,
+        'code': code,
+        'error': e.message,
+      });
+      return Result.failure(
+        AuthFailure(
+          message: 'Sin permisos para sincronizar $catalogName ($code)',
+          code: 'CATALOG_AUTH_ERROR',
+          isExpiredToken: code == 'PGRST301' || code == '401',
+        ),
+      );
     } catch (e) {
       _logger.error('syncCatalog: error', ctx: {
         'catalog': catalogName,
@@ -395,48 +465,11 @@ class CatalogRepositoryImpl implements CatalogRepository {
         }
         final piscinas = await _remoteDataSource!.fetchPiscinas(userId);
         await _localDataSource.savePiscinas(piscinas);
-
-        // Sincronizar propiedades y tareas por piscina
-        for (final piscina in piscinas) {
-          final piscinaId = piscina.id.toString();
-
-          // Propiedades de la piscina
-          final propPiscina =
-              await _remoteDataSource!.fetchPropiedadesByPiscina(piscinaId);
-          await _localDataSource.savePropiedadesPiscina(propPiscina);
-
-          // Tareas de la piscina
-          final tareasPiscina =
-              await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
-          await _localDataSource.saveTareasPiscina(tareasPiscina);
-        }
         break;
       case 'propiedades_piscina':
-        // Full sync para relaciones: recorrer piscinas y bajar relaciones.
-        // Esto se usa cuando no hay lastSync/localVersion para este catálogo.
-        final piscinasLocales = await _localDataSource.getPiscinas();
-        final piscinas = piscinasLocales.isNotEmpty
-            ? piscinasLocales
-            : (userId != null
-                ? await _remoteDataSource!.fetchPiscinas(userId)
-                : <Piscina>[]);
-
-        if (piscinas.isEmpty) {
-          _logger.warn('_fullSync: sin piscinas para propiedades_piscina');
-          return;
-        }
-
-        // Guardar piscinas si vinieron remotas
-        if (piscinasLocales.isEmpty && piscinas.isNotEmpty) {
-          await _localDataSource.savePiscinas(piscinas);
-        }
-
-        for (final piscina in piscinas) {
-          final piscinaId = piscina.id.toString();
-          final rel =
-              await _remoteDataSource!.fetchPropiedadesByPiscina(piscinaId);
-          await _localDataSource.savePropiedadesPiscina(rel);
-        }
+        final propPiscina =
+            await _remoteDataSource!.fetchAllPropiedadesPiscina();
+        await _localDataSource.savePropiedadesPiscina(propPiscina);
         break;
       case 'propiedades':
         final propiedades = await _remoteDataSource!.fetchPropiedades();
@@ -445,39 +478,11 @@ class CatalogRepositoryImpl implements CatalogRepository {
       case 'tareas':
         final tareas = await _remoteDataSource!.fetchTareas();
         await _localDataSource.saveTareas(tareas);
-
-        // También sincronizar tareas_piscina para todas las piscinas locales
-        final piscinasLocales = await _localDataSource.getPiscinas();
-        for (final piscina in piscinasLocales) {
-          final piscinaId = piscina.id.toString();
-          final tareasPiscina =
-              await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
-          await _localDataSource.saveTareasPiscina(tareasPiscina);
-        }
         break;
       case 'tareas_piscina':
-        // Full sync de scheduling por piscina.
-        final piscinasLocales = await _localDataSource.getPiscinas();
-        final piscinas = piscinasLocales.isNotEmpty
-            ? piscinasLocales
-            : (userId != null
-                ? await _remoteDataSource!.fetchPiscinas(userId)
-                : <Piscina>[]);
-
-        if (piscinas.isEmpty) {
-          _logger.warn('_fullSync: sin piscinas para tareas_piscina');
-          return;
-        }
-
-        if (piscinasLocales.isEmpty && piscinas.isNotEmpty) {
-          await _localDataSource.savePiscinas(piscinas);
-        }
-
-        for (final piscina in piscinas) {
-          final piscinaId = piscina.id.toString();
-          final rel = await _remoteDataSource!.fetchTareasByPiscina(piscinaId);
-          await _localDataSource.saveTareasPiscina(rel);
-        }
+        final tareasPiscina =
+            await _remoteDataSource!.fetchAllTareasPiscina();
+        await _localDataSource.saveTareasPiscina(tareasPiscina);
         break;
       case 'marcas':
         final marcas = await _remoteDataSource!.fetchMarcas();
@@ -488,6 +493,10 @@ class CatalogRepositoryImpl implements CatalogRepository {
         await _localDataSource.saveMarcas(marcas);
         final items = await _remoteDataSource!.fetchItems();
         await _localDataSource.saveItems(items);
+        break;
+      case 'unidades_medida':
+        final unidades = await _remoteDataSource!.fetchUnidades();
+        await _localDataSource.saveUnidades(unidades);
         break;
       case 'medicion_tipos':
         final medicionTipos = await _remoteDataSource!.fetchMedicionTipos();
@@ -591,6 +600,17 @@ class CatalogRepositoryImpl implements CatalogRepository {
             final id = change.datos!['id'] as int?;
             if (id != null) {
               await _localDataSource.deleteItem(id);
+            }
+          }
+          break;
+        case 'unidades_medida':
+          if (!isDelete) {
+            final unidad = UnidadMedida.fromJson(change.datos!);
+            await _localDataSource.saveUnidades([unidad]);
+          } else {
+            final id = change.datos!['id'] as int?;
+            if (id != null) {
+              await _localDataSource.deleteUnidad(id);
             }
           }
           break;

@@ -25,27 +25,10 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       _logger.debug('signInWithEmail starting', ctx: {
         'env': EnvironmentConfig.current.name,
         'url': EnvironmentConfig.supabaseUrl,
+        'key_format': EnvironmentConfig.isPublishableKey ? 'sb_publishable' : 'JWT',
       });
-      
-      // Health check antes de intentar login
-      _logger.debug('Running health check');
-      final health = await SupabaseHealthCheck.instance.checkHealth();
-      _logger.debug('Health result', ctx: {
-        'isHealthy': health.isHealthy,
-        'apiReachable': health.apiReachable,
-        'authReachable': health.authReachable,
-        'dbReachable': health.dbReachable,
-      });
-      
-      if (!health.isHealthy) {
-        _logger.warn('Supabase is not healthy', ctx: {
-          'apiReachable': health.apiReachable,
-          'authReachable': health.authReachable,
-          'dbReachable': health.dbReachable,
-        });
-      }
     }
-    
+
     try {
       final response = await _client.auth.signInWithPassword(
         email: email,
@@ -71,10 +54,26 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       if (kDebugMode) {
         _logger.info('Login successful', ctx: {'userId': session.user.id});
       }
-      
+
+      // BUG FIX: si Supabase no retorna refreshToken (null o vacío) la sesión
+      // queda inutilizable: el siguiente setSession('') falla y forzamos
+      // re-login innecesario. Preferimos errorar acá explícitamente para que
+      // el caller lo maneje (mostrar error de servidor) en vez de persistir
+      // credenciales corruptas en WorkerAuthStorage.
+      final refreshToken = session.refreshToken;
+      if (refreshToken == null || refreshToken.isEmpty) {
+        _logger.error('Login response missing refreshToken', ctx: {
+          'user_id': session.user.id,
+          'access_token_present': true,
+        });
+        throw StateError(
+          'Supabase signIn no retornó refreshToken (sesión inválida)',
+        );
+      }
+
       return AuthSession(
         accessToken: session.accessToken,
-        refreshToken: session.refreshToken ?? '',
+        refreshToken: refreshToken,
         userId: session.user.id,
         email: session.user.email ?? email,
         expiresAt: DateTime.fromMillisecondsSinceEpoch(
@@ -89,13 +88,34 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     } on TimeoutException {
       if (kDebugMode) {
         _logger.warn('Timeout after 15s');
+        await _logHealthDiagnostic();
       }
       rethrow;
     } catch (e, st) {
       if (kDebugMode) {
         _logger.error('Login error', exception: e, stackTrace: st);
+        await _logHealthDiagnostic();
       }
       rethrow;
+    }
+  }
+
+  /// Corre el health check sólo en debug y sólo cuando un login falló por
+  /// red/timeout, para dejar contexto en los logs sin pagar la latencia
+  /// del check en el camino feliz de cada login.
+  Future<void> _logHealthDiagnostic() async {
+    try {
+      final health = await SupabaseHealthCheck.instance.checkHealth();
+      _logger.warn('Health diagnostic (post-fail)', ctx: {
+        'isHealthy': health.isHealthy,
+        'apiReachable': health.apiReachable,
+        'authReachable': health.authReachable,
+        'dbReachable': health.dbReachable,
+        'latencyMs': health.latencyMs,
+        'error': health.error,
+      });
+    } catch (_) {
+      // No deberíamos enmascarar el error original con uno de diagnóstico.
     }
   }
 
@@ -128,9 +148,19 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       throw Exception('No se pudo refrescar la sesión');
     }
 
+    final refreshToken = session.refreshToken;
+    if (refreshToken == null || refreshToken.isEmpty) {
+      _logger.error('Refresh response missing refreshToken', ctx: {
+        'user_id': session.user.id,
+      });
+      throw StateError(
+        'Supabase refreshSession no retornó refreshToken',
+      );
+    }
+
     return AuthSession(
       accessToken: session.accessToken,
-      refreshToken: session.refreshToken ?? '',
+      refreshToken: refreshToken,
       userId: session.user.id,
       email: session.user.email ?? '',
       expiresAt: DateTime.fromMillisecondsSinceEpoch(
@@ -144,9 +174,16 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     final session = _client.auth.currentSession;
     if (session == null) return null;
 
+    final refreshToken = session.refreshToken;
+    if (refreshToken == null || refreshToken.isEmpty) {
+      // Sesión activa en SDK pero sin refresh token: tratamos como ausente
+      // para evitar persistir un placeholder vacío que rompa el worker.
+      return null;
+    }
+
     return AuthSession(
       accessToken: session.accessToken,
-      refreshToken: session.refreshToken ?? '',
+      refreshToken: refreshToken,
       userId: session.user.id,
       email: session.user.email ?? '',
       expiresAt: DateTime.fromMillisecondsSinceEpoch(
@@ -161,9 +198,16 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       final session = event.session;
       if (session == null) return null;
 
+      final refreshToken = session.refreshToken;
+      if (refreshToken == null || refreshToken.isEmpty) {
+        // Mismo razonamiento que getCurrentSession: no propagamos sesiones
+        // sin refresh token para evitar guardar credenciales corruptas.
+        return null;
+      }
+
       return AuthSession(
         accessToken: session.accessToken,
-        refreshToken: session.refreshToken ?? '',
+        refreshToken: refreshToken,
         userId: session.user.id,
         email: session.user.email ?? '',
         expiresAt: DateTime.fromMillisecondsSinceEpoch(

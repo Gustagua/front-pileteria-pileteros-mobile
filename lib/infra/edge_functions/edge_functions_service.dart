@@ -50,8 +50,19 @@ class EdgeFunctionsService {
   final LoggerPort? _logger;
 
   SupabaseClient get _client {
-    _supabase ??= Supabase.instance.client;
-    return _supabase!;
+    if (_supabase != null) return _supabase!;
+    // En el main isolate, usar Supabase.instance.client como fallback.
+    // En worker isolates, el cliente debe inyectarse via constructor.
+    try {
+      _supabase = Supabase.instance.client;
+      return _supabase!;
+    } catch (e) {
+      throw StateError(
+        'EdgeFunctionsService: SupabaseClient no fue inyectado y '
+        'Supabase.instance no está inicializado. '
+        'En workers, pasar supabase: client al constructor.',
+      );
+    }
   }
 
   /// Solicita descriptores de upload firmados.

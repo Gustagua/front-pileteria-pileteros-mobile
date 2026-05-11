@@ -9,6 +9,8 @@ import 'package:provider/provider.dart';
 import '../../../../domain/entities/entities.dart';
 import '../../settings/settings.dart';
 import '../viewmodels/notifications_viewmodel.dart';
+import '../viewmodels/supervisor_visits_viewmodel.dart';
+import '../widgets/active_visits_section.dart';
 
 /// Formatea una fecha de forma relativa ("hace 5 minutos", "ayer", etc.)
 String _formatTimeAgo(DateTime dateTime) {
@@ -176,9 +178,7 @@ class _NotificationsListViewState extends State<NotificationsListView> {
           // Botón de configuración
           IconButton(
             icon: const Icon(Icons.settings),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SettingsView()),
-            ),
+            onPressed: () => SettingsView.navigateTo(context),
           ),
         ],
       ),
@@ -297,6 +297,11 @@ class _NotificationsList extends StatelessWidget {
 
     return Column(
       children: [
+        // Sección de visitas activas (solo supervisores)
+        // Se oculta automáticamente si no hay visitas o no hay provider
+        if (context.watch<SupervisorVisitsViewModel?>() != null)
+          const ActiveVisitsSection(),
+
         // Barra de filtros
         _FilterBar(
           selected: priorityFilter,

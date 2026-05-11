@@ -124,7 +124,7 @@ void _registerAdapters() {
   Hive.registerAdapter(TareaModelAdapter());      // typeId: 3
   Hive.registerAdapter(PileteroModelAdapter());   // typeId: 4
   Hive.registerAdapter(ReportDraftModelAdapter()); // typeId: 10
-  Hive.registerAdapter(QueueItemModelAdapter());  // typeId: 11
+  Hive.registerAdapter(ReportQueueItemAdapter()); // typeId: 70
   // ...
 }
 ```
@@ -227,8 +227,8 @@ class ReportDraftModel extends HiveObject {
 ### Queue Item Model
 
 ```dart
-@HiveType(typeId: 11)
-class QueueItemModel extends HiveObject {
+@HiveType(typeId: 70)
+class ReportQueueItem extends HiveObject {
   @HiveField(0)
   final String localId;
   
@@ -373,7 +373,7 @@ class OrphanImagesCleanupWorker {
   Future<void> execute() async {
     final imagesDir = await getApplicationDocumentsDirectory();
     final draftBox = Hive.box<ReportDraftModel>('report_drafts_box');
-    final queueBox = Hive.box<QueueItemModel>('report_queue_box');
+    final queueBox = Hive.box<ReportQueueItem>('report_queue_modular_box');
     
     // Recopilar todas las imágenes referenciadas
     final referencedPaths = <String>{};
@@ -543,7 +543,7 @@ Las imágenes se almacenan en el directorio de cache de la app:
 
 1. **Captura**: Se guarda en cache con nombre `{draftId}_{index}.jpg`
 2. **Draft save**: Path se guarda en `ReportDraftModel.fotosPaths`
-3. **Enqueue**: Paths se copian al `QueueItemModel`
+3. **Enqueue**: Paths se copian al `ReportQueueItem`
 4. **Upload**: Worker sube a Storage, luego elimina archivo local
 5. **Error**: Si falla, imagen se preserva para reintento
 

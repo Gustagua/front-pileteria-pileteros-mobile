@@ -23,14 +23,20 @@ class ImageUploadSuccess extends ImageUploaderResult {
 }
 
 /// Error transitorio (conexión, timeout, servidor caído).
-/// El item completo debe reintentarse.
+/// El item completo debe reintentarse, pero las URLs en [partialUrls]
+/// (imágenes ya subidas exitosamente antes del fallo) NO deben reintentar
+/// — el caller debería persistirlas para idempotencia.
 class ImageUploadTransientError extends ImageUploaderResult {
   const ImageUploadTransientError({
     required this.reason,
     required this.failedPath,
+    this.partialUrls = const [],
   });
   final String reason;
   final String failedPath;
+
+  /// URLs subidas exitosamente antes del fallo (idempotencia en retry).
+  final List<String> partialUrls;
 }
 
 /// Algunas imágenes tuvieron errores definitivos.
@@ -70,18 +76,29 @@ class ImageUploader {
 
   /// Sube todas las imágenes del payload.
   ///
+  /// Si [alreadyUploadedUrls] tiene N URLs, los primeros N elementos de
+  /// [localPaths] se omiten (asumimos que ya se subieron en un intento
+  /// anterior). El resultado mantiene la lista completa de URLs en orden:
+  /// `[...alreadyUploadedUrls, ...newlyUploaded]`.
+  ///
   /// Retorna:
-  /// - [ImageUploadSuccess] si todas se subieron OK
-  /// - [ImageUploadTransientError] si hay error de conexión (reintentar todo)
-  /// - [ImageUploadPartialSuccess] si algunas fallaron definitivamente
+  /// - [ImageUploadSuccess] si todas (las nuevas) se subieron OK.
+  /// - [ImageUploadTransientError] si hay error de conexión. La lista
+  ///   `partialUrls` incluye las URLs viejas + las nuevas exitosas hasta
+  ///   el punto del fallo, para que el caller persista y no las re-suba.
+  /// - [ImageUploadPartialSuccess] si algunas fallaron definitivamente.
   Future<ImageUploaderResult> uploadAll({
     required List<String> localPaths,
     required String reportLocalId,
+    List<String> alreadyUploadedUrls = const [],
   }) async {
-    final urls = <String>[];
+    final urls = List<String>.of(alreadyUploadedUrls);
     final skipped = <SkippedImage>[];
 
-    for (var i = 0; i < localPaths.length; i++) {
+    // Reanudar desde donde quedó: omitir las imágenes ya subidas.
+    final startIndex = alreadyUploadedUrls.length;
+
+    for (var i = startIndex; i < localPaths.length; i++) {
       final localPath = localPaths[i];
 
       final result = await _uploadSingle(
@@ -94,10 +111,12 @@ class ImageUploader {
         case _SingleSuccess(:final url):
           urls.add(url);
         case _SingleTransient(:final reason):
-          // Error transitorio: abortar y reintentar todo
+          // Error transitorio: devolver las URLs subidas hasta acá para
+          // que el caller las persista y no se re-suban en el retry.
           return ImageUploadTransientError(
             reason: reason,
             failedPath: localPath,
+            partialUrls: List.unmodifiable(urls),
           );
         case _SinglePermanent(:final reason):
           // Error definitivo: marcar y continuar

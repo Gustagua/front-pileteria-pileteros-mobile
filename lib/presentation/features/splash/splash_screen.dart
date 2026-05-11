@@ -36,25 +36,46 @@ class _SplashScreenState extends State<SplashScreen> {
 
   Future<void> _runInitialization() async {
     try {
+      // ignore: avoid_print
+      print('[SplashScreen] Starting initialization...');
+
       // Paso 1: Inicialización mínima (Hive crítico + Supabase)
+      // ignore: avoid_print
+      print('[SplashScreen] Step 1: initMinimalForLogin');
       await appInit.initMinimalForLogin();
+      // ignore: avoid_print
+      print('[SplashScreen] Step 1: ✅ Complete');
 
       // Paso 2: Verificar autenticación
+      // ignore: avoid_print
+      print('[SplashScreen] Step 2: checkAuthStatus');
       final isAuth = await appInit.checkAuthStatus();
+      // ignore: avoid_print
+      print('[SplashScreen] Step 2: ✅ isAuth=$isAuth');
 
       // Paso 3: Si está autenticado, inicializar boxes diferidos
       if (isAuth) {
+        // ignore: avoid_print
+        print('[SplashScreen] Step 3: initForHome');
         await appInit.initForHome();
+        // ignore: avoid_print
+        print('[SplashScreen] Step 3: ✅ Complete');
       }
 
       // Paso 4: Solicitar permisos de notificación (no bloquea)
       _requestNotificationPermissions();
 
       // Completar
+      // ignore: avoid_print
+      print('[SplashScreen] Initialization complete, transitioning to ${isAuth ? 'Home' : 'Login'}');
+
       if (mounted) {
         widget.onInitComplete(isAuth);
       }
-    } catch (e) {
+    } catch (e, st) {
+      // ignore: avoid_print
+      print('[SplashScreen] ❌ Initialization FAILED: $e\n$st');
+
       if (mounted) {
         setState(() {
           _hasError = true;

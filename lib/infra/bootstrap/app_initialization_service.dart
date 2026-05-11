@@ -157,23 +157,52 @@ class AppInitializationService {
   Future<void> _initializeFirebase() async {
     try {
       await Firebase.initializeApp();
-      sl.logger.debug('Firebase initialized');
+      sl.logger.info('Firebase initialized successfully', ctx: {
+        'event': 'firebase_init_success',
+      });
     } catch (e) {
       // Ya inicializado (hot reload, etc)
-      if (!e.toString().contains('already initialized')) {
-        sl.logger.warn('Firebase init failed', ctx: {'error': e.toString()});
+      if (e.toString().contains('already initialized')) {
+        sl.logger.debug('Firebase already initialized (hot reload)');
+        return;
       }
+
+      // Error crítico: loguear y continuar en modo degradado
+      sl.logger.error('Firebase initialization FAILED - continuing without push', ctx: {
+        'event': 'firebase_init_error',
+        'error': e.toString(),
+        'impact': 'Push notifications will be disabled',
+      });
+
+      // NO relanzar - continuar sin Firebase (degraded mode)
+      // La app puede funcionar sin push notifications
     }
   }
 
   /// Inicializa push notifications (Firebase Messaging).
   Future<void> _initPushNotifications() async {
     try {
+      // Verificar que Firebase esté disponible primero
+      if (Firebase.apps.isEmpty) {
+        sl.logger.warn('Cannot initialize push notifications: Firebase not initialized', ctx: {
+          'event': 'push_init_skipped',
+          'reason': 'firebase_unavailable',
+        });
+        return;
+      }
+
       await PushNotificationService.instance.initialize();
+      sl.logger.info('Push notifications initialized successfully', ctx: {
+        'event': 'push_init_success',
+      });
     } catch (e) {
       // No es crítico, continuar sin push
       if (_serviceLocatorLoaded) {
-        sl.logger.warn('Push notifications init failed', ctx: {'error': e.toString()});
+        sl.logger.warn('Push notifications init failed - continuing without push', ctx: {
+          'event': 'push_init_error',
+          'error': e.toString(),
+          'impact': 'Push notifications will not work',
+        });
       }
     }
   }
@@ -198,13 +227,21 @@ class AppInitializationService {
     
     final t0 = DateTime.now();
     sl.logger.debug('AppInit: preparing for Home...');
-    
+
+    // Asegurar que el userId esté cacheado (puede no estarlo en login offline-first)
+    if (sl.authRepository.currentUserId == null) {
+      await sl.authRepository.isAuthenticated();
+    }
+
     // Inicializar boxes diferidos
     await sl.initDeferredBoxes();
     
     // Inicializar notificaciones (ya tenemos userId del auth check previo)
     await _initNotificationSync();
-    
+
+    // Sincronizar tokens del SDK al WorkerAuthStorage para background workers
+    sl.authRepository.startTokenSync();
+
     final elapsed = DateTime.now().difference(t0).inMilliseconds;
     sl.logger.info('AppInit: ready for Home', ctx: {
       'event': 'app_init_home_ready',
@@ -217,7 +254,12 @@ class AppInitializationService {
     if (_supabaseLoaded) return;
 
     final t0 = DateTime.now();
-    sl.logger.debug('Initializing Supabase...');
+    final keyFormat = EnvironmentConfig.isPublishableKey ? 'publishable (sb_*)' : 'JWT (eyJ...)';
+    sl.logger.info('Initializing Supabase...', ctx: {
+      'event': 'supabase_init_start',
+      'url': EnvironmentConfig.supabaseUrl,
+      'key_format': keyFormat,
+    });
 
     try {
       await Supabase.initialize(
@@ -225,17 +267,28 @@ class AppInitializationService {
         anonKey: EnvironmentConfig.supabaseAnonKey,
       );
       _supabaseLoaded = true;
+
+      final elapsed = DateTime.now().difference(t0).inMilliseconds;
+      sl.logger.info('Supabase initialized successfully', ctx: {
+        'event': 'supabase_init_success',
+        'duration_ms': elapsed,
+      });
     } catch (e) {
       // Ya inicializado (hot reload, etc)
       if (e.toString().contains('already initialized')) {
         _supabaseLoaded = true;
+        sl.logger.debug('Supabase already initialized (hot reload)');
       } else {
+        // Error crítico - loguear y relanzar
+        sl.logger.error('Supabase initialization FAILED', ctx: {
+          'event': 'supabase_init_error',
+          'error': e.toString(),
+          'url': EnvironmentConfig.supabaseUrl,
+          'impact': 'App cannot function without Supabase',
+        });
         rethrow;
       }
     }
-
-    final elapsed = DateTime.now().difference(t0).inMilliseconds;
-    sl.logger.debug('Supabase initialized in ${elapsed}ms');
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -292,11 +345,16 @@ class AppInitializationService {
     String password, {
     bool skipVerify = false,
   }) async {
-    if (!skipVerify) {
-      final ok = await LusKeyService().verify(password);
-      if (!ok) return;
+    try {
+      if (!skipVerify) {
+        final ok = await LusKeyService().verify(password);
+        if (!ok) return;
+      }
+      await _unlockAfterVerified(password);
+    } on StateError catch (e) {
+      // LUS fue limpiado (signOut) mientras se desbloqueaba en background
+      sl.logger.debug('LUS unlock abortado: $e');
     }
-    await _unlockAfterVerified(password);
   }
 
   Future<void> _unlockAfterVerified(String password) async {
@@ -444,12 +502,36 @@ class AppInitializationService {
   
   Future<void> _doCatalogSync() async {
     final t0 = DateTime.now();
-    
+
     try {
+      // Esperar a que los repos diferidos estén inicializados.
+      // startCatalogSyncInBackground() se dispara antes de initForHome(),
+      // así que _catalogRepository puede no existir aún.
+      for (var i = 0; i < 50 && !sl.isDeferredReady; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      if (!sl.isDeferredReady) {
+        sl.logger.warn('Catalog sync skipped: deferred repos not ready', ctx: {
+          'event': 'catalog_sync_skip_deferred_not_ready',
+        });
+        _catalogSyncStarted = false; // Permitir reintento
+        return;
+      }
+
+      // Validar sesión SDK antes de hacer requests de red.
+      // Sin esto, los requests van como rol anon → 401.
+      final hasSession = await sl.authRepository.ensureValidSdkSession();
+      if (!hasSession) {
+        sl.logger.warn('Catalog sync skipped: no valid SDK session', ctx: {
+          'event': 'catalog_sync_skip_no_session',
+        });
+        return; // No setear _catalogHomeReady - se reintentará
+      }
+
       await sl.catalogRepository.syncAll();
       _catalogHomeReady = true;
       _catalogReportFormReady = true;
-      
+
       final elapsed = DateTime.now().difference(t0).inMilliseconds;
       sl.logger.info('Catalog sync completed', ctx: {
         'event': 'catalog_sync_complete',
@@ -478,13 +560,19 @@ class AppInitializationService {
     }
     
     // Si no, iniciar ahora (caso: se llegó a Home sin pasar por login)
+    final hasSession = await sl.authRepository.ensureValidSdkSession();
+    if (!hasSession) {
+      sl.logger.warn('ensureCatalogsForHome skipped: no valid SDK session');
+      return;
+    }
+
     final t0 = DateTime.now();
     sl.logger.debug('Loading catalogs for Home (sync mode)...');
 
     await sl.catalogRepository.syncAll();
 
     _catalogHomeReady = true;
-    
+
     final elapsed = DateTime.now().difference(t0).inMilliseconds;
     sl.logger.debug('Home catalogs ready in ${elapsed}ms');
   }

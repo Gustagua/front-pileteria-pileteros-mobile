@@ -220,6 +220,27 @@ if ($Environment -eq 'production' -and -not $Release) {
 }
 Write-Host "flutter $($cmdArgs -join ' ')" -ForegroundColor DarkGray
 
+# Para gpg-mobile en local: tunelizar Supabase vía ADB para evitar que el
+# firewall de Windows bloquee 10.0.2.2. Requiere dispositivo/emulador conectado.
+if ($App -eq 'gpg-mobile' -and $Environment -eq 'local') {
+  $adbExe = Get-Command adb -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+  if (-not $adbExe) {
+    # Buscar en ubicaciones comunes cuando adb no está en PATH
+    $candidates = @(
+      "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe",
+      "$env:USERPROFILE\AppData\Local\Android\Sdk\platform-tools\adb.exe",
+      (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Genymobile.scrcpy*" -Recurse -Filter "adb.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName)
+    )
+    $adbExe = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+  }
+  if ($adbExe) {
+    Write-Host "Configurando tunnel ADB para Supabase local (adb reverse tcp:54321 tcp:54321)..." -ForegroundColor DarkGray
+    & $adbExe reverse tcp:54321 tcp:54321 | Out-Null
+  } else {
+    Write-Host '[WARN] adb no encontrado. Tunnel omitido — Supabase local puede no ser alcanzable.' -ForegroundColor Yellow
+  }
+}
+
 Push-Location $fullAppPath
 try {
   & flutter @cmdArgs

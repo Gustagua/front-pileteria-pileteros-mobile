@@ -82,6 +82,9 @@ abstract interface class CatalogRepository {
   /// Obtiene los items (productos) activos.
   Future<Result<List<Item>, Failure>> getItems();
 
+  /// Obtiene las unidades de medida activas.
+  Future<Result<List<UnidadMedida>, Failure>> getUnidades();
+
   // ══════════════════════════════════════════════════════════════════════════
   // SYNC
   // ══════════════════════════════════════════════════════════════════════════

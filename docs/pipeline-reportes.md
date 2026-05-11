@@ -153,14 +153,14 @@ class ReportDraftModel {
 
 > **Nota**: `pileteroId` no se almacena. Se establece en servidor via `auth.uid()`.
 
-### Box: `report_queue_box` (cifrada)
+### Box: `report_queue_modular_box` (cifrada)
 
 ```dart
-class QueueItemModel {
+class ReportQueueItem {
   final String id;               // 'queue_<timestamp>'
   final String localId;          // ID del reporte local
   final String payload;          // JSON serializado de ReportUploadPayload
-  final QueueItemStatus status;
+  final QueueStatus status;
   final int retryCount;
   final int maxRetries;          // Default: 10
   final DateTime? nextRetryAt;   // Para status=retrying

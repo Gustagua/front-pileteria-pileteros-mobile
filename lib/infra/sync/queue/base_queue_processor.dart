@@ -7,10 +7,14 @@
 import 'package:hive/hive.dart';
 
 import '../../logging/logger_port.dart';
+import '../../storage/worker_supabase_client.dart';
 import 'process_result.dart';
 import 'queue_processor.dart';
 import 'queue_retry_policy.dart';
 import 'queue_status.dart';
+
+/// Máximo de intentos de refresh de sesión antes de marcar como failed.
+const _maxSessionRefreshAttempts = 3;
 
 /// Item base de cola.
 ///
@@ -118,7 +122,10 @@ abstract class BaseQueueProcessor<T extends HiveObject>
   /// Por defecto elimina el item de la box.
   Future<void> markCompleted(T item) async {
     if (_box != null) {
-      await _box!.delete(item.key);
+      final key = item is QueueItemMixin
+          ? (item as QueueItemMixin).clientLocalId
+          : item.key;
+      await _box!.delete(key);
     }
   }
 
@@ -188,8 +195,6 @@ abstract class BaseQueueProcessor<T extends HiveObject>
     var failureCount = 0;
     final errors = <String>[];
 
-    _logger.info('Starting processAll', ctx: {'processor': id});
-
     while (true) {
       final result = await processNext();
 
@@ -229,10 +234,13 @@ abstract class BaseQueueProcessor<T extends HiveObject>
       errors: errors,
     );
 
-    _logger.info('Finished processAll', ctx: {
-      'processor': id,
-      'summary': summary.toString(),
-    });
+    // Solo loguear si hubo items procesados
+    if (summary.totalProcessed > 0) {
+      _logger.info('Finished processAll', ctx: {
+        'processor': id,
+        'summary': summary.toString(),
+      });
+    }
 
     return summary;
   }
@@ -342,19 +350,68 @@ abstract class BaseQueueProcessor<T extends HiveObject>
         return ProcessSuccess(alreadyExisted: true, remoteId: existingId);
 
       case QueueRefreshSession(:final reason):
-        // Las subclases pueden sobrescribir este comportamiento
-        // Por defecto, tratamos como retry
+        // Contar intentos previos de refresh para este item
+        final refreshAttempts = mixin.attemptCount;
+
+        if (refreshAttempts >= _maxSessionRefreshAttempts) {
+          _logger.warn('Max session refresh attempts reached', ctx: {
+            'processor': id,
+            'attempts': refreshAttempts,
+          });
+          await updateItemStatus(
+            item,
+            QueueStatus.failed,
+            error: 'Auth session irrecuperable después de '
+                '$_maxSessionRefreshAttempts intentos: $reason',
+            attemptCount: refreshAttempts,
+          );
+          return ProcessFailure(
+            reason: 'Auth session irrecuperable: $reason',
+            shouldNotify: true,
+          );
+        }
+
+        // Intentar refresh real de la sesión
+        final refreshed = await WorkerSupabaseClient.refreshSession();
+        if (refreshed) {
+          _logger.info('Session refreshed, retrying immediately', ctx: {
+            'processor': id,
+          });
+          await updateItemStatus(
+            item,
+            QueueStatus.retrying,
+            error: 'Session refreshed, retrying',
+            attemptCount: mixin.attemptCount + 1,
+            nextRetryAt: DateTime.now().add(const Duration(seconds: 2)),
+          );
+          return ProcessRetry(
+            reason: 'Session refreshed: $reason',
+            nextRetryAt: DateTime.now().add(const Duration(seconds: 2)),
+            attemptCount: mixin.attemptCount + 1,
+          );
+        }
+
+        // Refresh falló - backoff exponencial (30s, 60s, 120s)
+        final backoffSeconds = 30 * (1 << mixin.attemptCount);
+        final delay = Duration(
+          seconds: backoffSeconds.clamp(30, 120),
+        );
+        _logger.warn('Session refresh failed, backing off', ctx: {
+          'processor': id,
+          'backoffSeconds': delay.inSeconds,
+          'attempt': mixin.attemptCount + 1,
+        });
         await updateItemStatus(
           item,
           QueueStatus.retrying,
-          error: 'Session refresh needed: $reason',
-          attemptCount: mixin.attemptCount,
-          nextRetryAt: DateTime.now().add(const Duration(seconds: 5)),
+          error: 'Session refresh failed: $reason',
+          attemptCount: mixin.attemptCount + 1,
+          nextRetryAt: DateTime.now().add(delay),
         );
         return ProcessRetry(
-          reason: reason,
-          nextRetryAt: DateTime.now().add(const Duration(seconds: 5)),
-          attemptCount: mixin.attemptCount,
+          reason: 'Session refresh failed: $reason',
+          nextRetryAt: DateTime.now().add(delay),
+          attemptCount: mixin.attemptCount + 1,
         );
     }
   }

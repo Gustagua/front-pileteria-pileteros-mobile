@@ -145,11 +145,10 @@ AuthException      → RefreshSession o Abort
 
 | Processor | Prioridad | Hive TypeId | Propósito |
 |-----------|-----------|-------------|-----------|
+| ReportProcessor | 1 | 70 | Upload de reportes |
 | VisitaProcessor | 2 | 60 | Entradas/salidas de trabajo |
 | StockUsageProcessor | 3 | 61 | Uso de productos |
 | NotificationProcessor | 10 | 62 | Acciones de notificación (mark read, delete) |
-
-> **Nota:** Los reportes tienen su propia cola legacy que no usa este sistema.
 
 ## Modelo de Datos
 

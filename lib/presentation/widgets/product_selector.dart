@@ -46,6 +46,7 @@ Future<ProductSelection?> showProductSelector({
   required BuildContext context,
   required List<Item> productos,
   required List<Marca> marcas,
+  List<UnidadMedida> unidades = const [],
   String title = 'Agregar Producto',
   String confirmLabel = 'Agregar',
   double defaultCantidad = 1,
@@ -56,6 +57,7 @@ Future<ProductSelection?> showProductSelector({
     builder: (context) => _ProductSelectorSheet(
       productos: productos,
       marcas: marcas,
+      unidades: unidades,
       title: title,
       confirmLabel: confirmLabel,
       defaultCantidad: defaultCantidad,
@@ -67,6 +69,7 @@ class _ProductSelectorSheet extends StatefulWidget {
   const _ProductSelectorSheet({
     required this.productos,
     required this.marcas,
+    required this.unidades,
     required this.title,
     required this.confirmLabel,
     required this.defaultCantidad,
@@ -74,6 +77,7 @@ class _ProductSelectorSheet extends StatefulWidget {
 
   final List<Item> productos;
   final List<Marca> marcas;
+  final List<UnidadMedida> unidades;
   final String title;
   final String confirmLabel;
   final double defaultCantidad;
@@ -85,6 +89,10 @@ class _ProductSelectorSheet extends StatefulWidget {
 class _ProductSelectorSheetState extends State<_ProductSelectorSheet> {
   Item? _productoSeleccionado;
   late TextEditingController _cantidadController;
+
+  Map<int, UnidadMedida> get _unidadesMap {
+    return {for (final u in widget.unidades) u.id: u};
+  }
 
   /// Marca por defecto: "Sin Marca" (primera de la lista o la que tenga id=1).
   Marca get _marcaPorDefecto {
@@ -110,6 +118,12 @@ class _ProductSelectorSheetState extends State<_ProductSelectorSheet> {
   }
 
   bool get _canConfirm => _productoSeleccionado != null;
+
+  String? get _unidadSeleccionada {
+    final unidadId = _productoSeleccionado?.unidadMedidaId;
+    if (unidadId == null) return null;
+    return _unidadesMap[unidadId]?.abreviatura;
+  }
 
   void _confirm() {
     if (!_canConfirm) return;
@@ -178,8 +192,9 @@ class _ProductSelectorSheetState extends State<_ProductSelectorSheet> {
           // Campo de cantidad
           TextFormField(
             controller: _cantidadController,
-            decoration: const InputDecoration(
-              labelText: 'Cantidad',
+            decoration: InputDecoration(
+              labelText:
+                  'Cantidad${_unidadSeleccionada != null ? ' ($_unidadSeleccionada)' : ''}',
               border: OutlineInputBorder(),
             ),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),

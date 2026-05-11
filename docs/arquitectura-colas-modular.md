@@ -50,7 +50,7 @@ El sistema actual tiene la cola de reportes acoplada directamente al `Background
 │           ▼                     ▼                     ▼                 │
 │   ┌────────────────┐    ┌────────────────┐    ┌────────────────┐       │
 │   │   Hive Box     │    │   Hive Box     │    │   Hive Box     │       │
-│   │ QueueItemModel │    │VisitaQueueItem │    │ NotifRetryItem │       │
+│   │ReportQueueItem │    │VisitaQueueItem │    │ NotifRetryItem │       │
 │   └────────────────┘    └────────────────┘    └────────────────┘       │
 │                                                                          │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -562,7 +562,7 @@ void _callbackDispatcher() {
           break;
           
         case WorkmanagerIds.reportUploadTask:
-          // Solo reportes (legacy, para compatibilidad)
+          // Solo reportes
           orchestrator.register(ReportProcessor(supabase: await _getSupabase()));
           break;
           
