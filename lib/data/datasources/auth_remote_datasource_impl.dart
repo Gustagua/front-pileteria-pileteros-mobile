@@ -27,26 +27,8 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         'url': EnvironmentConfig.supabaseUrl,
         'key_format': EnvironmentConfig.isPublishableKey ? 'sb_publishable' : 'JWT',
       });
-      
-      // Health check antes de intentar login
-      _logger.debug('Running health check');
-      final health = await SupabaseHealthCheck.instance.checkHealth();
-      _logger.debug('Health result', ctx: {
-        'isHealthy': health.isHealthy,
-        'apiReachable': health.apiReachable,
-        'authReachable': health.authReachable,
-        'dbReachable': health.dbReachable,
-      });
-      
-      if (!health.isHealthy) {
-        _logger.warn('Supabase is not healthy', ctx: {
-          'apiReachable': health.apiReachable,
-          'authReachable': health.authReachable,
-          'dbReachable': health.dbReachable,
-        });
-      }
     }
-    
+
     try {
       final response = await _client.auth.signInWithPassword(
         email: email,
@@ -106,13 +88,34 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     } on TimeoutException {
       if (kDebugMode) {
         _logger.warn('Timeout after 15s');
+        await _logHealthDiagnostic();
       }
       rethrow;
     } catch (e, st) {
       if (kDebugMode) {
         _logger.error('Login error', exception: e, stackTrace: st);
+        await _logHealthDiagnostic();
       }
       rethrow;
+    }
+  }
+
+  /// Corre el health check sólo en debug y sólo cuando un login falló por
+  /// red/timeout, para dejar contexto en los logs sin pagar la latencia
+  /// del check en el camino feliz de cada login.
+  Future<void> _logHealthDiagnostic() async {
+    try {
+      final health = await SupabaseHealthCheck.instance.checkHealth();
+      _logger.warn('Health diagnostic (post-fail)', ctx: {
+        'isHealthy': health.isHealthy,
+        'apiReachable': health.apiReachable,
+        'authReachable': health.authReachable,
+        'dbReachable': health.dbReachable,
+        'latencyMs': health.latencyMs,
+        'error': health.error,
+      });
+    } catch (_) {
+      // No deberíamos enmascarar el error original con uno de diagnóstico.
     }
   }
 
