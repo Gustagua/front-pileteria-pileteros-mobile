@@ -256,6 +256,7 @@ workflows:
       java: 17
       groups:
         - Supabase
+        - gpg_mobile_android
       vars:
         GPG_APP_PATH: apps/pileteria/gpg-mobile
         GUSTAGUA_ENV: production
@@ -281,7 +282,7 @@ workflows:
           dart pub get
           dart run melos bootstrap
 
-      - name: Build APK (Flutter)
+      - name: Build Android App Bundle (Flutter)
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR/$GPG_APP_PATH"
@@ -289,7 +290,20 @@ workflows:
           flutter pub get
           dart run flutter_launcher_icons
 
-          flutter build apk --release \
+          mkdir -p android
+          if base64 --help 2>/dev/null | grep -q -- '--decode'; then
+            echo "$CM_KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+          else
+            echo "$CM_KEYSTORE_BASE64" | base64 -D > android/upload-keystore.jks
+          fi
+          cat > android/key.properties <<EOF
+          storePassword=$CM_KEYSTORE_PASSWORD
+          keyPassword=$CM_KEY_PASSWORD
+          keyAlias=$CM_KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+
+          flutter build appbundle --release \
             --build-number="$PROJECT_BUILD_NUMBER" \
             --dart-define=GUSTAGUA_ENV="$GUSTAGUA_ENV" \
             --dart-define=SUPABASE_URL_STAGING="$SUPABASE_URL_STAGING" \
@@ -299,22 +313,26 @@ workflows:
             --dart-define=SUPABASE_ANON_KEY_PROD="$SUPABASE_ANON_KEY_PROD" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY_PROD="$SUPABASE_PUBLISHABLE_KEY_PROD"
 
-          echo "=== Searching generated APK ==="
-          APK_PATH="$(find build/app -type f -name '*.apk' | head -n 1 || true)"
+          echo "=== Searching generated AAB ==="
+          AAB_PATH="$(find build/app -type f -name '*.aab' | head -n 1 || true)"
 
-          if [ -z "$APK_PATH" ]; then
-            echo "No APK generated under build/app"
+          if [ -z "$AAB_PATH" ]; then
+            echo "No AAB generated under build/app"
             find build/app -maxdepth 4 -type f | head -n 200 || true
             exit 1
           fi
 
-          echo "APK found at: $APK_PATH"
+          echo "AAB found at: $AAB_PATH"
           mkdir -p "$CM_BUILD_DIR/build_artifacts"
-          cp "$APK_PATH" "$CM_BUILD_DIR/build_artifacts/gpg-mobile.apk"
+          cp "$AAB_PATH" "$CM_BUILD_DIR/build_artifacts/gpg-mobile.aab"
+          if [ -f build/app/outputs/mapping/release/mapping.txt ]; then
+            cp build/app/outputs/mapping/release/mapping.txt "$CM_BUILD_DIR/build_artifacts/mapping.txt"
+          fi
           ls -la "$CM_BUILD_DIR/build_artifacts"
 
     artifacts:
-      - build_artifacts/*.apk
+      - build_artifacts/*.aab
+      - build_artifacts/mapping.txt
 
     publishing:
       google_play:
