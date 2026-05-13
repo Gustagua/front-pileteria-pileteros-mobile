@@ -412,26 +412,35 @@ class ReportDraftService {
     }
   }
 
-  /// Limpia todos los borradores de una cuenta (hoy).
+  /// Limpia los borradores en progreso de una cuenta (hoy).
+  ///
+  /// Solo elimina drafts con status [DraftStatus.inProgress] o [DraftStatus.empty].
+  /// Los drafts [DraftStatus.complete] no se tocan porque son reportes encolados
+  /// para upload — su payload ya está en ReportQueueItem pero conservar el draft
+  /// original permite recuperación ante fallos del worker.
   Future<void> clearCuentaDrafts(String cuentaId) async {
     _logger.debug('clearCuentaDrafts', ctx: {'cuentaId': cuentaId});
     final drafts = getDraftsByCuenta(cuentaId);
-    
-    // Borrar todos los drafts de hoy (los encolados ya están serializados en queue box)
-    final toDelete = drafts.toList();
-    
-    _logger.debug('Found drafts to clear', ctx: {'count': drafts.length});
+
+    final toDelete = drafts
+        .where((d) => d.status != DraftStatus.complete)
+        .toList();
+
+    _logger.debug('Found drafts to clear', ctx: {
+      'total': drafts.length,
+      'toDelete': toDelete.length,
+    });
     for (final draft in toDelete) {
       _logger.debug('Clearing draft', ctx: {
         'localId': draft.localId,
         'status': draft.status.toString(),
       });
     }
-    
+
     for (final draft in toDelete) {
       await deleteDraft(draft.localId);
     }
-    
+
     await _box.flush();
     _logger.debug('Flush complete', ctx: {'remainingDrafts': _box.length});
   }

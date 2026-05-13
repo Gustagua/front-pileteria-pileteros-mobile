@@ -128,6 +128,8 @@ class BackgroundSyncService {
   /// Programa una sincronización única inmediata.
   ///
   /// Llamar después de encolar un reporte para que se procese pronto.
+  /// Usa nombre fijo + ExistingWorkPolicy.replace para que múltiples llamadas
+  /// consecutivas no acumulen decenas de tasks en WorkManager.
   Future<void> scheduleImmediateSync() async {
     if (!_isInitialized) {
       await initialize();
@@ -135,10 +137,12 @@ class BackgroundSyncService {
 
     _logger.info('Scheduling immediate sync');
 
-    // Registrar tarea one-off que se ejecuta lo antes posible
     await Workmanager().registerOneOffTask(
-      '${WorkmanagerIds.reportUploadTask}_immediate_${DateTime.now().millisecondsSinceEpoch}',
+      '${WorkmanagerIds.reportUploadTask}_immediate',
       WorkmanagerIds.reportUploadTask,
+      // KEEP evita cancelar una corrida ya en curso.
+      // Si ya hay una immediate pendiente/ejecutando, se reutiliza esa.
+      existingWorkPolicy: ExistingWorkPolicy.keep,
       constraints: Constraints(
         networkType: NetworkType.connected,
       ),
