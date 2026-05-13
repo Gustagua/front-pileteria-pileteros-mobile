@@ -280,14 +280,21 @@ class QueueRepositoryImpl implements QueueRepository {
   }
 
   @override
-  Future<void> refreshFromDisk() async {
-    // Cerrar el box actual para descartar la cache en memoria...
-    if (_reportQueueBox.isOpen) {
-      await _reportQueueBox.close();
+  Future<Result<void, Failure>> refreshFromDisk() async {
+    try {
+      // Cerrar el box actual para descartar la cache en memoria...
+      if (_reportQueueBox.isOpen) {
+        await _reportQueueBox.close();
+      }
+      // ...y reabrirlo para que Hive lea el estado real del disco.
+      // Necesario cuando WorkManager procesó items en un isolate separado.
+      _reportQueueBox = await Hive.openBox<ReportQueueItem>(
+        HiveBoxes.reportQueue,
+      );
+      return const Result.success(null);
+    } catch (e) {
+      return Result.failure(UnexpectedFailure(message: e.toString()));
     }
-    // ...y reabrirlo para que Hive lea el estado real del disco.
-    // Necesario cuando WorkManager procesó items en un isolate separado.
-    _reportQueueBox = await Hive.openBox<ReportQueueItem>(HiveBoxes.reportQueue);
   }
 
   // ══════════════════════════════════════════════════════════════════════════

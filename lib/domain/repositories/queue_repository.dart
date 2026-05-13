@@ -251,7 +251,7 @@ abstract interface class QueueRepository {
   /// procesar items, cierra su instancia de Hive y persiste en disco.
   /// Este método cierra y reabre el box del main isolate para que
   /// [getQueueStats] refleje el estado real y no datos stale en memoria.
-  Future<void> refreshFromDisk();
+  Future<Result<void, Failure>> refreshFromDisk();
 
   // ══════════════════════════════════════════════════════════════════════════
   // EVENTOS

@@ -140,7 +140,9 @@ class BackgroundSyncService {
     await Workmanager().registerOneOffTask(
       '${WorkmanagerIds.reportUploadTask}_immediate',
       WorkmanagerIds.reportUploadTask,
-      existingWorkPolicy: ExistingWorkPolicy.replace,
+      // KEEP evita cancelar una corrida ya en curso.
+      // Si ya hay una immediate pendiente/ejecutando, se reutiliza esa.
+      existingWorkPolicy: ExistingWorkPolicy.keep,
       constraints: Constraints(
         networkType: NetworkType.connected,
       ),

@@ -1,20 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' hide AuthUser;
 
 import '../../../../domain/repositories/auth_repository.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
-import '../../../../domain/repositories/image_upload_repository.dart';
 import '../../../../domain/repositories/queue_repository.dart';
-import '../../../../infra/logging/logger_port.dart';
 import '../../../../infra/sync/background_sync_service.dart';
-import '../../../../infra/sync/queue/processors/add_product_processor.dart';
-import '../../../../infra/sync/queue/processors/notification_processor.dart';
-import '../../../../infra/sync/queue/processors/report_processor.dart';
-import '../../../../infra/sync/queue/processors/stock_usage_processor.dart';
-import '../../../../infra/sync/queue/processors/visita_processor.dart';
-import '../../../../infra/sync/queue/queue_orchestrator.dart';
 import '../../../../infra/sync/sync_engine.dart';
 
 /// ViewModel para la vista de configuración.
@@ -25,24 +14,12 @@ class SettingsViewModel extends ChangeNotifier {
     required QueueRepository queueRepository,
     required SyncEngine syncEngine,
     required BackgroundSyncService backgroundSyncService,
-    required SupabaseClient supabase,
-    required ImageUploadRepository imageUploadRepository,
-    required LoggerPort logger,
   })  : _authRepository = authRepository,
         _catalogRepository = catalogRepository,
         _queueRepository = queueRepository,
         _syncEngine = syncEngine,
-        _backgroundSyncService = backgroundSyncService,
-        _supabase = supabase,
-        _imageUploadRepository = imageUploadRepository,
-        _logger = logger {
+        _backgroundSyncService = backgroundSyncService {
     _loadData();
-    // Actualizar stats reactivamente cuando el worker modifica la cola.
-    // Esto hace que la vista refleje el estado real sin necesidad de refrescar
-    // manualmente después de que WorkManager procesa items.
-    _queueSub = _queueRepository.watchQueue().listen((_) {
-      if (!_disposed) _loadData();
-    });
   }
 
   final AuthRepository _authRepository;
@@ -50,9 +27,6 @@ class SettingsViewModel extends ChangeNotifier {
   final QueueRepository _queueRepository;
   final SyncEngine _syncEngine;
   final BackgroundSyncService _backgroundSyncService;
-  final SupabaseClient _supabase;
-  final ImageUploadRepository _imageUploadRepository;
-  final LoggerPort _logger;
 
   bool _disposed = false;
 
@@ -62,7 +36,6 @@ class SettingsViewModel extends ChangeNotifier {
   bool _isLoading = true;
   bool _isSyncing = false;
   String? _syncError;
-  StreamSubscription<List<QueueItem>>? _queueSub;
 
   /// Usuario actual.
   AuthUser? get user => _user;
@@ -126,62 +99,17 @@ class SettingsViewModel extends ChangeNotifier {
   /// Útil después de que WorkManager procesó items en background:
   /// cierra y reabre el box de Hive para descartar la cache stale.
   ///
-  /// IMPORTANTE: `refreshFromDisk()` solo es seguro cuando NO hay una
-  /// operación en curso en el main isolate. Los processors de `runQueueNow()`
-  /// comparten la misma instancia de box (Hive cachea por nombre en el
-  /// mismo isolate). Cerrar el box mientras un processor lo usa → HiveError.
-  /// Si hay sync activo, se omite el reload y se leen los datos en memoria
-  /// (que ya son frescos porque el main isolate los acaba de modificar).
+  /// Si el refresh falla (error de Hive), se conserva el estado actual
+  /// y se reporta el error para mostrarlo en UI.
   Future<void> refresh() async {
     if (!_isSyncing) {
-      await _queueRepository.refreshFromDisk();
+      final refreshResult = await _queueRepository.refreshFromDisk();
+      refreshResult.when(
+        success: (_) {},
+        failure: (error) => _syncError = error.message,
+      );
     }
     await _loadData();
-  }
-
-  /// Procesa todas las colas en el main isolate (in-process).
-  ///
-  /// A diferencia de [processQueue] (que agenda WorkManager en background),
-  /// este método ejecuta el [QueueOrchestrator] directamente en el main
-  /// isolate. Beneficios para debug:
-  /// - Logs visibles en la consola de Flutter/VS Code.
-  /// - Stats actualizados inmediatamente al terminar (mismo isolate = mismo box).
-  /// - No depende de constraints de WorkManager (batería, red gestionada).
-  ///
-  /// IMPORTANTE: No llama `orchestrator.dispose()` porque los processors
-  /// comparten los mismos Box<T> que el ServiceLocator. Cerrarlos rompería
-  /// las instancias del main app.
-  Future<void> runQueueNow() async {
-    if (_isSyncing) return;
-
-    _isSyncing = true;
-    _syncError = null;
-    notifyListeners();
-
-    try {
-      final orchestrator = QueueOrchestrator(logger: _logger);
-      orchestrator.registerAll([
-        ReportProcessor(
-          supabase: _supabase,
-          imageUploadRepository: _imageUploadRepository,
-          logger: _logger,
-        ),
-        AddProductProcessor(supabase: _supabase, logger: _logger),
-        VisitaProcessor(supabase: _supabase, logger: _logger),
-        StockUsageProcessor(supabase: _supabase, logger: _logger),
-        NotificationProcessor(supabase: _supabase, logger: _logger),
-      ]);
-
-      await orchestrator.initialize();
-      await orchestrator.processAll();
-      await orchestrator.cleanupAll();
-      // No dispose() — los boxes son compartidos con el main isolate.
-    } catch (e) {
-      _syncError = e.toString();
-    } finally {
-      _isSyncing = false;
-      await _loadData();
-    }
   }
 
   /// Ejecuta sincronización completa: catálogos + cola de uploads.
@@ -282,7 +210,6 @@ class SettingsViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _queueSub?.cancel();
     super.dispose();
   }
 }
