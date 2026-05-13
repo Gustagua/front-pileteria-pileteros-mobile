@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/service_locator.dart';
 import '../viewmodels/settings_viewmodel.dart';
@@ -27,6 +28,9 @@ class SettingsView extends StatelessWidget {
             queueRepository: sl.queueRepository,
             syncEngine: sl.syncEngine,
             backgroundSyncService: sl.backgroundSync,
+            supabase: Supabase.instance.client,
+            imageUploadRepository: sl.imageUploadRepository,
+            logger: sl.logger,
           ),
           child: SettingsView(onSignOut: onSignOut),
         ),
@@ -268,13 +272,21 @@ class SettingsView extends StatelessWidget {
           if (viewModel.pendingReports > 0)
             Padding(
               padding: const EdgeInsets.all(GustaguaSpacing.md),
-              child: SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: viewModel.isSyncing ? null : viewModel.processQueue,
-                  icon: const Icon(Icons.upload),
-                  label: const Text('Procesar cola'),
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: viewModel.isSyncing ? null : viewModel.processQueue,
+                    icon: const Icon(Icons.upload),
+                    label: const Text('Procesar cola (WorkManager)'),
+                  ),
+                  const SizedBox(height: GustaguaSpacing.xs),
+                  FilledButton.icon(
+                    onPressed: viewModel.isSyncing ? null : viewModel.runQueueNow,
+                    icon: const Icon(Icons.play_circle),
+                    label: const Text('Procesar ahora (in-process)'),
+                  ),
+                ],
               ),
             ),
           // Botón para vista de debug
