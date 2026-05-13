@@ -48,12 +48,17 @@ group('[QUEUE] Report upload queue', () { ... });
 | `[VM]` | ViewModels | Estado, lógica presentación |
 | `[WIDGET]` | Widgets | UI tests |
 | `[QUEUE]` | Queue/upload | Cola de reportes |
+| `[IMAGE_UPLOADER]` | Image upload | Subida y clasificación de errores de imágenes |
 | `[DELTA]` | Delta sync | Sincronización de catálogos |
 | `[RT]` | Realtime | Tests de Realtime |
 | `[FALLBACK]` | Fallback workers | Workers de recuperación |
 | `[HIVE]` | Hive storage | Persistencia local |
+| `[AUTH]` | Auth | AuthService, worker tokens, sesión y recovery |
 | `[INT]` | Integration | Tests de integración |
 | `[METRIC]` | Metrics | Instrumentación |
+
+> Aplicar el tag al inicio del `group(...)` o del `test(...)`. Cuando el
+> `group` ya lleva tag, los `test` internos no necesitan repetirlo.
 
 ### Ejecutar por Tag
 
