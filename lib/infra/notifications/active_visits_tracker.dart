@@ -294,7 +294,24 @@ class ActiveVisitsTracker extends ChangeNotifier {
       _logger.debug('Ingresos realtime: $status', ctx: {
         'error': error?.toString(),
       });
+      // Full-sync al reconectar: el WebSocket puede haber perdido eventos
+      // mientras estaba desconectado (ej. cambio WiFi ↔ 4G).
+      if (status == RealtimeSubscribeStatus.subscribed) {
+        unawaited(_resyncOnReconnect());
+      }
     });
+  }
+
+  /// Re-carga visitas del día tras reconexión para recuperar eventos perdidos.
+  Future<void> _resyncOnReconnect() async {
+    if (_disposed) return;
+    try {
+      await _loadTodayVisits();
+    } catch (e) {
+      _logger.error('Error en resync tras reconexión', ctx: {
+        'error': e.toString(),
+      });
+    }
   }
 
   /// Suscribe a INSERT en pileteria.reportes para detectar progreso.
