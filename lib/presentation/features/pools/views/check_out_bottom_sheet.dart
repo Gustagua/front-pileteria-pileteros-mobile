@@ -442,6 +442,17 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
     );
   }
 
+  /// Valida que la hora de salida no sea anterior a la entrada.
+  /// Retorna mensaje de error o `null` si todo está OK.
+  String? _validateSalidaTimestamp(DateTime salida, DateTime? entrada) {
+    if (entrada == null) return null;
+    if (salida.isBefore(entrada)) {
+      return 'La hora de salida no puede ser anterior a la entrada '
+          '(${entrada.hour.toString().padLeft(2, '0')}:${entrada.minute.toString().padLeft(2, '0')}).';
+    }
+    return null;
+  }
+
   Widget _buildStatusRow(
     BuildContext context, {
     required IconData icon,
@@ -472,10 +483,19 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
 
   Future<void> _registrarSalida() async {
     final viewModel = context.read<VisitaViewModel>();
+    final timestamp = _buildTimestamp();
 
-    final success = await viewModel.registrarSalida(
-      timestamp: _buildTimestamp(),
-    );
+    // Validar que la hora elegida no sea anterior a la entrada.
+    final error = _validateSalidaTimestamp(timestamp, viewModel.entradaTimestamp);
+    if (error != null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error), backgroundColor: GustaguaColors.warning),
+      );
+      return;
+    }
+
+    final success = await viewModel.registrarSalida(timestamp: timestamp);
 
     if (success && mounted) {
       Navigator.of(context).pop(true);
