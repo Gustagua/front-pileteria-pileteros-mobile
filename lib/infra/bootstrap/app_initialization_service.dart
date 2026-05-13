@@ -144,11 +144,10 @@ class AppInitializationService {
     try {
       await NotificationService.instance.initialize();
       // También inicializar servicio de notificaciones de cola.
-      // onRetrySync: al tocar la notificación de espera/sin-conexión,
-      // agenda un sync inmediato vía WorkManager.
-      await WorkerNotificationService.initialize(
-        onRetrySync: () => sl.backgroundSync.scheduleImmediateSync(),
-      );
+      // El retry handler se registra más tarde, en _startBackgroundServices,
+      // cuando sl.backgroundSync ya está vivo (el handler también cubre el
+      // cold-start tap si la app fue lanzada desde la notif).
+      await WorkerNotificationService.initialize();
     } catch (e) {
       // No es crítico, continuar sin notificaciones
       if (_serviceLocatorLoaded) {
@@ -426,6 +425,19 @@ class AppInitializationService {
       await sl.backgroundSync.schedulePeriodicSync();
     } catch (e) {
       sl.logger.warn('Failed to schedule periodic background sync', ctx: {
+        'error': e.toString(),
+      });
+    }
+
+    // Registrar handler de tap-to-retry. Si la app fue lanzada por tap en
+    // notif con payload retry, dispara scheduleImmediateSync ahora mismo
+    // (cold-start tap).
+    try {
+      await WorkerNotificationService.setRetryHandler(
+        () => sl.backgroundSync.scheduleImmediateSync(),
+      );
+    } catch (e) {
+      sl.logger.warn('Failed to register notification retry handler', ctx: {
         'error': e.toString(),
       });
     }

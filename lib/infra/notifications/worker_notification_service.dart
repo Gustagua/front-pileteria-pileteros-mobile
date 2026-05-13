@@ -76,18 +76,8 @@ class WorkerNotificationService {
 
   /// Inicializa el servicio de notificaciones.
   /// Seguro llamar múltiples veces (idempotente).
-  ///
-  /// [onRetrySync] - si se provee, la notificación de espera/sin-conexión
-  /// registra un tap handler que llama a este callback para disparar
-  /// scheduleImmediateSync. Solo debe pasarse desde el isolate principal.
-  static Future<void> initialize({
-    Future<void> Function()? onRetrySync,
-  }) async {
-    if (onRetrySync != null) {
-      _onRetrySync = onRetrySync;
-    }
-
-    if (_initialized && _plugin != null && onRetrySync == null) return;
+  static Future<void> initialize() async {
+    if (_initialized && _plugin != null) return;
 
     _plugin ??= FlutterLocalNotificationsPlugin();
 
@@ -105,12 +95,8 @@ class WorkerNotificationService {
 
     await _plugin!.initialize(
       initSettings,
-      onDidReceiveNotificationResponse: _onRetrySync != null
-          ? _handleNotificationResponse
-          : null,
+      onDidReceiveNotificationResponse: _handleNotificationResponse,
     );
-
-    if (_initialized) return;
 
     // Crear canal en Android
     if (Platform.isAndroid) {
@@ -129,6 +115,28 @@ class WorkerNotificationService {
     }
 
     _initialized = true;
+  }
+
+  /// Registra el callback que se ejecuta cuando el usuario toca una
+  /// notificación con payload de retry. Si la app fue lanzada desde una
+  /// notificación de retry mientras estaba cerrada, ejecuta el callback
+  /// inmediatamente (cold-start tap).
+  ///
+  /// Solo debe llamarse desde el isolate principal y después de
+  /// [initialize].
+  static Future<void> setRetryHandler(
+    Future<void> Function() onRetrySync,
+  ) async {
+    _onRetrySync = onRetrySync;
+
+    if (_plugin == null) return;
+
+    final launchDetails = await _plugin!.getNotificationAppLaunchDetails();
+    if (launchDetails?.didNotificationLaunchApp == true &&
+        launchDetails?.notificationResponse?.payload == _retrySyncPayload) {
+      _logger.info('App launched from retry notification — running handler');
+      unawaited(_runRetrySync());
+    }
   }
 
   static void _handleNotificationResponse(NotificationResponse response) {

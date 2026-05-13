@@ -35,6 +35,7 @@ class SettingsViewModel extends ChangeNotifier {
   final Map<String, DateTime?> _catalogDates = {};
   bool _isLoading = true;
   bool _isSyncing = false;
+  String? _syncError;
 
   /// Usuario actual.
   AuthUser? get user => _user;
@@ -50,6 +51,17 @@ class SettingsViewModel extends ChangeNotifier {
 
   /// Si está sincronizando.
   bool get isSyncing => _isSyncing;
+
+  /// Mensaje del último intento de sync fallido (null si el último intento
+  /// fue exitoso o aún no se intentó).
+  String? get syncError => _syncError;
+
+  /// Limpia el último error de sync (para banners/snackbars consumidos).
+  void clearSyncError() {
+    if (_syncError == null) return;
+    _syncError = null;
+    notifyListeners();
+  }
 
   /// Reportes pendientes.
   int get pendingReports => _queueStats[QueueItemStatus.pending] ?? 0;
@@ -90,11 +102,14 @@ class SettingsViewModel extends ChangeNotifier {
     if (_isSyncing) return;
 
     _isSyncing = true;
+    _syncError = null;
     notifyListeners();
 
     try {
       await _syncEngine.syncAll();
       await _backgroundSyncService.scheduleImmediateSync();
+    } catch (e) {
+      _syncError = e.toString();
     } finally {
       _isSyncing = false;
       await _loadData();
@@ -120,10 +135,13 @@ class SettingsViewModel extends ChangeNotifier {
     if (_isSyncing) return;
 
     _isSyncing = true;
+    _syncError = null;
     notifyListeners();
 
     try {
       await _backgroundSyncService.scheduleImmediateSync();
+    } catch (e) {
+      _syncError = e.toString();
     } finally {
       _isSyncing = false;
       await _loadData();
