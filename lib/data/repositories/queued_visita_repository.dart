@@ -57,23 +57,39 @@ class QueuedVisitaRepository implements VisitaRepository {
     if (_localCache.hasVisitaActiva) {
       final cached = _localCache.visitaActiva!;
       if (cached.pileteroId == pileteroId) {
-        _logger.debug('Visita activa desde cache local', ctx: {
-          'visitaId': cached.visitaId,
-          'cuentaNombre': cached.cuentaNombre,
-        });
-        // Crear Visita sintética desde cache
-        return Visita(
-          id: cached.visitaId,
-          entrada: Ingreso(
-            id: cached.visitaId, // Usamos visitaId como placeholder
-            visitaId: cached.visitaId,
-            pileteroId: cached.pileteroId,
-            cuentaId: cached.cuentaId,
-            tipo: IngresoTipo.entrada,
-            timestamp: cached.entradaTimestamp,
-            registradoOffline: true,
-          ),
-        );
+        // Trust-but-verify: si hay conexión, validar que el remoto coincida.
+        // Previene cache fantasma cuando un admin/supervisor cerró la visita
+        // manualmente o cuando el procesamiento offline ya finalizó la visita.
+        try {
+          final remote = await _inner.getVisitaActiva(pileteroId);
+          if (remote == null || remote.id != cached.visitaId) {
+            _logger.warn('Cache desincronizado con remoto; limpiando', ctx: {
+              'cachedVisitaId': cached.visitaId,
+              'remoteVisitaId': remote?.id,
+            });
+            await _localCache.registrarSalida();
+            return remote;
+          }
+          return remote;
+        } catch (e) {
+          // Sin conexión: confiar en cache (modo offline).
+          _logger.debug('Visita activa desde cache local (offline)', ctx: {
+            'visitaId': cached.visitaId,
+            'cuentaNombre': cached.cuentaNombre,
+          });
+          return Visita(
+            id: cached.visitaId,
+            entrada: Ingreso(
+              id: cached.visitaId,
+              visitaId: cached.visitaId,
+              pileteroId: cached.pileteroId,
+              cuentaId: cached.cuentaId,
+              tipo: IngresoTipo.entrada,
+              timestamp: cached.entradaTimestamp,
+              registradoOffline: true,
+            ),
+          );
+        }
       }
     }
 
