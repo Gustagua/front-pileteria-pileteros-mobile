@@ -523,5 +523,69 @@ void main() {
       // El draft completado se elimina (ya está en queue box)
       expect(service.getDraft('3002'), isNull);
     });
+
+    test('clearCuentaDrafts preserva drafts complete de la cuenta', () async {
+      final now = DateTime.now();
+      final emptyKey = service.generateDraftKey('3101');
+      final progressKey = service.generateDraftKey('3102');
+      final completeKey = service.generateDraftKey('3103');
+
+      // Crear 3 drafts para la misma cuenta con estados mixtos.
+      await mockBox.put(
+        emptyKey,
+        ReportDraftModel(
+          localId: emptyKey,
+          piscinaId: '3101',
+          cuentaId: 'cuenta_mix',
+          fechaVisita: now,
+          status: DraftStatus.empty,
+          mediciones: const [],
+          tareas: const [],
+          productos: const [],
+          fotosPaths: const [],
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await mockBox.put(
+        progressKey,
+        ReportDraftModel(
+          localId: progressKey,
+          piscinaId: '3102',
+          cuentaId: 'cuenta_mix',
+          fechaVisita: now,
+          status: DraftStatus.inProgress,
+          mediciones: const [],
+          tareas: const [],
+          productos: const [],
+          fotosPaths: const [],
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await mockBox.put(
+        completeKey,
+        ReportDraftModel(
+          localId: completeKey,
+          piscinaId: '3103',
+          cuentaId: 'cuenta_mix',
+          fechaVisita: now,
+          status: DraftStatus.complete,
+          mediciones: const [],
+          tareas: const [],
+          productos: const [],
+          fotosPaths: const [],
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+
+      await service.clearCuentaDrafts('cuenta_mix');
+
+      expect(mockBox.get(emptyKey), isNull);
+      expect(mockBox.get(progressKey), isNull);
+      expect(mockBox.get(completeKey), isNotNull);
+      expect(mockBox.get(completeKey)!.status, DraftStatus.complete);
+    });
   });
 }

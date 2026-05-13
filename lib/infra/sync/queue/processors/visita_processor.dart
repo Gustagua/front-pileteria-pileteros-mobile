@@ -29,6 +29,10 @@ class VisitaProcessor extends BaseQueueProcessor<VisitaQueueItem> {
 
   final SupabaseClient _supabase;
 
+  /// Items en `processing` por más de este tiempo se consideran "stuck"
+  /// (la app crasheó entre setStatus y el INSERT). Se rescatan a pending.
+  static const _stuckProcessingThreshold = Duration(minutes: 5);
+
   @override
   List<VisitaQueueItem> getPendingItems(Box<VisitaQueueItem> box) {
     final items = <VisitaQueueItem>[];
@@ -50,6 +54,21 @@ class VisitaProcessor extends BaseQueueProcessor<VisitaQueueItem> {
         if (nextRetry == null || nextRetry.isBefore(now)) {
           items.add(item);
         }
+        continue;
+      }
+
+      // Items "stuck" en processing (crash entre setStatus(processing) e INSERT).
+      // El UNIQUE constraint en (visita_id, tipo) garantiza idempotencia
+      // si el INSERT ya había completado: la política de retry trata 23505
+      // como éxito y limpia el item de la cola.
+      if (item.status == QueueStatus.processing) {
+        final processingStart = item.processingStartedAt;
+        if (processingStart != null) {
+          final age = now.difference(processingStart);
+          if (age > _stuckProcessingThreshold) {
+            items.add(item);
+          }
+        }
       }
     }
 
@@ -62,10 +81,16 @@ class VisitaProcessor extends BaseQueueProcessor<VisitaQueueItem> {
   @override
   Future<ProcessResult> processItem(VisitaQueueItem item) async {
     try {
-      // Marcar como procesando
-      await updateItemStatus(item, QueueStatus.processing);
+      // Marcar como procesando y registrar timestamp de inicio
+      await updateItemStatus(
+        item,
+        QueueStatus.processing,
+        processingStartedAt: DateTime.now(),
+      );
 
-      // Enviar a Supabase
+      // Enviar a Supabase. Si el INSERT ya se realizó en un intento previo,
+      // el UNIQUE (visita_id, tipo) en BD lo rechazará con 23505 y la
+      // política de retry lo tratará como éxito (idempotencia).
       await _supabase.schema('pileteria').from('ingresos').insert(
             item.toSupabaseMap(),
           );
@@ -86,12 +111,14 @@ class VisitaProcessor extends BaseQueueProcessor<VisitaQueueItem> {
     String? error,
     int? attemptCount,
     DateTime? nextRetryAt,
+    DateTime? processingStartedAt,
   }) async {
     final updated = item.copyWith(
       status: status,
       lastError: error,
       attemptCount: attemptCount ?? item.attemptCount,
       nextRetryAt: nextRetryAt,
+      processingStartedAt: processingStartedAt,
     );
     await box?.put(item.clientLocalId, updated);
   }

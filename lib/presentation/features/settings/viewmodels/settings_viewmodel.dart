@@ -3,8 +3,8 @@ import 'package:flutter/foundation.dart';
 import '../../../../domain/repositories/auth_repository.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/queue_repository.dart';
-import '../../../../infra/sync/sync_engine.dart';
 import '../../../../infra/sync/background_sync_service.dart';
+import '../../../../infra/sync/sync_engine.dart';
 
 /// ViewModel para la vista de configuración.
 class SettingsViewModel extends ChangeNotifier {
@@ -94,8 +94,23 @@ class SettingsViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Refresca los datos.
-  Future<void> refresh() => _loadData();
+  /// Refresca los datos recargando la cola desde disco.
+  ///
+  /// Útil después de que WorkManager procesó items en background:
+  /// cierra y reabre el box de Hive para descartar la cache stale.
+  ///
+  /// Si el refresh falla (error de Hive), se conserva el estado actual
+  /// y se reporta el error para mostrarlo en UI.
+  Future<void> refresh() async {
+    if (!_isSyncing) {
+      final refreshResult = await _queueRepository.refreshFromDisk();
+      refreshResult.when(
+        success: (_) {},
+        failure: (error) => _syncError = error.message,
+      );
+    }
+    await _loadData();
+  }
 
   /// Ejecuta sincronización completa: catálogos + cola de uploads.
   Future<void> syncAll() async {

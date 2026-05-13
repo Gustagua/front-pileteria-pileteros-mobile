@@ -13,6 +13,7 @@ import '../../domain/repositories/queue_repository.dart';
 import '../../infra/logging/logger_port.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
 import '../../infra/sync/background_sync_service.dart';
+import '../../infra/storage/hive_config.dart';
 import '../../infra/sync/queue/models/report_queue_item.dart';
 import '../../infra/sync/queue/queue_status.dart' as modular;
 
@@ -33,7 +34,8 @@ class QueueRepositoryImpl implements QueueRepository {
 
   final Box<ReportDraftModel> _draftsBox;
   final BackgroundSyncService _backgroundSyncService;
-  final Box<ReportQueueItem> _reportQueueBox;
+  // No es final — refreshFromDisk() necesita reasignar tras cerrar y reabrir.
+  Box<ReportQueueItem> _reportQueueBox;
   final LoggerPort _logger;
 
   /// Controllers para streams reactivos.
@@ -272,6 +274,24 @@ class QueueRepositoryImpl implements QueueRepository {
       });
 
       return Result.success(count);
+    } catch (e) {
+      return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
+  }
+
+  @override
+  Future<Result<void, Failure>> refreshFromDisk() async {
+    try {
+      // Cerrar el box actual para descartar la cache en memoria...
+      if (_reportQueueBox.isOpen) {
+        await _reportQueueBox.close();
+      }
+      // ...y reabrirlo para que Hive lea el estado real del disco.
+      // Necesario cuando WorkManager procesó items en un isolate separado.
+      _reportQueueBox = await Hive.openBox<ReportQueueItem>(
+        HiveBoxes.reportQueue,
+      );
+      return const Result.success(null);
     } catch (e) {
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }

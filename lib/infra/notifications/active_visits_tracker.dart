@@ -105,6 +105,7 @@ class ActiveVisitsTracker extends ChangeNotifier {
   RealtimeChannel? _ingresosChannel;
   RealtimeChannel? _reportesChannel;
   bool _disposed = false;
+  bool _initialSubscribeSeen = false;
 
   /// Visitas activas (en curso).
   List<ActiveVisitState> get activeVisits => _visits.values
@@ -294,7 +295,29 @@ class ActiveVisitsTracker extends ChangeNotifier {
       _logger.debug('Ingresos realtime: $status', ctx: {
         'error': error?.toString(),
       });
+      // Full-sync al reconectar: el WebSocket puede haber perdido eventos
+      // mientras estaba desconectado (ej. cambio WiFi ↔ 4G).
+      // Saltear el primer evento subscribed para evitar resync duplicado.
+      if (status == RealtimeSubscribeStatus.subscribed) {
+        if (!_initialSubscribeSeen) {
+          _initialSubscribeSeen = true;
+        } else {
+          unawaited(_resyncOnReconnect());
+        }
+      }
     });
+  }
+
+  /// Re-carga visitas del día tras reconexión para recuperar eventos perdidos.
+  Future<void> _resyncOnReconnect() async {
+    if (_disposed) return;
+    try {
+      await _loadTodayVisits();
+    } catch (e) {
+      _logger.error('Error en resync tras reconexión', ctx: {
+        'error': e.toString(),
+      });
+    }
   }
 
   /// Suscribe a INSERT en pileteria.reportes para detectar progreso.
