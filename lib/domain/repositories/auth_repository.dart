@@ -64,6 +64,10 @@ abstract interface class AuthRepository {
   /// Estado actual (sincrono, para inicialización).
   AuthState get syncState;
 
+  /// Razón del estado actual de autenticación.
+  /// Útil para mostrar UI específica (ej: botón de re-login si workerTokenRevoked).
+  AuthStateReason get syncStateReason;
+
   // ══════════════════════════════════════════════════════════════════════════
   // AUTH
   // ══════════════════════════════════════════════════════════════════════════

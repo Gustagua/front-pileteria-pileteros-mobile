@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../../../domain/repositories/auth_repository.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../widgets/notification_badge.dart';
 import '../../hotels/hotels.dart';
@@ -31,14 +35,41 @@ class _HomeViewState extends State<HomeView> {
   String _greetingName = 'Piletero';
   int _pendingDraftsCount = 0;
   bool _hasActiveSession = false;
+  bool _needsRelogin = false;
+  StreamSubscription<AuthState>? _authStateSub;
 
   @override
   void initState() {
     super.initState();
     _loadGreetingName();
     _loadDraftCount();
+    _checkAuthState();
     // Cargar catálogos necesarios para Home en background
     appInit.ensureCatalogsForHome();
+  }
+
+  @override
+  void dispose() {
+    _authStateSub?.cancel();
+    super.dispose();
+  }
+
+  void _checkAuthState() {
+    final authRepo = sl.authRepository;
+    // Verificar si necesita re-login (worker token revocado)
+    if (authRepo.syncState == AuthState.unsynced &&
+        authRepo.syncStateReason == AuthStateReason.workerTokenRevoked) {
+      setState(() => _needsRelogin = true);
+    }
+
+    // Escuchar cambios para actualizar el estado
+    _authStateSub = authRepo.watchSyncState().listen((state) {
+      if (mounted) {
+        final needsRelogin = state == AuthState.unsynced &&
+            authRepo.syncStateReason == AuthStateReason.workerTokenRevoked;
+        setState(() => _needsRelogin = needsRelogin);
+      }
+    });
   }
 
   Future<void> _loadGreetingName() async {
@@ -91,6 +122,12 @@ class _HomeViewState extends State<HomeView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Banner de re-login si el worker token fue revocado
+              if (_needsRelogin) ...[
+                _ReloginBanner(onRelogin: () => widget.onSignOut?.call()),
+                const SizedBox(height: 16),
+              ],
+
               // Tarjeta de bienvenida
               _WelcomeCard(name: _greetingName),
 
@@ -348,6 +385,64 @@ class _ActionCardWithBadge extends StatelessWidget {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Banner de re-login cuando el worker token fue revocado.
+class _ReloginBanner extends StatelessWidget {
+  const _ReloginBanner({required this.onRelogin});
+
+  final VoidCallback onRelogin;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return AdaptiveCard(
+      margin: EdgeInsets.zero,
+      color: Colors.orange.shade50,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                color: Colors.orange.shade700,
+                size: 24,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Sesión expirada',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: Colors.orange.shade900,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Tu sesión ha expirado. Puedes seguir trabajando en modo offline, pero necesitás volver a iniciar sesión para sincronizar.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: Colors.orange.shade800,
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: AdaptiveButton(
+              text: 'Iniciar sesión',
+              onPressed: onRelogin,
+              variant: ButtonVariant.filled,
+              size: ButtonSize.medium,
+            ),
+          ),
         ],
       ),
     );

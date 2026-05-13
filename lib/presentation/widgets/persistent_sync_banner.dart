@@ -3,6 +3,8 @@
 // Banner persistente que se muestra cuando el AuthRepository está en
 // estado AuthState.unsynced. Permite al usuario reintentar manualmente.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
@@ -30,13 +32,20 @@ class PersistentSyncBanner extends StatefulWidget {
 class _PersistentSyncBannerState extends State<PersistentSyncBanner> {
   late AuthState _state = widget.authRepository.syncState;
   bool _retrying = false;
+  StreamSubscription<AuthState>? _syncStateSub;
 
   @override
   void initState() {
     super.initState();
-    widget.authRepository.watchSyncState().listen((state) {
+    _syncStateSub = widget.authRepository.watchSyncState().listen((state) {
       if (mounted) setState(() => _state = state);
     });
+  }
+
+  @override
+  void dispose() {
+    _syncStateSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _retry() async {

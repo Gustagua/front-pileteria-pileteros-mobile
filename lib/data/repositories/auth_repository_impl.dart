@@ -18,6 +18,18 @@ import '../../infra/logging/logger_port.dart';
 import '../../infra/storage/worker_auth_storage.dart';
 import '../datasources/auth_datasource.dart';
 
+/// Resultado del intento de recovery vía worker token.
+enum _RecoveryResult {
+  /// Recovery exitoso, sesión restaurada.
+  success,
+
+  /// Recovery falló por error transitorio (red, timeout, etc).
+  transientFailure,
+
+  /// Recovery falló por error permanente (worker token revocado/inválido).
+  permanentFailure,
+}
+
 /// Implementación de AuthRepository.
 class AuthRepositoryImpl implements AuthRepository {
   AuthRepositoryImpl({
@@ -42,6 +54,7 @@ class AuthRepositoryImpl implements AuthRepository {
   final _authStateController = StreamController<AuthUser?>.broadcast();
   final _syncStateController = StreamController<AuthState>.broadcast();
   AuthState _currentSyncState = AuthState.synced;
+  AuthStateReason _currentSyncStateReason = AuthStateReason.noSession;
 
   // Caché del userId para acceso síncrono
   String? _cachedUserId;
@@ -149,13 +162,15 @@ class AuthRepositoryImpl implements AuthRepository {
   /// Recovery flow:
   ///   1. Si hay worker token guardado → intentar canjearlo y restaurar SDK.
   ///   2. Si recovery exitoso → emitir [AuthState.synced].
-  ///   3. Si recovery falla con error permanente → [AuthState.signedOut].
+  ///   3. Si recovery falla con error permanente (worker token revocado) →
+  ///      [AuthState.unsynced] con reason workerTokenRevoked (NO signedOut).
   ///   4. Si recovery falla con error transitorio → [AuthState.unsynced].
   Future<void> _handleSessionLossWithRecovery({
     required AuthStateReason reason,
   }) async {
-    final recovered = await _attemptRecovery();
-    if (recovered) {
+    final recoveryResult = await _attemptRecovery();
+
+    if (recoveryResult == _RecoveryResult.success) {
       _logger.info('Sesión recuperada vía worker token', ctx: {
         'reason': reason.name,
       });
@@ -163,16 +178,26 @@ class AuthRepositoryImpl implements AuthRepository {
       return;
     }
 
-    // Recovery falló. Decidir si signedOut (permanente) o unsynced (transitorio).
-    // Por seguridad asumimos transitorio salvo que el caller específicamente
-    // indique [refreshRejected] o [userSignOut].
-    final isPermanent = reason == AuthStateReason.refreshRejected ||
+    // Recovery falló. Decidir entre unsynced (mantener offline) o signedOut
+    // (forzar re-login). Solo forzamos signedOut si el usuario hizo logout
+    // explícito o el refresh fue rechazado explícitamente por el servidor.
+    // Worker token revocado → unsynced con indicador especial para UI.
+    final shouldForceSignOut = reason == AuthStateReason.refreshRejected ||
         reason == AuthStateReason.userSignOut;
 
-    if (isPermanent) {
+    if (shouldForceSignOut) {
       await _hardSignOut();
       _emitSyncState(AuthState.signedOut, reason);
+    } else if (recoveryResult == _RecoveryResult.permanentFailure) {
+      // Worker token revocado/inválido → mantener offline pero marcar
+      // que requiere re-login del usuario.
+      _logger.warn(
+        'Worker token revocado, manteniendo modo offline con prompt de re-login',
+        ctx: {'reason': reason.name},
+      );
+      _emitSyncState(AuthState.unsynced, AuthStateReason.workerTokenRevoked);
     } else {
+      // Error transitorio → modo offline normal.
       _logger.warn(
         'Recovery falló pero podría ser transitorio. Manteniendo modo offline.',
         ctx: {'reason': reason.name},
@@ -182,7 +207,6 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   /// Intenta recuperar la sesión usando el worker token.
-  /// Retorna true si se restauró exitosamente.
   ///
   /// El access token devuelto es un JWT firmado (stateless), así que no
   /// hay `refresh_token` ni session row asociada en el SDK. Lo inyectamos
@@ -193,12 +217,12 @@ class AuthRepositoryImpl implements AuthRepository {
   /// Limitación documentada: `Supabase.instance.client.auth.currentSession`
   /// queda `null` después de un recovery. Los callers deben preferir
   /// `AuthRepository.currentUserId` antes que leer directo del SDK.
-  Future<bool> _attemptRecovery() async {
+  Future<_RecoveryResult> _attemptRecovery() async {
     try {
       final workerStored = await WorkerAuthStorage.getWorkerToken();
       if (workerStored == null || workerStored.isExpired) {
         _logger.debug('Recovery: no worker token disponible o expirado');
-        return false;
+        return _RecoveryResult.transientFailure;
       }
 
       final exchanged = await _workerTokenClient.exchangeWorkerToken(
@@ -206,7 +230,7 @@ class AuthRepositoryImpl implements AuthRepository {
       );
 
       _applyWorkerAccessToken(exchanged);
-      return true;
+      return _RecoveryResult.success;
     } on WorkerTokenException catch (e) {
       _logger.warn('Recovery: WorkerTokenException', ctx: {
         'status': e.statusCode,
@@ -215,11 +239,12 @@ class AuthRepositoryImpl implements AuthRepository {
       if (e.isPermanent) {
         // Token revocado/inválido — limpiar para que no se vuelva a intentar.
         await WorkerAuthStorage.clearWorkerToken();
+        return _RecoveryResult.permanentFailure;
       }
-      return false;
+      return _RecoveryResult.transientFailure;
     } catch (e) {
       _logger.warn('Recovery: error inesperado', ctx: {'error': e.toString()});
-      return false;
+      return _RecoveryResult.transientFailure;
     }
   }
 
@@ -259,8 +284,8 @@ class AuthRepositoryImpl implements AuthRepository {
 
   Future<void> _renewAccessTokenSilently() async {
     try {
-      final ok = await _attemptRecovery();
-      if (!ok) {
+      final result = await _attemptRecovery();
+      if (result != _RecoveryResult.success) {
         // Recovery falló (worker_token revocado/expirado o red caída).
         // Reintentar en 1 minuto sin escalar — el listener de
         // onAuthStateChange manejará el caso terminal si Supabase rechaza.
@@ -297,9 +322,10 @@ class AuthRepositoryImpl implements AuthRepository {
 
   /// Emite un cambio de estado, evitando duplicados.
   void _emitSyncState(AuthState state, AuthStateReason reason) {
-    if (_currentSyncState == state) return;
+    if (_currentSyncState == state && _currentSyncStateReason == reason) return;
     final previous = _currentSyncState;
     _currentSyncState = state;
+    _currentSyncStateReason = reason;
     _logger.info('AuthState change', ctx: {
       'from': previous.name,
       'to': state.name,
@@ -389,6 +415,9 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   AuthState get syncState => _currentSyncState;
+
+  @override
+  AuthStateReason get syncStateReason => _currentSyncStateReason;
 
   @override
   Future<Result<AuthUser, Failure>> signInWithEmail({
@@ -686,7 +715,7 @@ class AuthRepositoryImpl implements AuthRepository {
     // SDK del main app, no consume refresh token), luego fallback al
     // refreshSession del SDK.
     final recovered = await _attemptRecovery();
-    if (recovered) {
+    if (recovered == _RecoveryResult.success) {
       _emitSyncState(AuthState.synced, AuthStateReason.workerTokenRecovery);
       return true;
     }
