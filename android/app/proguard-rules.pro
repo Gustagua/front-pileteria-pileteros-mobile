@@ -43,3 +43,19 @@
 
 # Connectivity Plus
 -keep class dev.fluttercommunity.plus.connectivity.** { *; }
+
+# flutter_secure_storage (usa AndroidX Security / EncryptedSharedPreferences)
+-keep class androidx.security.crypto.** { *; }
+-dontwarn androidx.security.crypto.**
+
+# OkHttp / Okio (HTTP en release builds)
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
+-keep class okio.** { *; }
+
+# Kotlin coroutines
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-dontwarn kotlinx.coroutines.**

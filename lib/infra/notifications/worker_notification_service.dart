@@ -6,9 +6,12 @@
 // IMPORTANTE: Todos los sistemas (Worker, Banner, main.dart) deben usar
 // este servicio para evitar notificaciones colgadas.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+import '../logging/console_logger.dart';
 
 /// IDs fijos para cada tipo de notificación.
 /// Usar el mismo ID permite actualizar/cancelar correctamente.
@@ -63,17 +66,20 @@ enum QueueNotificationState {
 class WorkerNotificationService {
   static FlutterLocalNotificationsPlugin? _plugin;
   static bool _initialized = false;
+  static Future<void> Function()? _onRetrySync;
+  static final _logger = ConsoleLogger(tag: 'WorkerNotifications');
 
   static const _channelId = 'gpg_queue_channel';
   static const _channelName = 'Cola de Sincronización';
   static const _channelDesc = 'Estado de subida de reportes y datos';
+  static const _retrySyncPayload = 'retry_sync';
 
   /// Inicializa el servicio de notificaciones.
   /// Seguro llamar múltiples veces (idempotente).
   static Future<void> initialize() async {
     if (_initialized && _plugin != null) return;
 
-    _plugin = FlutterLocalNotificationsPlugin();
+    _plugin ??= FlutterLocalNotificationsPlugin();
 
     const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
     const iosSettings = DarwinInitializationSettings(
@@ -87,7 +93,10 @@ class WorkerNotificationService {
       iOS: iosSettings,
     );
 
-    await _plugin!.initialize(initSettings);
+    await _plugin!.initialize(
+      initSettings,
+      onDidReceiveNotificationResponse: _handleNotificationResponse,
+    );
 
     // Crear canal en Android
     if (Platform.isAndroid) {
@@ -106,6 +115,47 @@ class WorkerNotificationService {
     }
 
     _initialized = true;
+  }
+
+  /// Registra el callback que se ejecuta cuando el usuario toca una
+  /// notificación con payload de retry. Si la app fue lanzada desde una
+  /// notificación de retry mientras estaba cerrada, ejecuta el callback
+  /// inmediatamente (cold-start tap).
+  ///
+  /// Solo debe llamarse desde el isolate principal y después de
+  /// [initialize].
+  static Future<void> setRetryHandler(
+    Future<void> Function() onRetrySync,
+  ) async {
+    _onRetrySync = onRetrySync;
+
+    if (_plugin == null) return;
+
+    final launchDetails = await _plugin!.getNotificationAppLaunchDetails();
+    if (launchDetails?.didNotificationLaunchApp == true &&
+        launchDetails?.notificationResponse?.payload == _retrySyncPayload) {
+      _logger.info('App launched from retry notification — running handler');
+      unawaited(_runRetrySync());
+    }
+  }
+
+  static void _handleNotificationResponse(NotificationResponse response) {
+    if (response.payload != _retrySyncPayload || _onRetrySync == null) return;
+    unawaited(_runRetrySync());
+  }
+
+  static Future<void> _runRetrySync() async {
+    final onRetrySync = _onRetrySync;
+    if (onRetrySync == null) return;
+
+    try {
+      await onRetrySync();
+    } catch (e, st) {
+      _logger.warn(
+        'Retry sync failed from notification tap',
+        ctx: {'error': e.toString(), 'stack_trace': st.toString()},
+      );
+    }
   }
 
   /// Muestra notificación de progreso de cola.
@@ -135,7 +185,7 @@ class WorkerNotificationService {
     final (title, body, ongoing, showProgress, importance) = switch (state) {
       QueueNotificationState.waitingConnection => (
           'Reportes pendientes',
-          '${_pluralize(pendingCount > 0 ? pendingCount : total, 'reporte', 'reportes')} esperando conexión',
+          '${_pluralize(pendingCount > 0 ? pendingCount : total, 'reporte', 'reportes')} esperando conexión — Toca para reintentar',
           true,
           false,
           Importance.low,
@@ -149,7 +199,7 @@ class WorkerNotificationService {
         ),
       QueueNotificationState.noConnection => (
           'Sin conexión',
-          _pluralize(pendingCount > 0 ? pendingCount : total, 'reporte pendiente', 'reportes pendientes'),
+          '${_pluralize(pendingCount > 0 ? pendingCount : total, 'reporte pendiente', 'reportes pendientes')} — Toca para reintentar',
           false,
           false,
           Importance.low,
@@ -163,6 +213,11 @@ class WorkerNotificationService {
       return;
     }
 
+    final payload = (state == QueueNotificationState.waitingConnection ||
+            state == QueueNotificationState.noConnection)
+        ? _retrySyncPayload
+        : null;
+
     await _showNotification(
       id: WorkerNotificationIds.queueProgress,
       title: title,
@@ -172,6 +227,7 @@ class WorkerNotificationService {
       showProgress: showProgress,
       progress: current,
       maxProgress: total,
+      payload: payload,
     );
   }
 
@@ -257,6 +313,7 @@ class WorkerNotificationService {
     int progress = 0,
     int maxProgress = 100,
     bool autoCancel = false,
+    String? payload,
   }) async {
     if (_plugin == null) return;
 
@@ -286,6 +343,7 @@ class WorkerNotificationService {
       title,
       body,
       NotificationDetails(android: androidDetails, iOS: iosDetails),
+      payload: payload,
     );
   }
 

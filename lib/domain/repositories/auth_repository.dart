@@ -44,8 +44,29 @@ abstract interface class AuthRepository {
   /// True si hay una sesión activa.
   Future<bool> isAuthenticated();
 
-  /// Stream de cambios en el estado de autenticación.
+  /// Stream legacy de cambios de auth. Emite [AuthUser?] (null = signedOut).
+  ///
+  /// Mantenido para consumidores existentes durante la transición. Para UI
+  /// nueva, preferir [watchSyncState] que distingue [AuthState.unsynced]
+  /// (modo offline-first) de [AuthState.signedOut] (re-login forzado).
   Stream<AuthUser?> watchAuthState();
+
+  /// Stream de la máquina de estados de autenticación.
+  ///
+  /// - [AuthState.synced]: sesión Supabase válida.
+  /// - [AuthState.unsynced]: sesión local OK pero refresh remoto fallando.
+  ///   La UI debe mostrar banner persistente. Los reportes se siguen
+  ///   encolando.
+  /// - [AuthState.signedOut]: sesión revocada o logout explícito. Forzar
+  ///   re-login.
+  Stream<AuthState> watchSyncState();
+
+  /// Estado actual (sincrono, para inicialización).
+  AuthState get syncState;
+
+  /// Razón del estado actual de autenticación.
+  /// Útil para mostrar UI específica (ej: botón de re-login si workerTokenRevoked).
+  AuthStateReason get syncStateReason;
 
   // ══════════════════════════════════════════════════════════════════════════
   // AUTH
@@ -75,6 +96,13 @@ abstract interface class AuthRepository {
 
   /// Refresca el token de autenticación.
   Future<Result<void, Failure>> refreshToken();
+
+  /// Refresca silenciosamente. A diferencia de [refreshToken] no falla
+  /// el resultado por errores de red — devuelve true si recuperó sesión,
+  /// false si quedó en estado [AuthState.unsynced].
+  ///
+  /// Usado por el banner persistente "Sin sincronización" para reintentar.
+  Future<bool> refreshSilently();
 
   /// Obtiene el token actual (para requests manuales).
   Future<String?> getAccessToken();

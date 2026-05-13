@@ -39,25 +39,6 @@ abstract interface class AuthRemoteDataSource {
   Future<List<String>> fetchUserCuentas(String userId);
 }
 
-/// Datos de sesión de autenticación.
-class AuthSession {
-  const AuthSession({
-    required this.accessToken,
-    required this.refreshToken,
-    required this.userId,
-    required this.email,
-    required this.expiresAt,
-  });
-
-  final String accessToken;
-  final String refreshToken;
-  final String userId;
-  final String email;
-  final DateTime expiresAt;
-
-  bool get isExpired => DateTime.now().isAfter(expiresAt);
-}
-
 /// DataSource local para auth (secure storage).
 abstract interface class AuthLocalDataSource {
   /// Guarda la sesión.

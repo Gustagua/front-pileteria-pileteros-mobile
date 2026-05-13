@@ -13,6 +13,7 @@ import 'infra/notifications/push_notification_service.dart';
 import 'infra/notifications/worker_notification_service.dart';
 import 'presentation/features/features.dart';
 import 'presentation/features/notifications/viewmodels/supervisor_visits_viewmodel.dart';
+import 'presentation/widgets/persistent_sync_banner.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -86,6 +87,11 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   /// Suscripción a cambios de auth para detectar sesión inválida.
   StreamSubscription<AuthUser?>? _authStateSub;
 
+  /// Suscripción a la máquina de estados (synced/unsynced/signedOut).
+  /// Detecta signedOut para forzar logout; el banner unsynced lo maneja
+  /// el widget [PersistentSyncBanner] suscripto independientemente.
+  StreamSubscription? _syncStateSub;
+
   @override
   void initState() {
     super.initState();
@@ -95,6 +101,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   @override
   void dispose() {
     _authStateSub?.cancel();
+    _syncStateSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -173,6 +180,8 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   void _handleSignOut() {
     _authStateSub?.cancel();
     _authStateSub = null;
+    _syncStateSub?.cancel();
+    _syncStateSub = null;
     // Limpiar token FCM del servidor al cerrar sesión
     PushNotificationService.instance.clearServerToken();
     // Limpiar el stack de navegación para volver a la raíz
@@ -182,28 +191,46 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     setState(() => _isAuthenticated = false);
   }
 
-  /// Escucha cambios de auth para detectar sesión inválida y forzar re-login.
+  /// Escucha la máquina de estados de auth.
+  ///
+  /// - [AuthState.signedOut]: forzar redirect a login (sesión revocada o
+  ///   logout explícito).
+  /// - [AuthState.unsynced]: NO forzar logout. La app sigue funcionando
+  ///   offline; el banner [PersistentSyncBanner] avisa al usuario.
+  /// - [AuthState.synced]: nada que hacer.
   void _startAuthStateListener() {
     _authStateSub?.cancel();
+    _syncStateSub?.cancel();
     try {
       final authRepo = ServiceLocator.instance.authRepository;
-      _authStateSub = authRepo.watchAuthState().listen((user) {
-        if (user == null && _isAuthenticated == true) {
-          debugPrint('[AppRoot] Sesión inválida detectada, forzando re-login');
+
+      _syncStateSub = authRepo.watchSyncState().listen((state) {
+        if (state == AuthState.signedOut && _isAuthenticated == true) {
+          debugPrint('[AppRoot] Sesión revocada, forzando re-login');
           _handleSignOut();
-          // Mostrar SnackBar en el próximo frame (después de rebuild)
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {
               ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                 const SnackBar(
                   content: Text(
-                    'Tu sesión ha expirado. Por favor inicia sesión nuevamente.',
+                    'Tu sesión fue revocada. Por favor iniciá sesión nuevamente.',
                   ),
                   duration: Duration(seconds: 5),
                 ),
               );
             }
           });
+        }
+        // unsynced y synced: no hace nada acá; el banner se renderiza
+        // independientemente vía PersistentSyncBanner suscripto al stream.
+      });
+
+      // Backwards-compat: si algún consumidor antiguo emite null vía
+      // watchAuthState (signOut explícito), también lo manejamos.
+      _authStateSub = authRepo.watchAuthState().listen((user) {
+        if (user == null && _isAuthenticated == true) {
+          debugPrint('[AppRoot] watchAuthState emitió null (legacy)');
+          _handleSignOut();
         }
       });
     } catch (e) {
@@ -334,7 +361,13 @@ class _AuthenticatedAppState extends State<_AuthenticatedApp> {
           value: _supervisorVisitsViewModel,
         ),
       ],
-      child: HomeView(onSignOut: widget.onSignOut),
+      // Stack: banner arriba (visible solo si AuthState.unsynced) + HomeView.
+      child: Column(
+        children: [
+          PersistentSyncBanner(authRepository: sl.authRepository),
+          Expanded(child: HomeView(onSignOut: widget.onSignOut)),
+        ],
+      ),
     );
   }
 }

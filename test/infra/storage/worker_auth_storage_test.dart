@@ -252,13 +252,93 @@ void main() {
 
       // Act - Cerrar y volver a abrir (simula reinicio de app)
       await WorkerAuthStorage.close();
-      
+
       // Debe poder leer las credenciales de nuevo
       final creds = await WorkerAuthStorage.getCredentials();
 
       // Assert
       expect(creds, isNotNull);
       expect(creds!.userId, equals('persistent_user'));
+    });
+  });
+
+  group('[AUTH] Worker token (dedicated)', () {
+    test('saveWorkerToken / getWorkerToken roundtrip', () async {
+      final expiresAt = DateTime.now().add(const Duration(days: 90));
+
+      await WorkerAuthStorage.saveWorkerToken(
+        workerToken: 'wt_plaintext_abc',
+        expiresAt: expiresAt,
+      );
+
+      final stored = await WorkerAuthStorage.getWorkerToken();
+      expect(stored, isNotNull);
+      expect(stored!.token, 'wt_plaintext_abc');
+      expect(
+        stored.expiresAt.toIso8601String(),
+        expiresAt.toIso8601String(),
+      );
+    });
+
+    test('getWorkerToken retorna null si no hay token guardado', () async {
+      final stored = await WorkerAuthStorage.getWorkerToken();
+      expect(stored, isNull);
+    });
+
+    test('isExpired considera margen de 1 día', () async {
+      // Token expira en 12 horas → ya considerado expirado (margen 1 día).
+      await WorkerAuthStorage.saveWorkerToken(
+        workerToken: 'wt',
+        expiresAt: DateTime.now().add(const Duration(hours: 12)),
+      );
+      final stored = await WorkerAuthStorage.getWorkerToken();
+      expect(stored!.isExpired, isTrue);
+    });
+
+    test('clearWorkerToken solo borra el worker token, preserva credentials',
+        () async {
+      // Guardar credentials + worker token.
+      await WorkerAuthStorage.saveCredentials(
+        accessToken: 'a',
+        refreshToken: 'r',
+        userId: 'u',
+        expiresAt: DateTime.now().add(const Duration(hours: 1)),
+        supabaseUrl: 'http://x',
+        supabaseAnonKey: 'k',
+      );
+      await WorkerAuthStorage.saveWorkerToken(
+        workerToken: 'wt',
+        expiresAt: DateTime.now().add(const Duration(days: 90)),
+      );
+
+      // Limpiar solo el worker token.
+      await WorkerAuthStorage.clearWorkerToken();
+
+      expect(await WorkerAuthStorage.getWorkerToken(), isNull);
+      // Las credentials deben seguir presentes.
+      final creds = await WorkerAuthStorage.getCredentials();
+      expect(creds, isNotNull);
+      expect(creds!.userId, 'u');
+    });
+
+    test('clearCredentials borra TODO incluyendo worker token', () async {
+      await WorkerAuthStorage.saveCredentials(
+        accessToken: 'a',
+        refreshToken: 'r',
+        userId: 'u',
+        expiresAt: DateTime.now().add(const Duration(hours: 1)),
+        supabaseUrl: 'http://x',
+        supabaseAnonKey: 'k',
+      );
+      await WorkerAuthStorage.saveWorkerToken(
+        workerToken: 'wt',
+        expiresAt: DateTime.now().add(const Duration(days: 90)),
+      );
+
+      await WorkerAuthStorage.clearCredentials();
+
+      expect(await WorkerAuthStorage.getCredentials(), isNull);
+      expect(await WorkerAuthStorage.getWorkerToken(), isNull);
     });
   });
 }
