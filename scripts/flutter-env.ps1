@@ -220,12 +220,10 @@ if ($Environment -eq 'production' -and -not $Release) {
 }
 Write-Host "flutter $($cmdArgs -join ' ')" -ForegroundColor DarkGray
 
-# Para gpg-mobile en local: tunelizar Supabase vía ADB para evitar que el
-# firewall de Windows bloquee 10.0.2.2. Requiere dispositivo/emulador conectado.
-if ($App -eq 'gpg-mobile' -and $Environment -eq 'local') {
+# Para gpg-mobile: resolver adb y configurar dispositivo antes de correr.
+if ($App -eq 'gpg-mobile') {
   $adbExe = Get-Command adb -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
   if (-not $adbExe) {
-    # Buscar en ubicaciones comunes cuando adb no está en PATH
     $candidates = @(
       "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe",
       "$env:USERPROFILE\AppData\Local\Android\Sdk\platform-tools\adb.exe",
@@ -234,8 +232,12 @@ if ($App -eq 'gpg-mobile' -and $Environment -eq 'local') {
     $adbExe = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
   }
   if ($adbExe) {
-    Write-Host "Configurando tunnel ADB para Supabase local (adb reverse tcp:54321 tcp:54321)..." -ForegroundColor DarkGray
-    & $adbExe reverse tcp:54321 tcp:54321 | Out-Null
+    if ($Environment -eq 'local') {
+      Write-Host "Configurando tunnel ADB para Supabase local (adb reverse tcp:54321 tcp:54321)..." -ForegroundColor DarkGray
+      & $adbExe reverse tcp:54321 tcp:54321 | Out-Null
+    }
+    # Silenciar tag de WorkManager que genera ruido en todos los ambientes
+    & $adbExe shell setprop log.tag.WM-NetworkStateTracker SUPPRESS | Out-Null
   } else {
     Write-Host '[WARN] adb no encontrado. Tunnel omitido — Supabase local puede no ser alcanzable.' -ForegroundColor Yellow
   }
