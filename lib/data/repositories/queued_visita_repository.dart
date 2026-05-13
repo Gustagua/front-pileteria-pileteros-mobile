@@ -3,8 +3,12 @@
 // Decorator que añade cola offline y cache local al repositorio de visitas.
 // Permite check-in/check-out sin conexión.
 
+import 'dart:async';
+import 'dart:io';
+
 import 'package:gustagua_core/gustagua_core.dart' show Ingreso, IngresoTipo, Visita;
 import 'package:hive/hive.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/repositories/visita_repository.dart';
@@ -71,11 +75,77 @@ class QueuedVisitaRepository implements VisitaRepository {
             return remote;
           }
           return remote;
-        } catch (e) {
-          // Sin conexión: confiar en cache (modo offline).
+        } on SocketException catch (e) {
+          // Error de red: confiar en cache (modo offline).
           _logger.debug('Visita activa desde cache local (offline)', ctx: {
             'visitaId': cached.visitaId,
             'cuentaNombre': cached.cuentaNombre,
+            'networkError': e.message,
+          });
+          return Visita(
+            id: cached.visitaId,
+            entrada: Ingreso(
+              id: cached.visitaId,
+              visitaId: cached.visitaId,
+              pileteroId: cached.pileteroId,
+              cuentaId: cached.cuentaId,
+              tipo: IngresoTipo.entrada,
+              timestamp: cached.entradaTimestamp,
+              registradoOffline: true,
+            ),
+          );
+        } on TimeoutException catch (e) {
+          // Timeout de red: confiar en cache (modo offline).
+          _logger.debug('Visita activa desde cache local (timeout)', ctx: {
+            'visitaId': cached.visitaId,
+            'cuentaNombre': cached.cuentaNombre,
+          });
+          return Visita(
+            id: cached.visitaId,
+            entrada: Ingreso(
+              id: cached.visitaId,
+              visitaId: cached.visitaId,
+              pileteroId: cached.pileteroId,
+              cuentaId: cached.cuentaId,
+              tipo: IngresoTipo.entrada,
+              timestamp: cached.entradaTimestamp,
+              registradoOffline: true,
+            ),
+          );
+        } on PostgrestException catch (e) {
+          // Error de Supabase: distinguir autenticación/RLS de otros errores
+          final code = e.code ?? '';
+          if (code == '401' || code == 'PGRST301' || code.contains('auth')) {
+            // Error de autenticación: cache puede ser inválido, limpiar y propagar
+            _logger.warn('Error de autenticación; limpiando cache', ctx: {
+              'error': e.message,
+              'code': code,
+            });
+            await _localCache.registrarSalida();
+            rethrow;
+          }
+          // Otros errores de Supabase: podría ser RLS u otros problemas del servidor
+          // En este caso, es más seguro confiar en el cache
+          _logger.warn('Error Supabase; usando cache', ctx: {
+            'error': e.message,
+            'code': code,
+          });
+          return Visita(
+            id: cached.visitaId,
+            entrada: Ingreso(
+              id: cached.visitaId,
+              visitaId: cached.visitaId,
+              pileteroId: cached.pileteroId,
+              cuentaId: cached.cuentaId,
+              tipo: IngresoTipo.entrada,
+              timestamp: cached.entradaTimestamp,
+              registradoOffline: true,
+            ),
+          );
+        } catch (e) {
+          // Otros errores: confiar en cache por defecto.
+          _logger.warn('Error desconocido obteniendo visita activa; usando cache', ctx: {
+            'error': e.toString(),
           });
           return Visita(
             id: cached.visitaId,

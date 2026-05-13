@@ -105,6 +105,7 @@ class ActiveVisitsTracker extends ChangeNotifier {
   RealtimeChannel? _ingresosChannel;
   RealtimeChannel? _reportesChannel;
   bool _disposed = false;
+  bool _initialSubscribeSeen = false;
 
   /// Visitas activas (en curso).
   List<ActiveVisitState> get activeVisits => _visits.values
@@ -296,8 +297,13 @@ class ActiveVisitsTracker extends ChangeNotifier {
       });
       // Full-sync al reconectar: el WebSocket puede haber perdido eventos
       // mientras estaba desconectado (ej. cambio WiFi ↔ 4G).
+      // Saltear el primer evento subscribed para evitar resync duplicado.
       if (status == RealtimeSubscribeStatus.subscribed) {
-        unawaited(_resyncOnReconnect());
+        if (!_initialSubscribeSeen) {
+          _initialSubscribeSeen = true;
+        } else {
+          unawaited(_resyncOnReconnect());
+        }
       }
     });
   }

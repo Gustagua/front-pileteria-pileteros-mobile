@@ -62,9 +62,12 @@ class VisitaProcessor extends BaseQueueProcessor<VisitaQueueItem> {
       // si el INSERT ya había completado: la política de retry trata 23505
       // como éxito y limpia el item de la cola.
       if (item.status == QueueStatus.processing) {
-        final age = now.difference(item.createdAt);
-        if (age > _stuckProcessingThreshold) {
-          items.add(item);
+        final processingStart = item.processingStartedAt;
+        if (processingStart != null) {
+          final age = now.difference(processingStart);
+          if (age > _stuckProcessingThreshold) {
+            items.add(item);
+          }
         }
       }
     }
@@ -78,8 +81,12 @@ class VisitaProcessor extends BaseQueueProcessor<VisitaQueueItem> {
   @override
   Future<ProcessResult> processItem(VisitaQueueItem item) async {
     try {
-      // Marcar como procesando
-      await updateItemStatus(item, QueueStatus.processing);
+      // Marcar como procesando y registrar timestamp de inicio
+      await updateItemStatus(
+        item,
+        QueueStatus.processing,
+        processingStartedAt: DateTime.now(),
+      );
 
       // Enviar a Supabase. Si el INSERT ya se realizó en un intento previo,
       // el UNIQUE (visita_id, tipo) en BD lo rechazará con 23505 y la
@@ -104,12 +111,14 @@ class VisitaProcessor extends BaseQueueProcessor<VisitaQueueItem> {
     String? error,
     int? attemptCount,
     DateTime? nextRetryAt,
+    DateTime? processingStartedAt,
   }) async {
     final updated = item.copyWith(
       status: status,
       lastError: error,
       attemptCount: attemptCount ?? item.attemptCount,
       nextRetryAt: nextRetryAt,
+      processingStartedAt: processingStartedAt,
     );
     await box?.put(item.clientLocalId, updated);
   }

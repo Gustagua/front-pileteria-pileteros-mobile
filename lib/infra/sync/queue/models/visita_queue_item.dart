@@ -29,6 +29,7 @@ class VisitaQueueItem extends HiveObject implements QueueItemMixin {
     this.attemptCount = 0,
     this.nextRetryAt,
     this.lastError,
+    this.processingStartedAt,
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
@@ -138,12 +139,18 @@ class VisitaQueueItem extends HiveObject implements QueueItemMixin {
   @HiveField(13)
   final DateTime createdAt;
 
+  /// Timestamp cuando el item entró a estado 'processing'.
+  /// Usado para detectar items "stuck" (app crasheó durante procesamiento).
+  @HiveField(14)
+  final DateTime? processingStartedAt;
+
   /// Crea una copia con campos actualizados.
   VisitaQueueItem copyWith({
     QueueStatus? status,
     int? attemptCount,
     DateTime? nextRetryAt,
     String? lastError,
+    DateTime? processingStartedAt,
   }) {
     return VisitaQueueItem(
       clientLocalId: clientLocalId,
@@ -159,6 +166,7 @@ class VisitaQueueItem extends HiveObject implements QueueItemMixin {
       attemptCount: attemptCount ?? this.attemptCount,
       nextRetryAt: nextRetryAt ?? this.nextRetryAt,
       lastError: lastError ?? this.lastError,
+      processingStartedAt: processingStartedAt ?? this.processingStartedAt,
       createdAt: createdAt,
     );
   }

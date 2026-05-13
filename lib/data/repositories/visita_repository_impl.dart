@@ -142,7 +142,8 @@ class VisitaRepositoryImpl implements VisitaRepository {
 
       final entrada = Ingreso.fromJson(entradaResponse);
 
-      // Hotel-match: el piletero no puede cerrar una visita de OTRO piletero.
+      // Piletero-match: el piletero no puede cerrar una visita de OTRO piletero.
+      // (La cuenta_id — hotel-match — se valida del lado del servidor por el trigger.)
       if (entrada.pileteroId != pileteroId) {
         throw StateError(
           'piletero_id de salida ($pileteroId) no coincide con entrada (${entrada.pileteroId}) para visita_id=$visitaId.',
