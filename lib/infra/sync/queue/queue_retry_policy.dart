@@ -182,8 +182,10 @@ class QueueRetryPolicy {
 
     // FK violation = datos inválidos (la referencia no existe)
     // 23503 = foreign_key_violation
-    if (code == '23503') {
-      return QueueAbort('FK violation: ${e.message}');
+    // 23514 = check_violation (constraints o triggers BEFORE INSERT)
+    // P0001 = raise_exception (excepciones explícitas desde plpgsql triggers)
+    if (code == '23503' || code == '23514' || code == 'P0001') {
+      return QueueAbort('Datos inválidos ($code): ${e.message}');
     }
 
     // Auth error
