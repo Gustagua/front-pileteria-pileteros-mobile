@@ -6,7 +6,7 @@
 // que encola operaciones cuando el remoto falla y usa cache local.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gustagua_core/gustagua_core.dart' show Ingreso, IngresoTipo;
+import 'package:gustagua_core/gustagua_core.dart' show Ingreso, IngresoTipo, Visita;
 import 'package:hive/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -104,25 +104,72 @@ void main() {
     });
 
     group('getVisitaActiva', () {
-      test('retorna visita desde cache si existe y es del mismo piletero', () async {
-        // Arrange: Registrar una entrada en cache
+      test('trust-but-verify: cache coincide con remoto → retorna remoto', () async {
+        // Arrange: cache local + remoto con mismo visitaId
         await cache.registrarEntrada(
           visitaId: 'visita-local',
           cuentaId: cuentaId,
           cuentaNombre: cuentaNombre,
           pileteroId: pileteroId,
         );
+        final remoteIngreso = Ingreso(
+          id: 'ingreso-1',
+          visitaId: 'visita-local',
+          pileteroId: pileteroId,
+          cuentaId: cuentaId,
+          tipo: IngresoTipo.entrada,
+          timestamp: DateTime(2025, 1, 20, 9, 0),
+        );
+        when(() => mockInner.getVisitaActiva(pileteroId)).thenAnswer(
+          (_) async => Visita(id: 'visita-local', entrada: remoteIngreso),
+        );
+
+        // Act
+        final result = await repository.getVisitaActiva(pileteroId);
+
+        // Assert: usa el remoto y mantiene cache
+        expect(result, isNotNull);
+        expect(result!.id, equals('visita-local'));
+        expect(cache.hasVisitaActiva, isTrue);
+      });
+
+      test('trust-but-verify: remoto no coincide → limpia cache fantasma', () async {
+        // Arrange: cache local pero remoto dice que ya no hay visita activa
+        await cache.registrarEntrada(
+          visitaId: 'visita-fantasma',
+          cuentaId: cuentaId,
+          cuentaNombre: cuentaNombre,
+          pileteroId: pileteroId,
+        );
+        when(() => mockInner.getVisitaActiva(pileteroId))
+            .thenAnswer((_) async => null);
 
         // Act
         final result = await repository.getVisitaActiva(pileteroId);
 
         // Assert
+        expect(result, isNull);
+        expect(cache.hasVisitaActiva, isFalse, reason: 'Cache debe limpiarse');
+      });
+
+      test('cache fallback: remoto falla → usa cache (modo offline)', () async {
+        // Arrange
+        await cache.registrarEntrada(
+          visitaId: 'visita-offline',
+          cuentaId: cuentaId,
+          cuentaNombre: cuentaNombre,
+          pileteroId: pileteroId,
+        );
+        when(() => mockInner.getVisitaActiva(pileteroId))
+            .thenThrow(Exception('Network error'));
+
+        // Act
+        final result = await repository.getVisitaActiva(pileteroId);
+
+        // Assert: en offline, confiar en cache
         expect(result, isNotNull);
-        expect(result!.id, equals('visita-local'));
+        expect(result!.id, equals('visita-offline'));
         expect(result.entrada.registradoOffline, isTrue);
-        
-        // No debería consultar remoto si hay cache válido
-        verifyNever(() => mockInner.getVisitaActiva(any()));
       });
 
       test('consulta remoto si cache está vacío', () async {

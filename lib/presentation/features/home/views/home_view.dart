@@ -7,7 +7,6 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/service_locator.dart';
-import '../../../../domain/repositories/auth_repository.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../widgets/notification_badge.dart';
 import '../../hotels/hotels.dart';
@@ -439,8 +438,7 @@ class _ReloginBanner extends StatelessWidget {
             child: AdaptiveButton(
               text: 'Iniciar sesión',
               onPressed: onRelogin,
-              variant: ButtonVariant.filled,
-              size: ButtonSize.medium,
+              type: AdaptiveButtonType.primary,
             ),
           ),
         ],

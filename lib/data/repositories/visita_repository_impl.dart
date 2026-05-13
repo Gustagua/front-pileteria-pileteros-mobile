@@ -124,16 +124,53 @@ class VisitaRepositoryImpl implements VisitaRepository {
     });
 
     try {
-      // Obtener la entrada para saber la cuenta
+      // Obtener la entrada para saber la cuenta y validar invariantes.
+      // .maybeSingle() distingue entre "no existe" y "data corrupta".
       final entradaResponse = await _supabase
           .schema('pileteria')
           .from('ingresos')
           .select()
           .eq('visita_id', visitaId)
           .eq('tipo', 'entrada')
-          .single();
+          .maybeSingle();
+
+      if (entradaResponse == null) {
+        throw StateError(
+          'No existe entrada para visita_id=$visitaId; no se puede registrar salida sin entrada.',
+        );
+      }
 
       final entrada = Ingreso.fromJson(entradaResponse);
+
+      // Piletero-match: el piletero no puede cerrar una visita de OTRO piletero.
+      // (La cuenta_id — hotel-match — se valida del lado del servidor por el trigger.)
+      if (entrada.pileteroId != pileteroId) {
+        throw StateError(
+          'piletero_id de salida ($pileteroId) no coincide con entrada (${entrada.pileteroId}) para visita_id=$visitaId.',
+        );
+      }
+
+      // Orden temporal: salida no puede ser anterior a entrada.
+      if (timestamp.isBefore(entrada.timestamp)) {
+        throw StateError(
+          'timestamp de salida (${timestamp.toIso8601String()}) anterior a entrada (${entrada.timestamp.toIso8601String()}).',
+        );
+      }
+
+      // Verificar que NO exista ya una salida (paridad 1:1).
+      final salidaExistente = await _supabase
+          .schema('pileteria')
+          .from('ingresos')
+          .select('id')
+          .eq('visita_id', visitaId)
+          .eq('tipo', 'salida')
+          .maybeSingle();
+
+      if (salidaExistente != null) {
+        throw StateError(
+          'Ya existe una salida para visita_id=$visitaId; no se puede duplicar.',
+        );
+      }
 
       final ingreso = Ingreso(
         id: _uuid.v4(),
@@ -167,9 +204,12 @@ class VisitaRepositoryImpl implements VisitaRepository {
     int limit = 20,
     int offset = 0,
   }) async {
+    // Clamp para evitar descargas accidentales masivas.
+    final boundedLimit = limit.clamp(1, 100);
+
     _logger.debug('getHistorialVisitas', ctx: {
       'pileteroId': pileteroId,
-      'limit': limit,
+      'limit': boundedLimit,
       'offset': offset,
     });
 
@@ -182,7 +222,7 @@ class VisitaRepositoryImpl implements VisitaRepository {
           .eq('piletero_id', pileteroId)
           .eq('tipo', 'entrada')
           .order('timestamp', ascending: false)
-          .range(offset, offset + limit - 1);
+          .range(offset, offset + boundedLimit - 1);
 
       final entradas = (entradasResponse as List<dynamic>)
           .map((e) => Ingreso.fromJson(e as Map<String, dynamic>))
@@ -281,9 +321,11 @@ class VisitaRepositoryImpl implements VisitaRepository {
     int limit = 20,
     int offset = 0,
   }) async {
+    final boundedLimit = limit.clamp(1, 100);
+
     _logger.debug('getVisitasPorCuenta', ctx: {
       'cuentaId': cuentaId,
-      'limit': limit,
+      'limit': boundedLimit,
       'offset': offset,
     });
 
@@ -295,7 +337,7 @@ class VisitaRepositoryImpl implements VisitaRepository {
           .eq('cuenta_id', cuentaId)
           .eq('tipo', 'entrada')
           .order('timestamp', ascending: false)
-          .range(offset, offset + limit - 1);
+          .range(offset, offset + boundedLimit - 1);
 
       final entradas = (entradasResponse as List<dynamic>)
           .map((e) => Ingreso.fromJson(e as Map<String, dynamic>))
