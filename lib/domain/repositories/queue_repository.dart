@@ -245,6 +245,14 @@ abstract interface class QueueRepository {
   /// Limpia items completados de la cola.
   Future<Result<int, Failure>> clearCompleted();
 
+  /// Recarga el estado de la cola desde disco.
+  ///
+  /// El WorkManager worker corre en un isolate separado. Cuando termina de
+  /// procesar items, cierra su instancia de Hive y persiste en disco.
+  /// Este método cierra y reabre el box del main isolate para que
+  /// [getQueueStats] refleje el estado real y no datos stale en memoria.
+  Future<void> refreshFromDisk();
+
   // ══════════════════════════════════════════════════════════════════════════
   // EVENTOS
   // ══════════════════════════════════════════════════════════════════════════
