@@ -357,6 +357,14 @@ class AppInitializationService {
     } on StateError catch (e) {
       // LUS fue limpiado (signOut) mientras se desbloqueaba en background
       sl.logger.debug('LUS unlock abortado: $e');
+    } catch (e, st) {
+      // Cualquier otra excepción debe loguearse explícitamente — si no, en
+      // iOS release se pierde el rastro y los workers nunca se inician.
+      sl.logger.error('LUS unlock background falló', ctx: {
+        'event': 'lus_unlock_bg_error',
+        'error': e.toString(),
+        'stack': st.toString(),
+      });
     }
   }
 
@@ -414,13 +422,26 @@ class AppInitializationService {
 
   Future<void> _startBackgroundServices(List<int> encKey) async {
     if (_backgroundServicesStarted) return;
-    
+
     sl.logger.debug('Starting background services...');
 
-    // Inicializar WorkManager primero (requerido antes de registrar tareas)
-    await sl.backgroundSync.initialize();
+    // Cada paso se aísla en try/catch: el flujo es fire-and-forget desde
+    // login, así que una excepción acá no debería tirar la app abajo. Antes,
+    // un fallo en Workmanager().initialize() (frecuente en iOS si los BGTask
+    // identifiers no están registrados en AppDelegate) propagaba al isolate
+    // y se perdía silenciosamente.
+    try {
+      await sl.backgroundSync.initialize();
+    } catch (e, st) {
+      sl.logger.error('Workmanager initialize failed', ctx: {
+        'event': 'workmanager_init_error',
+        'error': e.toString(),
+        'stack': st.toString(),
+      });
+      // No relanzamos: queremos seguir abriendo el resto de los servicios
+      // y dejar que la app funcione (sin sync en background).
+    }
 
-    // Registrar tarea periódica (cada 15 min) para reintentos cuando la app está cerrada
     try {
       await sl.backgroundSync.schedulePeriodicSync();
     } catch (e) {
@@ -442,11 +463,17 @@ class AppInitializationService {
       });
     }
 
-    // Registrar worker de upload
+    // Registrar worker de upload (ya está envuelto en try/catch internamente)
     _registerUploadWorker(encKey);
 
     // Iniciar sync engine
-    sl.syncEngine.start();
+    try {
+      sl.syncEngine.start();
+    } catch (e) {
+      sl.logger.warn('Failed to start sync engine', ctx: {
+        'error': e.toString(),
+      });
+    }
 
     // Nota: NotificationSync ya se inicializa en initForHome()
     // No duplicar aquí para evitar race conditions
