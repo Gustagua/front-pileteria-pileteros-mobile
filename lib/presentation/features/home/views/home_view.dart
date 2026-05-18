@@ -84,13 +84,26 @@ class _HomeViewState extends State<HomeView> {
   }
 
   void _loadDraftCount() {
-    // Obtener count de drafts en progreso
-    final stats = sl.draftService.getAllStats();
-    if (mounted) {
-      setState(() {
-        _pendingDraftsCount = stats['inProgress'] ?? 0;
-        _hasActiveSession = sl.visitaStateCache.hasVisitaActiva;
+    // Defensiva: si HomeView se monta antes de que `initForHome` haya
+    // terminado (race en iOS fresh install), `sl.draftService` y
+    // `sl.visitaStateCache` son `late final` no inicializados y tocarlos
+    // lanza LateInitializationError (crash nativo en release).
+    try {
+      final stats = sl.draftService.getAllStats();
+      final hasVisitaActiva = sl.visitaStateCache.hasVisitaActiva;
+      if (mounted) {
+        setState(() {
+          _pendingDraftsCount = stats['inProgress'] ?? 0;
+          _hasActiveSession = hasVisitaActiva;
+        });
+      }
+    } catch (e) {
+      sl.logger.warn('HomeView: loadDraftCount falló', ctx: {
+        'event': 'home_load_draft_count_error',
+        'error': e.toString(),
       });
+      // No re-tirar: HomeView puede renderizar con counts en 0 mientras
+      // el resto del bootstrap termina.
     }
   }
 
