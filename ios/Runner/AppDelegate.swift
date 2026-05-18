@@ -22,14 +22,43 @@ import FirebaseMessaging
     }
 
     GeneratedPluginRegistrant.register(with: self)
-    
-    // Registrar tareas de background para WorkManager (iOS 13+)
-    // IMPORTANTE: Esto habilita background fetch para sincronización offline
-    // El sistema iOS ejecutará estas tareas periódicamente, incluso con la app cerrada
+
+    // Registrar callback de plugins para los isolates del worker.
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
     }
-    
+
+    // CRITICAL: Registrar identificadores de BGTaskScheduler ANTES de que
+    // didFinishLaunchingWithOptions retorne. Si no, BGTaskScheduler.submit
+    // (que se llama desde Dart via Workmanager().registerPeriodicTask) lanza
+    // error y los periodic tasks no corren en background.
+    //
+    // Estos IDs deben coincidir 1:1 con BGTaskSchedulerPermittedIdentifiers
+    // en Info.plist y con WorkmanagerIds del lado Dart.
+    //
+    // Nota: registerOneOffTask en iOS usa UIApplication.beginBackgroundTask
+    // (legacy), no BGTaskScheduler, así que initialUpload y los *_immediate
+    // no necesitan pre-registro.
+    if #available(iOS 13.0, *) {
+      WorkmanagerPlugin.registerPeriodicTask(
+        withIdentifier: "com.gustagua.gpg.reportUpload",
+        frequency: nil
+      )
+      WorkmanagerPlugin.registerPeriodicTask(
+        withIdentifier: "com.gustagua.gpg.draftCleanup",
+        frequency: nil
+      )
+      WorkmanagerPlugin.registerPeriodicTask(
+        withIdentifier: "com.gustagua.gpg.catalogSync",
+        frequency: nil
+      )
+      WorkmanagerPlugin.registerPeriodicTask(
+        withIdentifier: "com.gustagua.gpg.notificationSync",
+        frequency: nil
+      )
+      print("[AppDelegate] ✅ BGTaskScheduler identifiers registered")
+    }
+
     // Habilitar background fetch con mínimo intervalo (iOS decide cuándo ejecutar)
     UIApplication.shared.setMinimumBackgroundFetchInterval(
       UIApplication.backgroundFetchIntervalMinimum
