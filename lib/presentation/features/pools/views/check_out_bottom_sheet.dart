@@ -508,8 +508,21 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
 
     final success = await viewModel.registrarSalida(timestamp: timestamp);
 
-    if (success && mounted) {
-      Navigator.of(context).pop(true);
+    if (!mounted) return;
+
+    if (viewModel.state == VisitaUiState.sessionExpired) {
+      Navigator.of(context).pop(false);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tu sesión expiró. Por favor, iniciá sesión nuevamente.',
+          ),
+          duration: Duration(seconds: 5),
+        ),
+      );
+      return;
     }
+
+    if (success) Navigator.of(context).pop(true);
   }
 }
