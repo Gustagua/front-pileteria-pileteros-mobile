@@ -66,6 +66,11 @@ class AppInitializationService {
   bool get isCatalogHomeReady => _catalogHomeReady;
   bool get isCatalogReportFormReady => _catalogReportFormReady;
   bool get isCatalogSyncStarted => _catalogSyncStarted;
+
+  /// Future del último sync de catálogos disparado en background.
+  /// `null` si no hay sync en curso. Usado por ViewModels para refrescar
+  /// la UI cuando termina el delta-sync.
+  Future<void>? get catalogSyncFuture => _catalogSyncFuture;
   
   /// Indica si la inicialización crítica está completa.
   bool get isCriticalReady => _supabaseLoaded && _serviceLocatorLoaded;
@@ -599,19 +604,44 @@ class AppInitializationService {
   }
 
   /// Precarga catálogos necesarios para Home (piscinas asignadas).
-  /// 
-  /// Si ya se inició la carga en background, espera ese Future.
-  /// Si no, inicia la carga ahora.
+  ///
+  /// Offline-first:
+  /// 1. Si el caché Hive tiene cuentas + piscinas → marca ready y dispara
+  ///    delta-sync en background (no bloquea la UI).
+  /// 2. Si el caché está vacío (primer login post-install) → bloquea hasta
+  ///    completar el sync inicial.
   Future<void> ensureCatalogsForHome() async {
     if (_catalogHomeReady) return;
-    
-    // Si ya hay una sync en progreso, esperar esa
+
+    // 1. Camino offline-first: si Hive ya tiene catálogo, renderizamos local
+    //    y dejamos que el delta-sync (versión vs servidor) corra en background.
+    if (sl.isDeferredReady) {
+      try {
+        final hasLocal = await sl.catalogRepository.hasMinimalLocalData();
+        if (hasLocal) {
+          _catalogHomeReady = true;
+          sl.logger.info('ensureCatalogsForHome: local cache hit', ctx: {
+            'event': 'catalog_home_local_hit',
+          });
+          // Refresh en background (delta-sync). Fire-and-forget.
+          startCatalogSyncInBackground();
+          return;
+        }
+      } catch (e) {
+        sl.logger.warn('ensureCatalogsForHome: hasMinimalLocalData failed', ctx: {
+          'error': e.toString(),
+        });
+        // Caer al camino bloqueante.
+      }
+    }
+
+    // 2. Caché vacío: si ya hay un sync en curso, esperarlo.
     if (_catalogSyncFuture != null) {
       await _catalogSyncFuture;
       return;
     }
-    
-    // Si no, iniciar ahora (caso: se llegó a Home sin pasar por login)
+
+    // 3. Sin caché y sin sync previo → bloquear hasta tener datos.
     final hasSession = await sl.authRepository.ensureValidSdkSession();
     if (!hasSession) {
       sl.logger.warn('ensureCatalogsForHome skipped: no valid SDK session');
