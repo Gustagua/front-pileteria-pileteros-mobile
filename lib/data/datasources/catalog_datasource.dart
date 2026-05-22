@@ -220,4 +220,12 @@ abstract interface class CatalogLocalDataSource {
 
   /// Limpia todo el caché de catálogos.
   Future<void> clearAll();
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // ESTADO LOCAL
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// True si el caché local tiene al menos cuentas y piscinas guardadas.
+  /// Usado para decidir offline-first vs sync bloqueante.
+  Future<bool> hasMinimalCatalog();
 }

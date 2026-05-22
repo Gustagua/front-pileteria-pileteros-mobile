@@ -590,4 +590,8 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     await _propiedadMedicionesBox.clear();
     await _syncStateBox.clear();
   }
+
+  @override
+  Future<bool> hasMinimalCatalog() async =>
+      _accountsBox.isNotEmpty && _piscinasBox.isNotEmpty;
 }
