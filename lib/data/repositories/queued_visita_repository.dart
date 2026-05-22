@@ -112,6 +112,16 @@ class QueuedVisitaRepository implements VisitaRepository {
               registradoOffline: true,
             ),
           );
+        } on AuthException catch (e) {
+          // AuthException = sesión inválida o expirada (SDK rechazó el token).
+          // No tiene sentido devolver cache: la sesión es irrecuperable aquí.
+          // Limpiar cache para evitar fantasma y propagar para que el caller
+          // pueda manejar el error de auth apropiadamente.
+          _logger.warn('AuthException obteniendo visita activa; limpiando cache', ctx: {
+            'error': e.message,
+          });
+          await _localCache.registrarSalida();
+          rethrow;
         } on PostgrestException catch (e) {
           // Error de Supabase: distinguir autenticación/RLS de otros errores
           final code = e.code ?? '';
