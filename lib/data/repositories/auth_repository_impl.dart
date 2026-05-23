@@ -14,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../infra/auth/lus_key_service.dart';
 import '../../infra/logging/logger_port.dart';
 import '../../infra/storage/worker_auth_storage.dart';
 import '../datasources/auth_datasource.dart';
@@ -628,8 +629,15 @@ class AuthRepositoryImpl implements AuthRepository {
         }
       }
 
-      // Limpiar datos locales (incluye worker token).
+      // Limpiar datos locales + worker token
       await _hardSignOut();
+
+      // En signOut explícito, limpiar LUS también para que el próximo
+      // usuario que use el dispositivo pueda provisionar su propia contraseña.
+      // Nota: _hardSignOut() NO limpia LUS por diseño (lo preserva para
+      // cierres de sesión involuntarios como token revocado).
+      await LusKeyService().clear();
+
       _emitSyncState(AuthState.signedOut, AuthStateReason.userSignOut);
 
       return const Result.success(null);
