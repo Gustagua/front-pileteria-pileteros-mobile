@@ -1,6 +1,6 @@
 name: gpg
 description: Gestor de Piletería Gustagua
-version: 2.1.5+1
+version: 2.1.5+2
 publish_to: none
 
 environment:
