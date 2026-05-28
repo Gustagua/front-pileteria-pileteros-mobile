@@ -1,6 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 
 import '../data/datasources/auth_remote_datasource_impl.dart';
 import '../data/datasources/impl/impl.dart';
@@ -16,6 +17,8 @@ import '../domain/repositories/visita_repository.dart';
 import '../infra/cache/visita_state_cache.dart';
 import '../infra/logging/logger_port.dart';
 import '../infra/logging/console_logger.dart';
+import '../infra/logging/persistent_logger.dart';
+import '../infra/logging/models/log_entry.dart';
 import '../infra/network/connectivity_service.dart';
 import '../infra/notifications/notification_sync_service.dart';
 import '../infra/storage/adapters/adapters.dart';
@@ -54,6 +57,7 @@ class ServiceLocator {
   // HIVE BOXES
   // ══════════════════════════════════════════════════════════════════════════
 
+  late final Box<LogEntry> _workerLogsBox;
   late final Box<PiscinaModel> _piscinasBox;
   late final Box<PropiedadModel> _propiedadesBox;
   late final Box<TareaModel> _tareasBox;
@@ -142,6 +146,12 @@ class ServiceLocator {
   // Box de drafts (para exportador)
   Box<ReportDraftModel> get draftsBox => _draftsBox;
 
+  /// Box de logs persistidos (compartida con el isolate del worker).
+  Box<LogEntry> get workerLogsBox => _workerLogsBox;
+
+  /// Box de configuracion (para que el diagnostico lea el lastSuccessfulRunAt).
+  Box<dynamic> get configBox => _configBox;
+
   VisitaRepository get visitaRepository => _visitaRepository;
   VisitaStateCache get visitaStateCache => _visitaStateCache;
 
@@ -159,9 +169,6 @@ class ServiceLocator {
   Future<void> init() async {
     if (_initialized) return;
 
-    _logger = ConsoleLogger(tag: 'GPG');
-    _logger.info('Inicializando servicios...', ctx: {'event': 'app_init_start'});
-
     // Registrar adapters ANTES de abrir cualquier box
     await Hive.initFlutter();
     _registerAdapters();
@@ -171,6 +178,18 @@ class ServiceLocator {
       _initCriticalBoxes(),
       _initSecureStorage(),
     ]);
+
+    // Logger persistente: escribe a worker_logs_box y delega a consola.
+    // runId nuevo cada sesion de la app — agrupa los logs del main isolate.
+    final mainRunId = const Uuid().v4().substring(0, 8);
+    _logger = PersistentLogger(
+      inner: ConsoleLogger(tag: 'GPG'),
+      box: _workerLogsBox,
+      source: 'main',
+      runId: mainRunId,
+      tag: 'GPG/main',
+    );
+    _logger.info('Inicializando servicios...', ctx: {'event': 'app_init_start'});
 
     // Crear datasources con los boxes críticos
     _createCriticalDataSources();
@@ -224,6 +243,21 @@ class ServiceLocator {
     _sessionBox = await Hive.openBox<SessionModel>('session');
     _profileBox = await Hive.openBox<WorkerProfileModel>('profile');
     _configBox = await Hive.openBox<dynamic>('config');
+    // Logs persistidos: se abre ANTES de instanciar el logger para que
+    // el PersistentLogger tenga la box disponible desde el primer log.
+    _workerLogsBox = await _openWorkerLogsBoxSafe();
+  }
+
+  /// Abre la box de logs con recovery ante corrupcion. Los logs son
+  /// descartables — si la box esta corrupta la eliminamos y empezamos
+  /// de cero.
+  Future<Box<LogEntry>> _openWorkerLogsBoxSafe() async {
+    try {
+      return await Hive.openBox<LogEntry>(kWorkerLogsBoxName);
+    } catch (_) {
+      await Hive.deleteBoxFromDisk(kWorkerLogsBoxName);
+      return Hive.openBox<LogEntry>(kWorkerLogsBoxName);
+    }
   }
 
   /// Boxes diferidos para catálogos, drafts, queue.
@@ -419,6 +453,11 @@ class ServiceLocator {
     // Report Queue modular (70)
     if (!Hive.isAdapterRegistered(70)) {
       Hive.registerAdapter(ReportQueueItemAdapter());
+    }
+
+    // Worker logs (71)
+    if (!Hive.isAdapterRegistered(71)) {
+      Hive.registerAdapter(LogEntryAdapter());
     }
   }
 
