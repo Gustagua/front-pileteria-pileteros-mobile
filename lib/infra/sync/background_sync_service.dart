@@ -4,12 +4,16 @@
 // ÚNICO procesador de la cola de uploads - evita race conditions.
 
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:uuid/uuid.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../../core/constants/workmanager_ids.dart';
 import '../../data/repositories/signed_upload_image_repository.dart';
+import '../../data/services/diagnostics_collector.dart';
 import '../edge_functions/edge_functions_service.dart';
 import '../logging/logger_port.dart';
+import '../logging/models/log_entry.dart';
+import '../logging/persistent_logger.dart';
 import '../logging/worker_logger.dart';
 import '../network/connectivity_service.dart';
 import '../notifications/worker_notification_service.dart';
@@ -94,6 +98,9 @@ class BackgroundSyncService {
     });
 
     // Programar upload de reportes cada 15 minutos
+    // NOTA: NO usamos requiresBatteryNotLow: subir reportes es critico para
+    // el negocio. Un piletero con bateria <20% (o iPhone con bateria degradada
+    // en Low Power Mode permanente) NO debe quedarse sin sincronizar.
     await Workmanager().registerPeriodicTask(
       WorkmanagerIds.reportUploadTask,
       WorkmanagerIds.reportUploadTask,
@@ -101,7 +108,6 @@ class BackgroundSyncService {
       initialDelay: Duration(seconds: config.initialDelaySeconds),
       constraints: Constraints(
         networkType: NetworkType.connected,
-        requiresBatteryNotLow: true,
       ),
       tag: taskTag,
       existingWorkPolicy: ExistingPeriodicWorkPolicy.replace,
@@ -171,47 +177,82 @@ class BackgroundSyncService {
 ///
 /// Esta función debe ser top-level (no puede ser método de instancia).
 /// Se ejecuta en un isolate separado, por lo que debemos reinicializar
-/// todas las dependencias.
-/// Logger para uso dentro del isolate de Workmanager.
-const _workerLogger = WorkerLogger();
-
+/// todas las dependencias. El logger se crea dentro del dispatcher
+/// (PersistentLogger sobre Hive) y se propaga a las funciones de task.
 @pragma('vm:entry-point')
 void _callbackDispatcher() {
   Workmanager().executeTask((taskName, inputData) async {
+    // runId agrupa todos los logs de esta corrida del worker.
+    final runId = const Uuid().v4().substring(0, 8);
+    // Logger temporal antes de abrir Hive (no persiste, solo consola).
+    const tempLogger = WorkerLogger();
+    LoggerPort logger = tempLogger;
+    Box<LogEntry>? logsBox;
+    Box<dynamic>? configBox;
+
     try {
-      _workerLogger.info('Starting task', ctx: {'task': taskName});
+      tempLogger.info('Starting task', ctx: {'task': taskName, 'run_id': runId});
 
       // 1. Inicializar Hive para este isolate
       await Hive.initFlutter();
       _registerHiveAdapters();
 
-      // 2. Procesar según el tipo de tarea
+      // 2. Abrir box de logs y config; promover a PersistentLogger.
+      try {
+        logsBox = await Hive.openBox<LogEntry>(kWorkerLogsBoxName);
+        logger = PersistentLogger(
+          inner: tempLogger,
+          box: logsBox,
+          source: 'worker',
+          runId: runId,
+          tag: 'GPG/worker',
+        );
+      } catch (e) {
+        tempLogger.warn(
+          'Could not open worker_logs_box, logs not persisted',
+          ctx: {'error': e.toString()},
+        );
+      }
+      try {
+        configBox = await Hive.openBox<dynamic>('config');
+      } catch (_) {
+        // No critico — solo bloquea el lastSuccessfulRunAt.
+      }
+
+      logger.info('Worker run started', ctx: {
+        'task': taskName,
+        'run_id': runId,
+      });
+
+      // 3. Procesar según el tipo de tarea
       switch (taskName) {
         case WorkmanagerIds.reportUploadTask:
-          return await _processReportUploadTask();
+          return await _processReportUploadTask(logger, configBox);
         case WorkmanagerIds.catalogSyncTask:
           // TODO: Implementar catalog sync task
           return true;
         case WorkmanagerIds.draftCleanupTask:
-          return await _processDraftCleanupTask();
+          return await _processDraftCleanupTask(logger);
         default:
           // Tareas con sufijo _immediate son uploads inmediatos
           if (taskName.startsWith(WorkmanagerIds.reportUploadTask)) {
-            return await _processReportUploadTask();
+            return await _processReportUploadTask(logger, configBox);
           }
-          _workerLogger.warn('Unknown task', ctx: {'task': taskName});
+          logger.warn('Unknown task', ctx: {'task': taskName});
           return true;
       }
     } catch (e, st) {
-      _workerLogger.error(
+      logger.error(
         'Error in task',
         exception: e,
         stackTrace: st,
-        ctx: {'task': taskName},
+        ctx: {'task': taskName, 'run_id': runId},
       );
       return false;
     } finally {
       await WorkerSupabaseClient.close();
+      await logsBox?.close();
+      await configBox?.close();
       await Hive.close();
     }
   });
@@ -259,6 +300,10 @@ void _registerHiveAdapters() {
   if (!Hive.isAdapterRegistered(70)) {
     Hive.registerAdapter(ReportQueueItemAdapter());
   }
+  // Worker logs (71)
+  if (!Hive.isAdapterRegistered(71)) {
+    Hive.registerAdapter(LogEntryAdapter());
+  }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -266,43 +311,46 @@ void _registerHiveAdapters() {
 // ══════════════════════════════════════════════════════════════════════════════
 
 /// Procesa la tarea de upload de reportes y colas modulares.
-Future<bool> _processReportUploadTask() async {
+Future<bool> _processReportUploadTask(
+  LoggerPort logger,
+  Box<dynamic>? configBox,
+) async {
   try {
-    _workerLogger.info('Processing report upload task');
+    logger.info('Processing report upload task');
 
     // 1. Inicializar Supabase (necesario para todos los processors)
     final initResult = await WorkerSupabaseClient.initialize();
     if (initResult is WorkerInitFailure) {
       if (initResult.reason == WorkerInitFailureReason.noCredentials) {
         // Sin credenciales: el usuario cerró sesión. Nada que reintentar.
-        _workerLogger.info(
+        logger.info(
           'No credentials found - user must log in, skipping retry',
         );
         return true; // Cortar retry automático de Workmanager
       }
       // Fallo transitorio (red, refresh token caducado): reintentar con backoff
-      _workerLogger.warn('Could not authenticate - will retry later');
+      logger.warn('Could not authenticate - will retry later');
       return false;
     }
     final supabase = (initResult as WorkerInitSuccess).client;
-    _workerLogger.info('Authenticated successfully');
+    logger.info('Authenticated successfully');
 
     // 2. Crear orchestrator con todos los processors modulares
     final imageUploadRepository = SignedUploadImageRepository(
       edgeFunctions: EdgeFunctionsService(supabase: supabase),
     );
-    final orchestrator = QueueOrchestrator(logger: _workerLogger);
+    final orchestrator = QueueOrchestrator(logger: logger);
 
     orchestrator.registerAll([
       ReportProcessor(
         supabase: supabase,
         imageUploadRepository: imageUploadRepository,
-        logger: _workerLogger,
+        logger: logger,
       ),
-      AddProductProcessor(supabase: supabase, logger: _workerLogger),
-      VisitaProcessor(supabase: supabase, logger: _workerLogger),
-      StockUsageProcessor(supabase: supabase, logger: _workerLogger),
-      NotificationProcessor(supabase: supabase, logger: _workerLogger),
+      AddProductProcessor(supabase: supabase, logger: logger),
+      VisitaProcessor(supabase: supabase, logger: logger),
+      StockUsageProcessor(supabase: supabase, logger: logger),
+      NotificationProcessor(supabase: supabase, logger: logger),
     ]);
 
     await orchestrator.initialize();
@@ -311,8 +359,9 @@ Future<bool> _processReportUploadTask() async {
     final hasPending = await orchestrator.hasAnyPending();
 
     if (!hasPending) {
-      _workerLogger.info('No pending items in any queue');
+      logger.info('No pending items in any queue');
       await orchestrator.dispose();
+      _recordSuccessfulRun(configBox);
       return true;
     }
 
@@ -328,7 +377,7 @@ Future<bool> _processReportUploadTask() async {
     );
 
     if (!hasConnection) {
-      _workerLogger.warn('No connection after timeout, will retry later');
+      logger.warn('No connection after timeout, will retry later');
       await WorkerNotificationService.showProgress(
         state: QueueNotificationState.noConnection,
       );
@@ -366,14 +415,15 @@ Future<bool> _processReportUploadTask() async {
     // 8. Cerrar recursos
     await orchestrator.dispose();
 
-    _workerLogger.info('Upload complete', ctx: {
+    logger.info('Upload complete', ctx: {
       'success_count': successCount,
       'failed_count': failedCount,
     });
 
+    _recordSuccessfulRun(configBox);
     return true;
   } catch (e, st) {
-    _workerLogger.error(
+    logger.error(
       'Error processing upload',
       exception: e,
       stackTrace: st,
@@ -386,14 +436,29 @@ Future<bool> _processReportUploadTask() async {
   }
 }
 
+/// Marca el timestamp del ultimo run exitoso del worker en la box de config.
+/// El diagnostico lo lee para distinguir "worker nunca corrio" vs "worker
+/// corrio pero hay items que no se pudieron procesar".
+void _recordSuccessfulRun(Box<dynamic>? configBox) {
+  if (configBox == null || !configBox.isOpen) return;
+  try {
+    configBox.put(
+      kLastSuccessfulWorkerRunAtKey,
+      DateTime.now().toIso8601String(),
+    );
+  } catch (_) {
+    // No critico
+  }
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
 // DRAFT CLEANUP TASK
 // ══════════════════════════════════════════════════════════════════════════════
 
 /// Procesa la tarea de limpieza de drafts.
-Future<bool> _processDraftCleanupTask() async {
+Future<bool> _processDraftCleanupTask(LoggerPort logger) async {
   try {
-    _workerLogger.info('Processing draft cleanup task');
+    logger.info('Processing draft cleanup task');
 
     final draftsBox = await Hive.openBox<ReportDraftModel>(HiveBoxes.drafts);
     final now = DateTime.now();
@@ -429,12 +494,12 @@ Future<bool> _processDraftCleanupTask() async {
       deletedCount++;
     }
 
-    _workerLogger.info('Draft cleanup complete', ctx: {'deleted_count': deletedCount});
+    logger.info('Draft cleanup complete', ctx: {'deleted_count': deletedCount});
 
     await draftsBox.close();
     return true;
   } catch (e) {
-    _workerLogger.error('Error cleaning drafts', exception: e);
+    logger.error('Error cleaning drafts', exception: e);
     return false;
   }
 }

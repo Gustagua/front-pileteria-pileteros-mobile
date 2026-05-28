@@ -19,6 +19,9 @@ enum VisitaUiState {
 
   /// Error al registrar.
   error,
+
+  /// Sesión expirada o no disponible — requiere re-login.
+  sessionExpired,
 }
 
 /// ViewModel para manejar el flujo de entrada/salida del piletero.
@@ -133,7 +136,9 @@ class VisitaViewModel extends ChangeNotifier {
     try {
       final pileteroId = _getPileteroId();
       if (pileteroId.isEmpty) {
-        throw StateError('pileteroId vacío — sesión no disponible');
+        _state = VisitaUiState.sessionExpired;
+        notifyListeners();
+        return false;
       }
 
       final visitaId = _uuid.v4();
@@ -189,7 +194,9 @@ class VisitaViewModel extends ChangeNotifier {
     try {
       final pileteroId = _getPileteroId();
       if (pileteroId.isEmpty) {
-        throw StateError('pileteroId vacío — sesión no disponible');
+        _state = VisitaUiState.sessionExpired;
+        notifyListeners();
+        return false;
       }
 
       await _visitaRepository.registrarSalida(

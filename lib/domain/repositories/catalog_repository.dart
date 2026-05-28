@@ -102,4 +102,8 @@ abstract interface class CatalogRepository {
 
   /// Invalida el caché de un catálogo (fuerza re-sync).
   Future<void> invalidateCatalog(String catalogName);
+
+  /// Indica si el caché local contiene el mínimo necesario para Home
+  /// (cuentas y piscinas no vacías). Usado para habilitar offline-first.
+  Future<bool> hasMinimalLocalData();
 }

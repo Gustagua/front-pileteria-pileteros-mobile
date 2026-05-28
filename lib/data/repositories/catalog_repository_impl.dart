@@ -440,6 +440,9 @@ class CatalogRepositoryImpl implements CatalogRepository {
     await _localDataSource.clearCatalog(catalogName);
   }
 
+  @override
+  Future<bool> hasMinimalLocalData() => _localDataSource.hasMinimalCatalog();
+
   // ══════════════════════════════════════════════════════════════════════════
   // HELPERS
   // ══════════════════════════════════════════════════════════════════════════

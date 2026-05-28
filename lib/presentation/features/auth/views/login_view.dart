@@ -232,24 +232,36 @@ class _LoginViewState extends State<LoginView> {
   }
 
   /// Inicializa boxes diferidos y navega a Home.
+  ///
+  /// Si initForHome falla NO navegamos: hacerlo dejaría a HomeView accediendo
+  /// a servicios `late final` sin inicializar (LateInitializationError → crash
+  /// nativo en iOS release). Mejor mostrar el error y dejar al usuario
+  /// reintentar.
   Future<void> _goHome() async {
     if (!mounted) return;
-    
-    // Mostrar indicador de "Preparando datos..."
+
     setState(() {
       _errorMessage = null;
     });
-    
+
     try {
-      // Inicializar boxes diferidos (catálogos, drafts, queue)
       await appInit.initForHome();
-    } catch (e) {
-      // Log error pero continuar - los datos se cargarán on-demand
-      sl.logger.warn('Error initializing deferred boxes', ctx: {
+    } catch (e, st) {
+      sl.logger.error('initForHome falló - abortando navegación a Home', ctx: {
+        'event': 'init_for_home_failed',
         'error': e.toString(),
+        'stack': st.toString(),
       });
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage =
+            'No se pudieron preparar los datos. Verificá tu conexión '
+            'e intentá iniciar sesión de nuevo.';
+      });
+      return;
     }
-    
+
     if (!mounted) return;
     widget.onLoginSuccess?.call();
   }

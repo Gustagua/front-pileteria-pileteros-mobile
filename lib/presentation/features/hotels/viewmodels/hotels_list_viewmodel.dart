@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
@@ -38,6 +40,9 @@ class HotelsListViewModel extends ChangeNotifier {
   final Map<String, int> _inProgressCountByCuenta = {};
   final Map<String, int> _completedCountByCuenta = {};
   int _totalInProgress = 0;
+
+  bool _disposed = false;
+  Future<void>? _watchedSyncFuture;
 
   /// Estado actual.
   HotelsState get state => _state;
@@ -154,6 +159,10 @@ class HotelsListViewModel extends ChangeNotifier {
 
         _loadingPhase = null;
         _state = HotelsState.loaded;
+
+        // Si AppInit lanzó un delta-sync en background (caso local-first),
+        // esperar a que termine y refrescar la lista silenciosamente.
+        _scheduleBackgroundRefresh();
       } else {
         _loadingPhase = null;
         _errorMessage = cuentasResult.isFailure
@@ -168,6 +177,46 @@ class HotelsListViewModel extends ChangeNotifier {
     }
 
     notifyListeners();
+  }
+
+  /// Si `AppInitializationService` está corriendo un sync de catálogos en
+  /// background, espera a que termine y recarga la lista desde Hive.
+  /// Si los datos no cambiaron, `notifyListeners` solo es un no-op visual.
+  void _scheduleBackgroundRefresh() {
+    final bgSync = appInit.catalogSyncFuture;
+    if (bgSync == null) return;
+    // Evitar suscribirse dos veces al mismo Future.
+    if (identical(bgSync, _watchedSyncFuture)) return;
+    _watchedSyncFuture = bgSync;
+
+    unawaited(bgSync.then((_) async {
+      if (_disposed) return;
+      if (!identical(bgSync, _watchedSyncFuture)) return;
+      try {
+        final results = await Future.wait([
+          _catalogRepository.getCuentas(),
+          _catalogRepository.getPiscinas(),
+        ]);
+        if (_disposed) return;
+        final cuentasResult = results[0] as Result<List<Cuenta>, Failure>;
+        final piscinasResult = results[1] as Result<List<Piscina>, Failure>;
+        if (cuentasResult.isFailure || piscinasResult.isFailure) return;
+        _cuentas = cuentasResult.value.where((c) => c.activo).toList();
+        _piscinas = piscinasResult.value;
+        _loadDraftStates();
+        notifyListeners();
+      } catch (_) {
+        // Refresh silencioso: si falla, mantener los datos locales mostrados.
+      }
+    }).catchError((Object _) {
+      // El sync falló: el caché local sigue siendo válido.
+    }));
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   /// Carga los estados de drafts por cuenta.

@@ -139,6 +139,10 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
     await _profileBox.clear();
     await _configBox.delete(_rolesKey);
     await _configBox.delete(_cuentasKey);
-    await _secureStorage.deleteAll();
+    // Solo borrar nuestra clave, no deleteAll() — otras claves en SecureStorage
+    // (LUS: lus_salt_v1, lus_verifier_v1, lus_enc_key_v1, etc.) NO son
+    // propiedad de este datasource y deben sobrevivir el cierre de sesión
+    // para que el login offline siga funcionando.
+    await _secureStorage.delete(key: _secureTokenKey);
   }
 }

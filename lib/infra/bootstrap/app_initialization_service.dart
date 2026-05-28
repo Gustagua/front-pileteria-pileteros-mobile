@@ -66,6 +66,11 @@ class AppInitializationService {
   bool get isCatalogHomeReady => _catalogHomeReady;
   bool get isCatalogReportFormReady => _catalogReportFormReady;
   bool get isCatalogSyncStarted => _catalogSyncStarted;
+
+  /// Future del último sync de catálogos disparado en background.
+  /// `null` si no hay sync en curso. Usado por ViewModels para refrescar
+  /// la UI cuando termina el delta-sync.
+  Future<void>? get catalogSyncFuture => _catalogSyncFuture;
   
   /// Indica si la inicialización crítica está completa.
   bool get isCriticalReady => _supabaseLoaded && _serviceLocatorLoaded;
@@ -357,6 +362,14 @@ class AppInitializationService {
     } on StateError catch (e) {
       // LUS fue limpiado (signOut) mientras se desbloqueaba en background
       sl.logger.debug('LUS unlock abortado: $e');
+    } catch (e, st) {
+      // Cualquier otra excepción debe loguearse explícitamente — si no, en
+      // iOS release se pierde el rastro y los workers nunca se inician.
+      sl.logger.error('LUS unlock background falló', ctx: {
+        'event': 'lus_unlock_bg_error',
+        'error': e.toString(),
+        'stack': st.toString(),
+      });
     }
   }
 
@@ -414,13 +427,26 @@ class AppInitializationService {
 
   Future<void> _startBackgroundServices(List<int> encKey) async {
     if (_backgroundServicesStarted) return;
-    
+
     sl.logger.debug('Starting background services...');
 
-    // Inicializar WorkManager primero (requerido antes de registrar tareas)
-    await sl.backgroundSync.initialize();
+    // Cada paso se aísla en try/catch: el flujo es fire-and-forget desde
+    // login, así que una excepción acá no debería tirar la app abajo. Antes,
+    // un fallo en Workmanager().initialize() (frecuente en iOS si los BGTask
+    // identifiers no están registrados en AppDelegate) propagaba al isolate
+    // y se perdía silenciosamente.
+    try {
+      await sl.backgroundSync.initialize();
+    } catch (e, st) {
+      sl.logger.error('Workmanager initialize failed', ctx: {
+        'event': 'workmanager_init_error',
+        'error': e.toString(),
+        'stack': st.toString(),
+      });
+      // No relanzamos: queremos seguir abriendo el resto de los servicios
+      // y dejar que la app funcione (sin sync en background).
+    }
 
-    // Registrar tarea periódica (cada 15 min) para reintentos cuando la app está cerrada
     try {
       await sl.backgroundSync.schedulePeriodicSync();
     } catch (e) {
@@ -442,11 +468,17 @@ class AppInitializationService {
       });
     }
 
-    // Registrar worker de upload
+    // Registrar worker de upload (ya está envuelto en try/catch internamente)
     _registerUploadWorker(encKey);
 
     // Iniciar sync engine
-    sl.syncEngine.start();
+    try {
+      sl.syncEngine.start();
+    } catch (e) {
+      sl.logger.warn('Failed to start sync engine', ctx: {
+        'error': e.toString(),
+      });
+    }
 
     // Nota: NotificationSync ya se inicializa en initForHome()
     // No duplicar aquí para evitar race conditions
@@ -572,19 +604,44 @@ class AppInitializationService {
   }
 
   /// Precarga catálogos necesarios para Home (piscinas asignadas).
-  /// 
-  /// Si ya se inició la carga en background, espera ese Future.
-  /// Si no, inicia la carga ahora.
+  ///
+  /// Offline-first:
+  /// 1. Si el caché Hive tiene cuentas + piscinas → marca ready y dispara
+  ///    delta-sync en background (no bloquea la UI).
+  /// 2. Si el caché está vacío (primer login post-install) → bloquea hasta
+  ///    completar el sync inicial.
   Future<void> ensureCatalogsForHome() async {
     if (_catalogHomeReady) return;
-    
-    // Si ya hay una sync en progreso, esperar esa
+
+    // 1. Camino offline-first: si Hive ya tiene catálogo, renderizamos local
+    //    y dejamos que el delta-sync (versión vs servidor) corra en background.
+    if (sl.isDeferredReady) {
+      try {
+        final hasLocal = await sl.catalogRepository.hasMinimalLocalData();
+        if (hasLocal) {
+          _catalogHomeReady = true;
+          sl.logger.info('ensureCatalogsForHome: local cache hit', ctx: {
+            'event': 'catalog_home_local_hit',
+          });
+          // Refresh en background (delta-sync). Fire-and-forget.
+          startCatalogSyncInBackground();
+          return;
+        }
+      } catch (e) {
+        sl.logger.warn('ensureCatalogsForHome: hasMinimalLocalData failed', ctx: {
+          'error': e.toString(),
+        });
+        // Caer al camino bloqueante.
+      }
+    }
+
+    // 2. Caché vacío: si ya hay un sync en curso, esperarlo.
     if (_catalogSyncFuture != null) {
       await _catalogSyncFuture;
       return;
     }
-    
-    // Si no, iniciar ahora (caso: se llegó a Home sin pasar por login)
+
+    // 3. Sin caché y sin sync previo → bloquear hasta tener datos.
     final hasSession = await sl.authRepository.ensureValidSdkSession();
     if (!hasSession) {
       sl.logger.warn('ensureCatalogsForHome skipped: no valid SDK session');

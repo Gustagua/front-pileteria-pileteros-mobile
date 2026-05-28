@@ -14,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../infra/auth/lus_key_service.dart';
 import '../../infra/logging/logger_port.dart';
 import '../../infra/storage/worker_auth_storage.dart';
 import '../datasources/auth_datasource.dart';
@@ -59,6 +60,11 @@ class AuthRepositoryImpl implements AuthRepository {
   // Caché del userId para acceso síncrono
   String? _cachedUserId;
 
+  // Último userId conocido desde una lectura verificada de Hive.
+  // No se limpia en _hardSignOut() para sobrevivir el breve período de
+  // transición entre signedOut y la navegación al login.
+  String? _lastKnownUserId;
+
   StreamSubscription<dynamic>? _authStateSub;
 
   /// Timer que dispara la re-canje del worker token antes de que el access
@@ -77,14 +83,17 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   String? get currentUserId {
     if (_cachedUserId != null) return _cachedUserId;
-    // Fallback: leer directamente del SDK si el caché no se pobló aún
+    // Fallback 1: SDK de Supabase (rápido, sin red)
     try {
       final userId = Supabase.instance.client.auth.currentUser?.id;
-      if (userId != null) _cachedUserId = userId;
-      return userId;
-    } catch (_) {
-      return null;
-    }
+      if (userId != null) {
+        _cachedUserId = userId;
+        return userId;
+      }
+    } catch (_) {}
+    // Fallback 2: último userId leído desde Hive. Sobrevive eventos signedOut
+    // del SDK para evitar vaciar pileteroId durante la ventana de reconexión.
+    return _lastKnownUserId;
   }
 
   /// Escucha cambios de auth del SDK (incluido auto-refresh) y sincroniza
@@ -185,17 +194,22 @@ class AuthRepositoryImpl implements AuthRepository {
     final shouldForceSignOut = reason == AuthStateReason.refreshRejected ||
         reason == AuthStateReason.userSignOut;
 
-    if (shouldForceSignOut) {
+    if (shouldForceSignOut || recoveryResult == _RecoveryResult.permanentFailure) {
+      // Worker token explícitamente revocado por el servidor o signOut voluntario
+      // → el servidor rechazó la sesión de forma definitiva, re-login obligatorio.
+      if (recoveryResult == _RecoveryResult.permanentFailure) {
+        _logger.warn(
+          'Worker token revocado por el servidor, forzando re-login',
+          ctx: {'reason': reason.name},
+        );
+      }
       await _hardSignOut();
-      _emitSyncState(AuthState.signedOut, reason);
-    } else if (recoveryResult == _RecoveryResult.permanentFailure) {
-      // Worker token revocado/inválido → mantener offline pero marcar
-      // que requiere re-login del usuario.
-      _logger.warn(
-        'Worker token revocado, manteniendo modo offline con prompt de re-login',
-        ctx: {'reason': reason.name},
+      _emitSyncState(
+        AuthState.signedOut,
+        recoveryResult == _RecoveryResult.permanentFailure
+            ? AuthStateReason.workerTokenRevoked
+            : reason,
       );
-      _emitSyncState(AuthState.unsynced, AuthStateReason.workerTokenRevoked);
     } else {
       // Error transitorio → modo offline normal.
       _logger.warn(
@@ -256,6 +270,7 @@ class AuthRepositoryImpl implements AuthRepository {
     Supabase.instance.client.headers['Authorization'] =
         'Bearer ${token.accessToken}';
     _cachedUserId = token.userId;
+    _lastKnownUserId = token.userId;
     _scheduleAccessTokenRenewal(token.expiresAt);
   }
 
@@ -345,6 +360,7 @@ class AuthRepositoryImpl implements AuthRepository {
 
       // Actualizar caché
       _cachedUserId = session.userId;
+      _lastKnownUserId = session.userId;
 
       // Verificar si el token está expirado
       if (session.isExpired) {
@@ -386,6 +402,7 @@ class AuthRepositoryImpl implements AuthRepository {
     final session = await _localDataSource.getSession();
     if (session != null && !session.isExpired) {
       _cachedUserId = session.userId;
+      _lastKnownUserId = session.userId;
       _logger.debug('isAuthenticated: userId cacheado', ctx: {
         'userId': session.userId.substring(0, 8),
       });
@@ -396,6 +413,7 @@ class AuthRepositoryImpl implements AuthRepository {
     // si tenemos perfil local (para modo offline con LUS)
     if (session != null) {
       _cachedUserId = session.userId;
+      _lastKnownUserId = session.userId;
       _logger.debug('isAuthenticated: sesión expirada pero con perfil', ctx: {
         'userId': session.userId.substring(0, 8),
       });
@@ -495,6 +513,7 @@ class AuthRepositoryImpl implements AuthRepository {
 
       // Cachear userId para acceso síncrono
       _cachedUserId = session.userId;
+      _lastKnownUserId = session.userId;
       _emitSyncState(AuthState.synced, AuthStateReason.signInSuccess);
       _logger.debug('signInWithEmail: datos guardados', ctx: {
         'step': 10,
@@ -610,8 +629,15 @@ class AuthRepositoryImpl implements AuthRepository {
         }
       }
 
-      // Limpiar datos locales (incluye worker token).
+      // Limpiar datos locales + worker token
       await _hardSignOut();
+
+      // En signOut explícito, limpiar LUS también para que el próximo
+      // usuario que use el dispositivo pueda provisionar su propia contraseña.
+      // Nota: _hardSignOut() NO limpia LUS por diseño (lo preserva para
+      // cierres de sesión involuntarios como token revocado).
+      await LusKeyService().clear();
+
       _emitSyncState(AuthState.signedOut, AuthStateReason.userSignOut);
 
       return const Result.success(null);

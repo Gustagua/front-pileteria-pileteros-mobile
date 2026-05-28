@@ -8,10 +8,12 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../../../data/services/diagnostics_collector.dart';
 import '../../../../data/services/failed_report_exporter.dart';
 import '../../../../domain/repositories/queue_repository.dart';
 import '../../../../infra/sync/sync_events.dart';
 import '../../../../infra/sync/sync_state_bus.dart';
+import 'worker_logs_view.dart';
 
 /// Vista de debug para inspeccionar la cola de subida.
 ///
@@ -116,6 +118,10 @@ class _QueueDebugViewState extends State<QueueDebugView> {
   
   int get _failedCount => _items.where((i) => i.status == QueueItemStatus.failed).length;
 
+  int get _nonCompletedCount => _items
+      .where((i) => FailedReportExporter.nonCompletedStatuses.contains(i.status))
+      .length;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -147,7 +153,18 @@ class _QueueDebugViewState extends State<QueueDebugView> {
                   await _retryAllFailed();
                   break;
                 case 'export_failed':
-                  await _exportFailedReports();
+                  await _exportReports(onlyFailed: true);
+                  break;
+                case 'export_pending':
+                  await _exportReports(onlyFailed: false);
+                  break;
+                case 'view_logs':
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => const WorkerLogsView(),
+                    ),
+                  );
                   break;
                 case 'toggle_completed':
                   setState(() => _hideCompleted = !_hideCompleted);
@@ -180,6 +197,30 @@ class _QueueDebugViewState extends State<QueueDebugView> {
                     color: _failedCount > 0 ? null : Colors.grey,
                   ),
                   title: Text('Exportar fallidos ($_failedCount)'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              PopupMenuItem(
+                value: 'export_pending',
+                enabled: _nonCompletedCount > 0,
+                child: ListTile(
+                  leading: Icon(
+                    Icons.archive,
+                    color: _nonCompletedCount > 0 ? null : Colors.grey,
+                  ),
+                  title: Text('Exportar pendientes ($_nonCompletedCount)'),
+                  subtitle: const Text(
+                    'Incluye logs + diagnostics',
+                    style: TextStyle(fontSize: 10),
+                  ),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'view_logs',
+                child: ListTile(
+                  leading: Icon(Icons.bug_report),
+                  title: Text('Ver logs del worker'),
                   contentPadding: EdgeInsets.zero,
                 ),
               ),
@@ -381,36 +422,44 @@ class _QueueDebugViewState extends State<QueueDebugView> {
     );
   }
 
-  Future<void> _exportFailedReports() async {
+  Future<void> _exportReports({required bool onlyFailed}) async {
     if (_isExporting) return;
-    
+
     setState(() => _isExporting = true);
     final messenger = ScaffoldMessenger.of(context);
-    
+    final label = onlyFailed ? 'fallidos' : 'pendientes';
+
     try {
       messenger.showSnackBar(
-        const SnackBar(content: Text('Exportando reportes fallidos...')),
+        SnackBar(content: Text('Exportando reportes $label...')),
       );
-      
-      // Obtener directorio de descargas/documentos
+
       final directory = await getApplicationDocumentsDirectory();
-      
-      // Crear exporter
+
+      // Para "pendientes" tambien adjuntamos diagnostics + worker logs:
+      // es la exportacion que el usuario manda cuando hay un piletero stuck.
+      final diagnostics = DiagnosticsCollector(
+        queueRepository: sl.queueRepository,
+        configBox: sl.configBox,
+      );
+
       final exporter = FailedReportExporter(
         queueDataSource: sl.queueLocalDataSource,
         reportLocalDataSource: sl.reportLocalDataSource,
         draftsBox: sl.draftsBox,
         exportDirectory: directory.path,
+        diagnosticsCollector: diagnostics,
+        workerLogsBox: sl.workerLogsBox,
       );
-      
-      // Exportar
-      final result = await exporter.exportAllFailed();
-      
+
+      final result = onlyFailed
+          ? await exporter.exportAllFailed()
+          : await exporter.exportAllNonCompleted();
+
       messenger.hideCurrentSnackBar();
-      
+
       if (!mounted) return;
-      
-      // Mostrar diálogo con resultado
+
       final shouldShare = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -445,12 +494,11 @@ class _QueueDebugViewState extends State<QueueDebugView> {
           ],
         ),
       );
-      
-      // Compartir si el usuario lo pidió
+
       if (shouldShare == true) {
         await Share.shareXFiles(
           [XFile(result.zipPath)],
-          subject: 'Reportes fallidos GPG',
+          subject: 'Reportes $label GPG',
         );
       }
     } catch (e) {

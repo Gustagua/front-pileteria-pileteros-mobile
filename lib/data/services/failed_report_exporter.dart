@@ -12,9 +12,11 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 
 import '../../domain/repositories/queue_repository.dart';
+import '../../infra/logging/models/log_entry.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
 import '../datasources/queue_datasource.dart';
 import '../datasources/report_datasource.dart';
+import 'diagnostics_collector.dart';
 
 /// Resultado de la exportación de un reporte.
 class ExportedReportResult {
@@ -154,29 +156,53 @@ class ExportedReportData {
 /// - report_data.json - Datos del draft
 /// - images/ - Carpeta con las fotos locales
 /// - error_log.txt - Log con errores y timestamps
+/// - diagnostics.json - (opcional) Snapshot del device/auth/queue
+/// - worker_logs.json/.txt - (opcional) Ultimos logs del worker
 class FailedReportExporter {
   FailedReportExporter({
     required QueueLocalDataSource queueDataSource,
     required ReportLocalDataSource reportLocalDataSource,
     required Box<ReportDraftModel> draftsBox,
     required String exportDirectory,
+    DiagnosticsCollector? diagnosticsCollector,
+    Box<LogEntry>? workerLogsBox,
   })  : _queueDataSource = queueDataSource,
         _reportLocalDataSource = reportLocalDataSource,
         _draftsBox = draftsBox,
-        _exportDirectory = exportDirectory;
+        _exportDirectory = exportDirectory,
+        _diagnosticsCollector = diagnosticsCollector,
+        _workerLogsBox = workerLogsBox;
 
   final QueueLocalDataSource _queueDataSource;
   final ReportLocalDataSource _reportLocalDataSource;
   final Box<ReportDraftModel> _draftsBox;
   final String _exportDirectory;
+  final DiagnosticsCollector? _diagnosticsCollector;
+  final Box<LogEntry>? _workerLogsBox;
+
+  /// Estados que NO se consideran completados (incluye pendientes y fallidos).
+  static const Set<QueueItemStatus> nonCompletedStatuses = {
+    QueueItemStatus.pending,
+    QueueItemStatus.uploading,
+    QueueItemStatus.failed,
+  };
+
+  /// Obtiene los reportes con estados dados.
+  Future<List<QueueItem>> getReportsByStatus(
+    Set<QueueItemStatus> statuses,
+  ) async {
+    final items = await _queueDataSource.getAllItems();
+    return items.where((item) => statuses.contains(item.status)).toList();
+  }
 
   /// Obtiene los reportes fallidos (con error permanente).
-  Future<List<QueueItem>> getFailedReports() async {
-    final items = await _queueDataSource.getAllItems();
-    return items
-        .where((item) => item.status == QueueItemStatus.failed)
-        .toList();
-  }
+  Future<List<QueueItem>> getFailedReports() =>
+      getReportsByStatus({QueueItemStatus.failed});
+
+  /// Obtiene reportes que NO esten completados (pending/uploading/failed).
+  /// Usado para recuperar reportes "stuck" cuando el worker no procesa.
+  Future<List<QueueItem>> getNonCompletedReports() =>
+      getReportsByStatus(nonCompletedStatuses);
 
   /// Exporta todos los reportes fallidos a un ZIP.
   Future<ExportResult> exportAllFailed() async {
@@ -186,11 +212,32 @@ class FailedReportExporter {
       throw StateError('No hay reportes fallidos para exportar');
     }
 
-    return exportReports(failedItems.map((i) => i.reporteId).toList());
+    return exportReports(
+      failedItems.map((i) => i.reporteId).toList(),
+      filenamePrefix: 'reportes_fallidos',
+    );
+  }
+
+  /// Exporta todos los reportes NO completados (pendientes + fallidos) a un ZIP.
+  /// Incluye diagnostics + worker logs si estan configurados.
+  Future<ExportResult> exportAllNonCompleted() async {
+    final items = await getNonCompletedReports();
+
+    if (items.isEmpty) {
+      throw StateError('No hay reportes pendientes para exportar');
+    }
+
+    return exportReports(
+      items.map((i) => i.reporteId).toList(),
+      filenamePrefix: 'reportes_pendientes',
+    );
   }
 
   /// Exporta reportes específicos a un ZIP.
-  Future<ExportResult> exportReports(List<String> reporteIds) async {
+  Future<ExportResult> exportReports(
+    List<String> reporteIds, {
+    String filenamePrefix = 'reportes_fallidos',
+  }) async {
     final archive = Archive();
     final results = <ExportedReportResult>[];
     var exportedCount = 0;
@@ -261,6 +308,55 @@ class FailedReportExporter {
       }
     }
 
+    // Diagnostics (device, auth, queue stats) — opcional pero MUY util
+    // para diagnosticar el porque un piletero remoto no esta sincronizando.
+    final diagnosticsCollector = _diagnosticsCollector;
+    if (diagnosticsCollector != null) {
+      try {
+        final diagnostics = await diagnosticsCollector.collect();
+        final diagnosticsJson =
+            const JsonEncoder.withIndent('  ').convert(diagnostics);
+        archive.addFile(ArchiveFile(
+          'diagnostics.json',
+          diagnosticsJson.length,
+          utf8.encode(diagnosticsJson),
+        ));
+      } catch (e) {
+        final fallback = jsonEncode({'error': e.toString()});
+        archive.addFile(ArchiveFile(
+          'diagnostics.json',
+          fallback.length,
+          utf8.encode(fallback),
+        ));
+      }
+    }
+
+    // Worker logs — los logs persistidos del isolate del worker.
+    final logsBox = _workerLogsBox;
+    if (logsBox != null && logsBox.isOpen) {
+      try {
+        final entries = logsBox.values
+            .map((e) => e.toJson())
+            .toList(growable: false);
+        final logsJson =
+            const JsonEncoder.withIndent('  ').convert(entries);
+        archive.addFile(ArchiveFile(
+          'worker_logs.json',
+          logsJson.length,
+          utf8.encode(logsJson),
+        ));
+
+        final logsTxt = _formatLogsAsText(logsBox.values.toList());
+        archive.addFile(ArchiveFile(
+          'worker_logs.txt',
+          logsTxt.length,
+          utf8.encode(logsTxt),
+        ));
+      } catch (_) {
+        // No bloquear el export si los logs fallan
+      }
+    }
+
     // Generar archivo ZIP
     final zipEncoder = ZipEncoder();
     final zipBytes = zipEncoder.encode(archive);
@@ -270,7 +366,7 @@ class FailedReportExporter {
 
     // Guardar ZIP
     final timestamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
-    final zipFileName = 'reportes_fallidos_$timestamp.zip';
+    final zipFileName = '${filenamePrefix}_$timestamp.zip';
     final zipPath = p.join(_exportDirectory, zipFileName);
 
     final zipFile = File(zipPath);
@@ -359,6 +455,30 @@ class FailedReportExporter {
     buffer.writeln('═══════════════════════════════════════════════════════════');
     buffer.writeln('Exportado: ${DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now())}');
     buffer.writeln('═══════════════════════════════════════════════════════════');
+
+    return buffer.toString();
+  }
+
+  /// Formatea una lista de LogEntry como texto plano legible (timestamp,
+  /// nivel, source, tag, mensaje, contexto). Es lo que se comparte por
+  /// WhatsApp/email cuando se quiere lectura rapida sin parsear JSON.
+  String _formatLogsAsText(List<LogEntry> entries) {
+    final buffer = StringBuffer();
+    buffer.writeln('═══════════════════════════════════════════════════════════');
+    buffer.writeln('WORKER LOGS - ${entries.length} entradas');
+    buffer.writeln(
+        'Exportado: ${DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now())}');
+    buffer.writeln('═══════════════════════════════════════════════════════════');
+    buffer.writeln();
+
+    for (final e in entries) {
+      final ts = DateFormat('yyyy-MM-dd HH:mm:ss.SSS').format(e.timestamp);
+      buffer.writeln(
+          '[$ts] [${e.level}] [${e.source}/${e.tag}] [${e.runId}] ${e.message}');
+      if (e.contextJson != null && e.contextJson!.isNotEmpty) {
+        buffer.writeln('    ctx: ${e.contextJson}');
+      }
+    }
 
     return buffer.toString();
   }
