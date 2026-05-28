@@ -47,6 +47,9 @@ dependencies:
   share_plus: ^10.1.4
   # HTTP client (for R2 uploads)
   http: ^1.2.0
+  # Device & app metadata (diagnostics)
+  device_info_plus: ^11.5.0
+  package_info_plus: ^8.3.0
 
 dev_dependencies:
   flutter_test:
