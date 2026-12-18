@@ -1,0 +1,24 @@
+services:
+  flutter:
+    build:
+      context: .
+      dockerfile: dockerfile.dev
+    # Una imagen por repo (misma con cualquier `-p`): se reconstruye solo si cambia dockerfile.dev.
+    image: front-pileteria-pileteros-mobile-dev:latest
+    volumes:
+      - .:/app
+      - pub_cache:/pub-cache
+      - gradle_cache:/gradle-cache
+      - build_out:/app/build
+      - android_gradle:/app/android/.gradle
+    working_dir: /app
+
+volumes:
+  # Cachés de descarga: compartidas por todos los `-p`, con `name:` explícito.
+  pub_cache:
+    name: front-pileteria-pileteros-mobile_pub_cache
+  gradle_cache:
+    name: front-pileteria-pileteros-mobile_gradle_cache
+  # Aislados por proyecto (sin `name:`): dos agentes a la vez se pisarían.
+  build_out:
+  android_gradle:
