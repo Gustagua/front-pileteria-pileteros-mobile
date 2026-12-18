@@ -1,0 +1,7 @@
+.git
+.dart_tool
+build
+**/node_modules
+.env*
+*.keystore
+*.jks

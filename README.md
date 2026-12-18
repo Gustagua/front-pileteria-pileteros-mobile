@@ -16,6 +16,25 @@ Parte del sistema [Gustagua](https://github.com/Gustagua). La arquitectura, los 
 
 Esta app habla **directo con Supabase** a través de [`lib-core`](https://github.com/Gustagua/lib-core) mientras no exista su BFF ([ADR-002](https://github.com/Gustagua/docs-organizacion/blob/main/docs/decisiones/ADR-002-bff-por-aplicacion-diferido.md)). La autoridad de permisos es la **RLS del backend**, nunca la app: ocultar un botón no es una regla de acceso. En el cliente solo van la URL y la clave `anon`/publishable, inyectadas con `--dart-define`; **nunca una `service_role`** ni ningún secreto. Un reporte creado sin conexión **no puede perderse** ni duplicarse al sincronizar: pasa siempre por la cola (draft → queue → upload, ver [`docs/pipeline-reportes.md`](./docs/pipeline-reportes.md)). Los archivos `google-services.json` y `GoogleService-Info.plist` son configuración de Firebase del cliente; las claves de firma (keystore, certificados) **no** se versionan.
 
+## Desarrollo (Docker)
+
+Todo corre en Docker; no hace falta Flutter en el host.
+
+```sh
+docker compose -f compose.dev.yml build                                  # solo si cambia dockerfile.dev
+docker compose -p mi-agente -f compose.dev.yml run --rm flutter ./bin/check.sh   # pub get + analyze + tests
+docker compose -p mi-agente -f compose.dev.yml run --rm flutter flutter test
+```
+
+- Flutter **3.35.7** fijado en `dockerfile.dev` (imagen `front-pileteria-pileteros-mobile-dev:latest`, una por repo; `-p` propio aísla contenedores y salidas de build).
+- Las cachés de descarga (pub, Gradle) están en volúmenes con nombre; `build/` va en un volumen aislado por proyecto.
+- `lib-core` y `lib-ui` se bajan por git (tag), así que hace falta red en `pub get`.
+- Skills de dominio en `.claude/skills/` (procedencia en `.claude/skills/PROCEDENCIA.md`).
+
+### Deuda conocida de tests
+
+`bin/check.sh` excluye, con comentario, `test/integration/*` (necesitan Supabase) y cinco tests unitarios que **no compilan** contra el código actual (mocks desactualizados). El resto (297 tests) corre y pasa. Arreglar esos cinco y sacarlos de la lista es trabajo pendiente.
+
 ## Licencia
 
 Uso propio — todos los derechos reservados. Ver [LICENSE](./LICENSE).
