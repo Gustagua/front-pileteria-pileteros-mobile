@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 
 # DEUDA CONOCIDA (al migrar del monorepo, 2026-12-18), excluida hasta que se arregle:
 #  - test/integration/*: necesitan un Supabase real o local levantado (fallan en setUpAll).
+#  - test/contrato/*: carril de contrato contra el backend (Postgres + PostgREST); corre aparte con `bash bin/contrato.sh`.
 #  - estos cinco tests no compilan contra el código actual (mocks desactualizados):
 BROKEN=(
   test/application/usecases/catalog_usecases_test.dart
@@ -32,5 +33,5 @@ while IFS= read -r f; do
   skip=0
   for b in "${BROKEN[@]}"; do [ "$f" = "$b" ] && skip=1; done
   [ "$skip" = 0 ] && TESTS+=("$f")
-done < <(find test -name '*_test.dart' -not -path 'test/integration/*' | sort)
+done < <(find test -name '*_test.dart' -not -path 'test/integration/*' -not -path 'test/contrato/*' | sort)
 flutter test "${TESTS[@]}"
