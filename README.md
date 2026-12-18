@@ -34,7 +34,23 @@ docker compose -p mi-agente -f compose.dev.yml run --rm flutter flutter test
 
 ### Deuda conocida de tests
 
-`bin/check.sh` excluye, con comentario, `test/integration/*` (necesitan Supabase) y cinco tests unitarios que **no compilan** contra el código actual (mocks desactualizados). El resto (297 tests) corre y pasa. Arreglar esos cinco y sacarlos de la lista es trabajo pendiente.
+`bin/check.sh` excluye, con comentario, `test/integration/*` (necesitan Supabase; la cola de reportes se prueba contra el backend en `test/contrato/`) y cinco tests unitarios que **no compilan** contra el código actual (mocks desactualizados). El resto (297 tests) corre y pasa. Arreglar esos cinco y sacarlos de la lista es trabajo pendiente.
+
+### Carril de contrato (cola de reportes contra el backend)
+
+`test/contrato/` corre el procesador **real** de la cola de reportes (`ReportProcessor`) contra el backend real: Postgres de Supabase con las migraciones de `backend-supabase` más PostgREST, la API REST que usa `supabase_flutter`. Cubre que un reporte con mediciones, tarea, ítem e imagen entra, que el reenvío con el mismo `client_local_id` es idempotente, y deja registrado qué hace hoy la cola cuando el servidor rechaza (`success=false`: host de imagen no permitido o piscina ajena). El almacenamiento de fotos (R2) se reemplaza por un doble.
+
+```bash
+bash bin/contrato.sh                                   # migraciones de origin/develop de backend-supabase
+CONTRATO_BACKEND_REF=origin/<rama> bash bin/contrato.sh   # contra otra rama del backend
+CONTRATO_BACKEND_REPO=/ruta/a/backend-supabase bash bin/contrato.sh
+# con la cola de la PC: docker-slot.sh <carril> -- bash bin/contrato.sh
+```
+
+- Corre en el host y levanta `compose.contrato.yml` junto con `compose.dev.yml` (imágenes: la de Supabase Postgres, `postgrest/postgrest` y la de desarrollo). No usa `--build` ni toca las cachés compartidas.
+- Sin credenciales en el repo: el secreto JWT y la clave de la base se generan en cada corrida; los usuarios y datos de prueba son `test/contrato/fixtures.sql`.
+- `test/contrato/config-servidor.sql` iguala dos cosas del servidor de prueba con el real: el host de imágenes permitido y `auth.uid()` leyendo los claims de PostgREST.
+- **No forma parte de `bin/check.sh` ni del CI de PR**: necesita el repo de backend. Cuándo y cómo correrlo en CI es una decisión aparte.
 
 ## Licencia
 
