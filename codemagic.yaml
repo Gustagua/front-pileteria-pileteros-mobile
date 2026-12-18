@@ -11,7 +11,7 @@ workflows:
       groups:
         - Supabase
       vars:
-        GPG_APP_PATH: apps/pileteria/gpg-mobile
+        GPG_APP_PATH: '.'
         BUNDLE_ID: com.gustagua.gpg
         GUSTAGUA_ENV: production
         IOS_MIN_VERSION: '14.0'
@@ -37,12 +37,12 @@ workflows:
         - $HOME/.cocoapods/repos
 
     scripts:
-      - name: Bootstrap monorepo (core/ui deps)
+      - name: Acceso a las libs privadas (lib-core, lib-ui)
         script: |
           set -euo pipefail
-          cd "$CM_BUILD_DIR"
-          dart pub get
-          dart run melos bootstrap
+          if [ -n "${GUSTAGUA_LIBS_TOKEN:-}" ]; then
+            git config --global url."https://x-access-token:${GUSTAGUA_LIBS_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
 
       - name: Prepare iOS project
         script: |
@@ -146,7 +146,7 @@ workflows:
       groups:
         - Supabase
       vars:
-        GPG_APP_PATH: apps/pileteria/gpg-mobile
+        GPG_APP_PATH: '.'
         BUNDLE_ID: com.gustagua.gpg
         GUSTAGUA_ENV: production
         IOS_MIN_VERSION: '14.0'
@@ -161,12 +161,12 @@ workflows:
         - $HOME/.cocoapods/repos
 
     scripts:
-      - name: Bootstrap monorepo (core/ui deps)
+      - name: Acceso a las libs privadas (lib-core, lib-ui)
         script: |
           set -euo pipefail
-          cd "$CM_BUILD_DIR"
-          dart pub get
-          dart run melos bootstrap
+          if [ -n "${GUSTAGUA_LIBS_TOKEN:-}" ]; then
+            git config --global url."https://x-access-token:${GUSTAGUA_LIBS_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
 
       - name: Prepare iOS project
         script: |
@@ -258,7 +258,7 @@ workflows:
         - Supabase
         - gpg_mobile_android
       vars:
-        GPG_APP_PATH: apps/pileteria/gpg-mobile
+        GPG_APP_PATH: '.'
         GUSTAGUA_ENV: production
 
     triggering:
@@ -275,12 +275,12 @@ workflows:
         - $HOME/.gradle/caches
 
     scripts:
-      - name: Bootstrap monorepo (core/ui deps)
+      - name: Acceso a las libs privadas (lib-core, lib-ui)
         script: |
           set -euo pipefail
-          cd "$CM_BUILD_DIR"
-          dart pub get
-          dart run melos bootstrap
+          if [ -n "${GUSTAGUA_LIBS_TOKEN:-}" ]; then
+            git config --global url."https://x-access-token:${GUSTAGUA_LIBS_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
 
       - name: Build Android App Bundle (Flutter)
         script: |

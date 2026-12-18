@@ -603,6 +603,6 @@ group('[QUEUE] VisitaProcessor', () {
 ## Referencias
 
 - [Arquitectura de Colas Modular](./arquitectura-colas-modular.md) - Sistema de colas extensible
-- [Schema Base de Datos](../../backend/schema.md)
-- [Sistema de Notificaciones](../../backend/notification-system.md)
-- [Convenciones de Código](../../convenciones.md)
+- [Schema Base de Datos](https://github.com/Gustagua/docs-organizacion/blob/main/docs/backend/schema.md)
+- [Sistema de Notificaciones](https://github.com/Gustagua/docs-organizacion/blob/main/docs/backend/notification-system.md)
+- [Convenciones de Código](https://github.com/Gustagua/docs-organizacion/blob/main/docs/convenciones.md)

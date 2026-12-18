@@ -7,9 +7,9 @@ Guía operativa para compilar y publicar GPG Mobile desde Codemagic hacia:
 
 Estado actual en el repositorio:
 
-- Ya existe configuración de firma Android por keystore en [apps/pileteria/gpg-mobile/android/app/build.gradle.kts](../../../apps/pileteria/gpg-mobile/android/app/build.gradle.kts).
-- Bundle ID iOS actual: com.gustagua.gpg.gpgMobile en [apps/pileteria/gpg-mobile/ios/Runner.xcodeproj/project.pbxproj](../../../apps/pileteria/gpg-mobile/ios/Runner.xcodeproj/project.pbxproj#L371).
-- Application ID Android actual: com.gustagua.gpg en [apps/pileteria/gpg-mobile/android/app/build.gradle.kts](../../../apps/pileteria/gpg-mobile/android/app/build.gradle.kts#L33).
+- Ya existe configuración de firma Android por keystore en [android/app/build.gradle.kts](../android/app/build.gradle.kts).
+- Bundle ID iOS actual: com.gustagua.gpg.gpgMobile en [ios/Runner.xcodeproj/project.pbxproj](../ios/Runner.xcodeproj/project.pbxproj#L371).
+- Application ID Android actual: com.gustagua.gpg en [android/app/build.gradle.kts](../android/app/build.gradle.kts#L33).
 - Pipeline CI agregado: [codemagic.yaml](../../../codemagic.yaml).
 
 ## 1) Prerrequisitos
@@ -115,7 +115,7 @@ Nota:
 
 El build usa:
 
-- Build name desde [apps/pileteria/gpg-mobile/pubspec.yaml](../../../apps/pileteria/gpg-mobile/pubspec.yaml#L3)
+- Build name desde [pubspec.yaml](../pubspec.yaml#L3)
 - Build number desde PROJECT_BUILD_NUMBER (autoincremental de Codemagic)
 
 ## 4) Primera corrida recomendada
@@ -139,7 +139,7 @@ El build usa:
 
 Antes de lanzar una versión:
 
-1. Actualizar versión en [apps/pileteria/gpg-mobile/pubspec.yaml](../../../apps/pileteria/gpg-mobile/pubspec.yaml#L3) con formato x.y.z+n.
+1. Actualizar versión en [pubspec.yaml](../pubspec.yaml#L3) con formato x.y.z+n.
 2. Confirmar notas de release internas.
 3. Ejecutar tests mínimos locales:
    - flutter test

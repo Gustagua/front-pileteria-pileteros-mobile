@@ -379,6 +379,6 @@ logger.info('Item procesado', ctx: {
 
 ## Referencias
 
-- [base_queue_processor.dart](../../../apps/pileteria/gpg-mobile/lib/infra/sync/queue/base_queue_processor.dart)
-- [queue_retry_policy.dart](../../../apps/pileteria/gpg-mobile/lib/infra/sync/queue/queue_retry_policy.dart)
-- [queue_orchestrator.dart](../../../apps/pileteria/gpg-mobile/lib/infra/sync/queue/queue_orchestrator.dart)
+- [base_queue_processor.dart](../lib/infra/sync/queue/base_queue_processor.dart)
+- [queue_retry_policy.dart](../lib/infra/sync/queue/queue_retry_policy.dart)
+- [queue_orchestrator.dart](../lib/infra/sync/queue/queue_orchestrator.dart)

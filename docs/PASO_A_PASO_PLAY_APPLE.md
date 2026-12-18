@@ -113,7 +113,7 @@ Nota:
 
 ## 6) Checklist de release (cada versión)
 
-1. Actualizar versión en [apps/pileteria/gpg-mobile/pubspec.yaml](../apps/pileteria/gpg-mobile/pubspec.yaml#L3) con formato x.y.z+n.
+1. Actualizar versión en [pubspec.yaml](../pubspec.yaml#L3) con formato x.y.z+n.
 2. Confirmar changelog interno.
 3. Correr pruebas mínimas locales.
 4. Merge a main.

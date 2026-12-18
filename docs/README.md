@@ -9,7 +9,7 @@ App móvil **offline-first** para pileteros en campo.
 | Plataforma | Android (Flutter Mobile) |
 | Usuarios | Pileteros en campo |
 | Modo | Offline-first con sync |
-| Ubicación | `apps/pileteria/gpg-mobile/` |
+| Ubicación | `` |
 
 ## Características Clave
 
