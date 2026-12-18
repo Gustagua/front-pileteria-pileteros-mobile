@@ -106,19 +106,24 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
         localPaths: payload.fotosPaths,
         reportLocalId: payload.localId,
         alreadyUploadedUrls: item.imageUrls,
+        alreadyMissingPaths: item.missingPhotoPaths,
       );
 
       final List<String> imageUrls;
+      var missingPaths = item.missingPhotoPaths;
       switch (imageResult) {
         case ImageUploadTransientError(
               :final reason,
               :final failedPath,
               :final partialUrls,
+              :final missingImages,
             ):
           // Persistir las URLs ya subidas antes del fallo para que el retry
           // no las vuelva a subir (evita duplicados huérfanos en Storage).
-          if (partialUrls.length != item.imageUrls.length) {
-            await _persistPartialUrls(item, partialUrls);
+          final partialMissing = _paths(missingImages);
+          if (partialUrls.length != item.imageUrls.length ||
+              partialMissing.length != item.missingPhotoPaths.length) {
+            await _persistPartialState(item, partialUrls, partialMissing);
             _log.info('Report partial upload state persisted', ctx: {
               'reporteLocalId': item.reporteLocalId,
               'partial_count': partialUrls.length,
@@ -128,13 +133,51 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
           throw SocketException(
             'Error subiendo imagen ($failedPath): $reason',
           );
+        case ImageUploadPermanentError(
+              :final reason,
+              :final failedPath,
+              :final partialUrls,
+              :final missingImages,
+            ):
+          // Foto con archivo que falló de forma definitiva: el reporte NO se
+          // envía sin ella y NO se borra ningún archivo local. El ítem queda
+          // `failed` con un motivo legible (se ve en Ajustes como «Fallidos»).
+          final message = 'No se pudo subir una foto ($reason). '
+              'El reporte no se envió y las fotos siguen en el teléfono.';
+          await box?.put(
+            item.clientLocalId,
+            item.copyWith(
+              status: QueueStatus.failed,
+              lastError: message,
+              attemptCount: item.attemptCount + 1,
+              imageUrls: partialUrls,
+              missingPhotoPaths: _paths(missingImages),
+            ),
+          );
+          _log.warn('Report upload failed: photo rejected, report not sent',
+              ctx: {
+                'reporteLocalId': item.reporteLocalId,
+                'failedPath': failedPath,
+                'reason': reason,
+              });
+          return ProcessFailure(reason: message, shouldNotify: true);
         case ImageUploadSuccess(:final urls):
           imageUrls = urls;
         case ImageUploadPartialSuccess(:final urls, :final skippedImages):
+          // Fotos sin archivo (ausente o vacío): no hay nada que esperar. El
+          // reporte sale sin ellas y queda registrado cuáles faltaron, en el
+          // ítem y en el log.
           imageUrls = urls;
-          _log.info('Report images partially skipped', ctx: {
+          missingPaths = _paths(skippedImages);
+          if (missingPaths.length != item.missingPhotoPaths.length) {
+            await _persistPartialState(item, urls, missingPaths);
+          }
+          _log.warn('Report sent without photos whose file is missing', ctx: {
             'reporteLocalId': item.reporteLocalId,
-            'skippedCount': skippedImages.length,
+            'missingCount': skippedImages.length,
+            'missing': [
+              for (final s in skippedImages) '${s.localPath} (${s.reason})',
+            ],
           });
       }
 
@@ -159,8 +202,13 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
         remoteId.toString(),
       );
 
-      // 6. Borrar imágenes locales
-      await _deleteLocalImages(payload.fotosPaths);
+      // 6. Borrar del teléfono solo las fotos cuya subida quedó confirmada
+      // (las ausentes ya no existen; no hay nada que borrar).
+      final uploadedPaths = payload.fotosPaths
+          .where((p) => !missingPaths.contains(p))
+          .take(imageUrls.length)
+          .toList();
+      await _deleteLocalImages(uploadedPaths);
 
       await markCompleted(item);
 
@@ -203,15 +251,26 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
     await super.dispose();
   }
 
-  /// Persiste las URLs subidas exitosamente en el item de cola, para que
-  /// el retry reanude desde ahí y no re-suba las mismas imágenes.
-  Future<void> _persistPartialUrls(
+  /// Persiste las URLs subidas exitosamente y las fotos sin archivo en el
+  /// item de cola, para que el retry reanude desde ahí y no re-suba las mismas
+  /// imágenes.
+  Future<void> _persistPartialState(
     ReportQueueItem item,
     List<String> partialUrls,
+    List<String> missingPaths,
   ) async {
-    final updated = item.copyWith(imageUrls: partialUrls);
+    final updated = item.copyWith(
+      imageUrls: partialUrls,
+      missingPhotoPaths: missingPaths,
+    );
     await box?.put(item.clientLocalId, updated);
+    // `handleException` copia desde `item`: sin esto el registro de fotos sin
+    // archivo se pisaría al programar el reintento.
+    item.missingPhotoPaths = missingPaths;
   }
+
+  List<String> _paths(List<SkippedImage> images) =>
+      [for (final i in images) i.localPath];
 
   // ════════════════════════════════════════════════════════════════════════════
   // HELPERS
