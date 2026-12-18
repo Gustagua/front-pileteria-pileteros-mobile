@@ -33,13 +33,14 @@ class ReportQueueItemAdapter extends TypeAdapter<ReportQueueItem> {
       lastError: fields[13] as String?,
       createdAt: fields[14] as DateTime?,
       missingPhotoPaths: (fields[15] as List?)?.cast<String>() ?? const [],
+      processingStartedAt: fields[16] as DateTime?,
     );
   }
 
   @override
   void write(BinaryWriter writer, ReportQueueItem obj) {
     writer
-      ..writeByte(16)
+      ..writeByte(17)
       ..writeByte(0)
       ..write(obj.clientLocalId)
       ..writeByte(1)
@@ -71,7 +72,9 @@ class ReportQueueItemAdapter extends TypeAdapter<ReportQueueItem> {
       ..writeByte(14)
       ..write(obj.createdAt)
       ..writeByte(15)
-      ..write(obj.missingPhotoPaths);
+      ..write(obj.missingPhotoPaths)
+      ..writeByte(16)
+      ..write(obj.processingStartedAt);
   }
 
   @override

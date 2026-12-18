@@ -33,6 +33,7 @@ class ReportQueueItem extends HiveObject with QueueItemMixin {
     this.lastError,
     DateTime? createdAt,
     this.missingPhotoPaths = const [],
+    this.processingStartedAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
   /// Factory para crear un item desde un draft serializado.
@@ -127,6 +128,11 @@ class ReportQueueItem extends HiveObject with QueueItemMixin {
   @HiveField(15)
   List<String> missingPhotoPaths;
 
+  /// Cuándo pasó a `processing` (para rescatar los trabajos trabados).
+  @override
+  @HiveField(16)
+  DateTime? processingStartedAt;
+
   /// Crea una copia con campos actualizados.
   ReportQueueItem copyWith({
     QueueStatus? status,
@@ -136,6 +142,7 @@ class ReportQueueItem extends HiveObject with QueueItemMixin {
     List<String>? imageUrls,
     String? remoteId,
     List<String>? missingPhotoPaths,
+    DateTime? processingStartedAt,
   }) {
     return ReportQueueItem(
       clientLocalId: clientLocalId,
@@ -154,6 +161,7 @@ class ReportQueueItem extends HiveObject with QueueItemMixin {
       lastError: lastError ?? this.lastError,
       createdAt: createdAt,
       missingPhotoPaths: missingPhotoPaths ?? this.missingPhotoPaths,
+      processingStartedAt: processingStartedAt ?? this.processingStartedAt,
     );
   }
 
