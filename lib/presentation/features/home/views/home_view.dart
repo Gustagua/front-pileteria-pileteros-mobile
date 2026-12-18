@@ -49,12 +49,13 @@ class _HomeViewState extends State<HomeView> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _noticeDraftsRecovery());
   }
 
-  /// Avisa (una sola vez) si el archivo de borradores no se pudo abrir al
-  /// arrancar y quedó apartado (D-20).
+  /// Muestra el aviso de borradores apartados si hay uno pendiente (D-20). La
+  /// marca persiste hasta que el piletero toca «Entendido».
   void _noticeDraftsRecovery() {
     if (!mounted) return;
-    if (sl.takeDraftsRecoveryNotice() == null) return;
-    showDraftsRecoveryDialog(context);
+    final store = sl.draftsRecoveryNoticeStore;
+    if (store == null) return;
+    showPendingDraftsRecoveryNotice(context, store);
   }
 
   @override

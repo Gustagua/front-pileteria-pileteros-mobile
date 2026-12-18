@@ -23,6 +23,7 @@ import '../infra/logging/models/log_entry.dart';
 import '../infra/network/connectivity_service.dart';
 import '../infra/notifications/notification_sync_service.dart';
 import '../infra/storage/adapters/adapters.dart';
+import '../infra/storage/drafts_recovery_notice.dart';
 import '../infra/storage/hive_config.dart';
 import '../infra/storage/safe_box_opener.dart';
 import '../infra/sync/queue/models/add_product_queue_item.dart';
@@ -313,9 +314,9 @@ class ServiceLocator {
 
   /// Abre el box de drafts sin borrarlo nunca ante un error (D-20).
   ///
-  /// Si no abre, el archivo original queda renombrado al lado y la app
-  /// arranca; el aviso al usuario se consume con
-  /// [takeDraftsRecoveryNotice].
+  /// Si no abre, el archivo original queda renombrado al lado, la app arranca y
+  /// se guarda en el box de ajustes una marca (con la cantidad rescatada) que
+  /// Home muestra hasta que el piletero toque «Entendido».
   /// IMPORTANTE: Usar HiveBoxes.drafts para consistencia con el worker.
   Future<Box<ReportDraftModel>> _openDraftsBoxSafe() async {
     final dir = await getApplicationDocumentsDirectory();
@@ -324,22 +325,29 @@ class ServiceLocator {
       directoryPath: dir.path,
       logger: _logger,
     );
-    _draftsRecoveryPath = result.quarantinedPath;
+    try {
+      final settings = await Hive.openBox<dynamic>(HiveBoxes.settings);
+      _draftsRecoveryNoticeStore = DraftsRecoveryNoticeStore(settings);
+      if (result.wasQuarantined) {
+        await _draftsRecoveryNoticeStore!.save(
+          recoveredCount: result.recoveredCount,
+        );
+      }
+    } catch (e) {
+      _logger.error('Could not persist drafts recovery notice', ctx: {
+        'event': 'drafts_recovery_notice_error',
+        'error': e.toString(),
+      });
+    }
     return result.box;
   }
 
-  /// Ruta del archivo de borradores apartado al arrancar, hasta que la UI
-  /// avisa al usuario.
-  String? _draftsRecoveryPath;
+  DraftsRecoveryNoticeStore? _draftsRecoveryNoticeStore;
 
-  /// Devuelve (una sola vez) la ruta del archivo de borradores que no se pudo
-  /// abrir y quedó apartado, o null si no hubo problema. La pantalla de inicio
-  /// la usa para avisar al usuario.
-  String? takeDraftsRecoveryNotice() {
-    final path = _draftsRecoveryPath;
-    _draftsRecoveryPath = null;
-    return path;
-  }
+  /// Marca persistente del aviso de borradores apartados (null si el box de
+  /// ajustes no abrió). Home la lee con `showPendingDraftsRecoveryNotice`.
+  DraftsRecoveryNoticeStore? get draftsRecoveryNoticeStore =>
+      _draftsRecoveryNoticeStore;
 
   void _registerAdapters() {
     // Catálogos (0-8)

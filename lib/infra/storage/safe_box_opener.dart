@@ -16,13 +16,21 @@ import '../logging/logger_port.dart';
 
 /// Resultado de [openBoxPreservingCorrupt].
 class SafeBoxOpenResult<T> {
-  const SafeBoxOpenResult({required this.box, this.quarantinedPath});
+  const SafeBoxOpenResult({
+    required this.box,
+    this.quarantinedPath,
+    this.recoveredCount = 0,
+  });
 
   final Box<T> box;
 
   /// Ruta donde quedó el archivo original si no se pudo abrir; null si abrió
   /// normalmente.
   final String? quarantinedPath;
+
+  /// Cuántas entradas se rescataron del archivo apartado (0 si no se rescató
+  /// nada o si no hubo que apartar).
+  final int recoveredCount;
 
   bool get wasQuarantined => quarantinedPath != null;
 }
@@ -81,7 +89,11 @@ Future<SafeBoxOpenResult<T>> openBoxPreservingCorrupt<T>(
     try {
       await File(aside).copy(base);
       final rescued = await openBoxGuarded<T>(name);
-      return SafeBoxOpenResult<T>(box: rescued, quarantinedPath: aside);
+      return SafeBoxOpenResult<T>(
+        box: rescued,
+        quarantinedPath: aside,
+        recoveredCount: rescued.length,
+      );
     } catch (_) {
       final partial = File(base);
       if (await partial.exists()) await partial.delete();

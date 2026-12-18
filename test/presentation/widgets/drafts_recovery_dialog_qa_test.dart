@@ -71,8 +71,6 @@ void main() {
       await expectLater(tester, meetsGuideline(textContrastGuideline));
       handle.dispose();
     },
-    // QA #23: «Entendido» (teal #008390 sobre #E3E9EA) tiene contraste 3,68:1.
-    skip: true,
   );
 
   testWidgets('el título del aviso queda expuesto a lectores de pantalla', (
