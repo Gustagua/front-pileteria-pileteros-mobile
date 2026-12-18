@@ -91,6 +91,8 @@ void main() {
 
     test('entrada factory crea item con estado pending', () {
       final item = VisitaQueueItem.entrada(
+        visitaId: 'visita-x',
+        timestamp: DateTime(2026, 1, 20, 9, 0),
         pileteroId: 'piletero-123',
         cuentaId: 'cuenta-456',
         latitud: -34.6037,
@@ -109,12 +111,15 @@ void main() {
 
     test('salida factory vincula con entrada via visitaId', () {
       final entrada = VisitaQueueItem.entrada(
+        visitaId: 'visita-x',
+        timestamp: DateTime(2026, 1, 20, 9, 0),
         pileteroId: 'piletero-123',
         cuentaId: 'cuenta-456',
       );
 
       final salida = VisitaQueueItem.salida(
         visitaId: entrada.visitaId,
+        timestamp: DateTime(2026, 1, 20, 17, 0),
         pileteroId: 'piletero-123',
         cuentaId: 'cuenta-456',
       );
@@ -126,6 +131,8 @@ void main() {
 
     test('item se persiste correctamente en Hive', () async {
       final item = VisitaQueueItem.entrada(
+        visitaId: 'visita-x',
+        timestamp: DateTime(2026, 1, 20, 9, 0),
         pileteroId: 'piletero-123',
         cuentaId: 'cuenta-456',
       );
@@ -140,6 +147,8 @@ void main() {
 
     test('copyWith actualiza campos correctamente', () {
       final item = VisitaQueueItem.entrada(
+        visitaId: 'visita-x',
+        timestamp: DateTime(2026, 1, 20, 9, 0),
         pileteroId: 'piletero-123',
         cuentaId: 'cuenta-456',
       );
@@ -162,6 +171,8 @@ void main() {
 
     test('toSupabaseMap genera JSON válido', () {
       final item = VisitaQueueItem.entrada(
+        visitaId: 'visita-x',
+        timestamp: DateTime(2026, 1, 20, 9, 0),
         pileteroId: 'piletero-123',
         cuentaId: 'cuenta-456',
         latitud: -34.6,
