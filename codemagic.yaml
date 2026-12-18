@@ -5,8 +5,8 @@ workflows:
     instance_type: mac_mini_m2
 
     environment:
-      flutter: stable
-      xcode: latest
+      flutter: 3.35.7
+      xcode: 26.2
       cocoapods: default
       groups:
         - Supabase
@@ -37,6 +37,16 @@ workflows:
         - $HOME/.cocoapods/repos
 
     scripts:
+      - name: Verificar la versión fija de Flutter (.flutter-version)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+          flutter --version
+          esperada="$(tr -d '[:space:]' < .flutter-version)"
+          actual="$(flutter --version --machine | sed -n 's/.*"frameworkVersion": *"\([^"]*\)".*/\1/p')"
+          echo "Flutter esperado: $esperada / actual: $actual"
+          [ "$esperada" = "$actual" ] || { echo "La versión de Flutter no coincide con .flutter-version"; exit 1; }
+
       - name: Acceso a las libs privadas (lib-core, lib-ui)
         script: |
           set -euo pipefail
@@ -140,8 +150,8 @@ workflows:
     instance_type: mac_mini_m2
 
     environment:
-      flutter: stable
-      xcode: latest
+      flutter: 3.35.7
+      xcode: 26.2
       cocoapods: default
       groups:
         - Supabase
@@ -161,6 +171,16 @@ workflows:
         - $HOME/.cocoapods/repos
 
     scripts:
+      - name: Verificar la versión fija de Flutter (.flutter-version)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+          flutter --version
+          esperada="$(tr -d '[:space:]' < .flutter-version)"
+          actual="$(flutter --version --machine | sed -n 's/.*"frameworkVersion": *"\([^"]*\)".*/\1/p')"
+          echo "Flutter esperado: $esperada / actual: $actual"
+          [ "$esperada" = "$actual" ] || { echo "La versión de Flutter no coincide con .flutter-version"; exit 1; }
+
       - name: Acceso a las libs privadas (lib-core, lib-ui)
         script: |
           set -euo pipefail
@@ -252,7 +272,7 @@ workflows:
     instance_type: mac_mini_m2
 
     environment:
-      flutter: stable
+      flutter: 3.35.7
       java: 17
       groups:
         - Supabase
@@ -275,6 +295,16 @@ workflows:
         - $HOME/.gradle/caches
 
     scripts:
+      - name: Verificar la versión fija de Flutter (.flutter-version)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+          flutter --version
+          esperada="$(tr -d '[:space:]' < .flutter-version)"
+          actual="$(flutter --version --machine | sed -n 's/.*"frameworkVersion": *"\([^"]*\)".*/\1/p')"
+          echo "Flutter esperado: $esperada / actual: $actual"
+          [ "$esperada" = "$actual" ] || { echo "La versión de Flutter no coincide con .flutter-version"; exit 1; }
+
       - name: Acceso a las libs privadas (lib-core, lib-ui)
         script: |
           set -euo pipefail

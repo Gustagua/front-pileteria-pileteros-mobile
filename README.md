@@ -26,7 +26,7 @@ docker compose -p mi-agente -f compose.dev.yml run --rm flutter ./bin/check.sh  
 docker compose -p mi-agente -f compose.dev.yml run --rm flutter flutter test
 ```
 
-- Flutter **3.35.7** fijado en `dockerfile.dev` (imagen `front-pileteria-pileteros-mobile-dev:latest`, una por repo; `-p` propio aísla contenedores y salidas de build).
+- Flutter **3.35.7**, una sola versión para todo: fuente `.flutter-version`, y la misma en `dockerfile.dev`, `codemagic.yaml` (con Xcode 26.2) y `pubspec.yaml`; `bin/check.sh` falla si dejan de coincidir. Al subir de versión se cambian los cuatro a la vez. Está fijado en `dockerfile.dev` (imagen `front-pileteria-pileteros-mobile-dev:latest`, una por repo; `-p` propio aísla contenedores y salidas de build).
 - Las cachés de descarga (pub, Gradle) están en volúmenes con nombre; `build/` va en un volumen aislado por proyecto.
 - `lib-core` y `lib-ui` se bajan por git (tag), así que hace falta red en `pub get`.
 - Skills de dominio en `.claude/skills/` (procedencia en `.claude/skills/PROCEDENCIA.md`).
