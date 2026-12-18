@@ -38,9 +38,20 @@ class VisitaProcessor extends BaseQueueProcessor<VisitaQueueItem> {
     final items = <VisitaQueueItem>[];
     final now = DateTime.now();
 
+    // Visitas cuya entrada sigue en la cola (en cualquier estado). Su salida
+    // no se envía hasta que la entrada salga: el servidor rechaza una salida
+    // sin entrada con una clave foránea que la app trata como definitiva.
+    final entradasEnCola = <String>{
+      for (final item in box.values)
+        if (item.isEntrada) item.visitaId,
+    };
+
     for (final key in box.keys) {
       final item = box.get(key);
       if (item == null) continue;
+
+      // La salida espera a su entrada (no depende del reloj del teléfono).
+      if (item.isSalida && entradasEnCola.contains(item.visitaId)) continue;
 
       // Items pendientes
       if (item.status == QueueStatus.pending) {

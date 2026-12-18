@@ -34,21 +34,25 @@ class VisitaQueueItem extends HiveObject implements QueueItemMixin {
   }) : createdAt = createdAt ?? DateTime.now();
 
   /// Factory para crear una nueva entrada.
+  ///
+  /// [visitaId] y [timestamp] son los que registró la pantalla (y que quedaron
+  /// en el caché local): la salida los usará para emparejarse con esta entrada.
   factory VisitaQueueItem.entrada({
+    required String visitaId,
     required String pileteroId,
     required String cuentaId,
+    required DateTime timestamp,
     double? latitud,
     double? longitud,
     int? precisionMetros,
   }) {
-    final visitaId = const Uuid().v4();
     return VisitaQueueItem(
       clientLocalId: const Uuid().v4(),
       visitaId: visitaId,
       pileteroId: pileteroId,
       cuentaId: cuentaId,
       tipo: 'entrada',
-      timestamp: DateTime.now(),
+      timestamp: timestamp,
       latitud: latitud,
       longitud: longitud,
       precisionMetros: precisionMetros,
@@ -56,10 +60,13 @@ class VisitaQueueItem extends HiveObject implements QueueItemMixin {
   }
 
   /// Factory para crear una nueva salida vinculada a una entrada.
+  ///
+  /// [timestamp] es la hora que registró la pantalla al hacer la salida.
   factory VisitaQueueItem.salida({
     required String visitaId, // El mismo que la entrada
     required String pileteroId,
     required String cuentaId,
+    required DateTime timestamp,
     double? latitud,
     double? longitud,
     int? precisionMetros,
@@ -70,7 +77,7 @@ class VisitaQueueItem extends HiveObject implements QueueItemMixin {
       pileteroId: pileteroId,
       cuentaId: cuentaId,
       tipo: 'salida',
-      timestamp: DateTime.now(),
+      timestamp: timestamp,
       latitud: latitud,
       longitud: longitud,
       precisionMetros: precisionMetros,

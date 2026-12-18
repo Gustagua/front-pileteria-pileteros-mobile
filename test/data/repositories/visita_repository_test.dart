@@ -270,6 +270,9 @@ void main() {
         final queueItem = fakeQueueBox.values.first;
         expect(queueItem.tipo, equals('entrada'));
         expect(queueItem.status, equals(QueueStatus.pending));
+        // T-16: mismo identificador y misma hora que registró la pantalla
+        expect(queueItem.visitaId, equals('visita-offline'));
+        expect(queueItem.timestamp, equals(DateTime(2025, 1, 20, 9, 0)));
       });
 
       test('falla si ya hay visita activa', () async {
@@ -375,6 +378,52 @@ void main() {
         expect(fakeQueueBox.length, equals(1));
         final queueItem = fakeQueueBox.values.first;
         expect(queueItem.tipo, equals('salida'));
+        expect(queueItem.visitaId, equals('visita-activa'));
+        expect(queueItem.timestamp, equals(DateTime(2025, 1, 20, 17, 0)));
+      });
+
+      test(
+          'T-16: entrada y salida hechas sin señal llegan con el mismo '
+          'visitaId y la hora de la pantalla', () async {
+        when(() => mockInner.registrarEntrada(
+              visitaId: any(named: 'visitaId'),
+              pileteroId: any(named: 'pileteroId'),
+              cuentaId: any(named: 'cuentaId'),
+              timestamp: any(named: 'timestamp'),
+              latitud: any(named: 'latitud'),
+              longitud: any(named: 'longitud'),
+            )).thenThrow(Exception('Network error'));
+        when(() => mockInner.registrarSalida(
+              visitaId: any(named: 'visitaId'),
+              pileteroId: any(named: 'pileteroId'),
+              timestamp: any(named: 'timestamp'),
+              latitud: any(named: 'latitud'),
+              longitud: any(named: 'longitud'),
+            )).thenThrow(Exception('Network error'));
+        final horaEntrada = DateTime(2025, 1, 20, 9, 0);
+        final horaSalida = DateTime(2025, 1, 20, 9, 45);
+
+        await repository.registrarEntrada(
+          visitaId: 'visita-pantalla',
+          pileteroId: pileteroId,
+          cuentaId: cuentaId,
+          timestamp: horaEntrada,
+        );
+        await repository.registrarSalida(
+          visitaId: 'visita-pantalla',
+          pileteroId: pileteroId,
+          timestamp: horaSalida,
+        );
+
+        final items = fakeQueueBox.values.toList();
+        expect(items, hasLength(2));
+        final entrada = items.firstWhere((i) => i.isEntrada);
+        final salida = items.firstWhere((i) => i.isSalida);
+        expect(entrada.visitaId, equals('visita-pantalla'));
+        expect(salida.visitaId, equals('visita-pantalla'));
+        expect(entrada.timestamp, equals(horaEntrada));
+        expect(salida.timestamp, equals(horaSalida));
+        expect(entrada.toSupabaseMap()['visita_id'], equals('visita-pantalla'));
       });
 
       test('falla si no hay visita activa', () async {
@@ -414,10 +463,14 @@ void main() {
       test('pendingCount cuenta items pending y retrying', () async {
         // Arrange
         final item1 = VisitaQueueItem.entrada(
+          visitaId: 'visita-1',
+          timestamp: DateTime(2026, 1, 20, 9, 0),
           pileteroId: pileteroId,
           cuentaId: cuentaId,
         );
         final item2 = VisitaQueueItem.entrada(
+          visitaId: 'visita-2',
+          timestamp: DateTime(2026, 1, 20, 9, 0),
           pileteroId: pileteroId,
           cuentaId: 'otra-cuenta',
         );

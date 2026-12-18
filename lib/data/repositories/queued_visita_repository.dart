@@ -277,8 +277,10 @@ class QueuedVisitaRepository implements VisitaRepository {
 
       // 3. Encolar para sync posterior
       final queueItem = VisitaQueueItem.entrada(
+        visitaId: visitaId,
         pileteroId: pileteroId,
         cuentaId: cuentaId,
+        timestamp: timestamp,
         latitud: latitud,
         longitud: longitud,
       );
@@ -350,6 +352,7 @@ class QueuedVisitaRepository implements VisitaRepository {
         visitaId: visitaId,
         pileteroId: pileteroId,
         cuentaId: cuentaId,
+        timestamp: timestamp,
         latitud: latitud,
         longitud: longitud,
       );
