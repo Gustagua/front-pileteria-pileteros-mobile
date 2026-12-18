@@ -32,6 +32,7 @@ class ReportQueueItem extends HiveObject with QueueItemMixin {
     this.nextRetryAt,
     this.lastError,
     DateTime? createdAt,
+    this.missingPhotoPaths = const [],
   }) : createdAt = createdAt ?? DateTime.now();
 
   /// Factory para crear un item desde un draft serializado.
@@ -120,6 +121,12 @@ class ReportQueueItem extends HiveObject with QueueItemMixin {
   @HiveField(14)
   final DateTime createdAt;
 
+  /// Paths de fotos cuyo archivo ya no existe (o está vacío): no hay nada que
+  /// esperar, el reporte se envía sin ellas, pero queda registrado cuáles
+  /// faltaron.
+  @HiveField(15)
+  List<String> missingPhotoPaths;
+
   /// Crea una copia con campos actualizados.
   ReportQueueItem copyWith({
     QueueStatus? status,
@@ -128,6 +135,7 @@ class ReportQueueItem extends HiveObject with QueueItemMixin {
     String? lastError,
     List<String>? imageUrls,
     String? remoteId,
+    List<String>? missingPhotoPaths,
   }) {
     return ReportQueueItem(
       clientLocalId: clientLocalId,
@@ -145,6 +153,7 @@ class ReportQueueItem extends HiveObject with QueueItemMixin {
       nextRetryAt: nextRetryAt ?? this.nextRetryAt,
       lastError: lastError ?? this.lastError,
       createdAt: createdAt,
+      missingPhotoPaths: missingPhotoPaths ?? this.missingPhotoPaths,
     );
   }
 

@@ -31,26 +31,55 @@ class ImageUploadTransientError extends ImageUploaderResult {
     required this.reason,
     required this.failedPath,
     this.partialUrls = const [],
+    this.missingImages = const [],
   });
   final String reason;
   final String failedPath;
 
   /// URLs subidas exitosamente antes del fallo (idempotencia en retry).
   final List<String> partialUrls;
+
+  /// Fotos cuyo archivo no existe o está vacío (acumuladas, incluidas las de
+  /// intentos anteriores): el caller las persiste para no contarlas de nuevo.
+  final List<SkippedImage> missingImages;
 }
 
-/// Algunas imágenes tuvieron errores definitivos.
-/// El reporte puede subirse, pero hay que notificar las imágenes perdidas.
+/// Una foto falló de forma definitiva (por ejemplo, excede el tope o el
+/// almacenamiento la rechaza) **pero su archivo existe**: todavía se puede
+/// subir en algún momento. El reporte NO debe enviarse sin ella ni se debe
+/// borrar ningún archivo local.
+class ImageUploadPermanentError extends ImageUploaderResult {
+  const ImageUploadPermanentError({
+    required this.reason,
+    required this.failedPath,
+    this.partialUrls = const [],
+    this.missingImages = const [],
+  });
+  final String reason;
+  final String failedPath;
+
+  /// URLs subidas exitosamente antes del fallo.
+  final List<String> partialUrls;
+
+  /// Fotos cuyo archivo no existe o está vacío (acumuladas).
+  final List<SkippedImage> missingImages;
+}
+
+/// Algunas fotos no tienen archivo (ya no existe o está vacío): no hay nada
+/// que esperar. El reporte puede enviarse sin ellas, pero hay que dejar
+/// registrado cuáles faltaron.
 class ImageUploadPartialSuccess extends ImageUploaderResult {
   const ImageUploadPartialSuccess({
     required this.urls,
     required this.skippedImages,
   });
   final List<String> urls;
+
+  /// Fotos sin archivo (acumuladas, incluidas las de intentos anteriores).
   final List<SkippedImage> skippedImages;
 }
 
-/// Imagen omitida por error definitivo.
+/// Foto omitida porque su archivo no existe o está vacío.
 class SkippedImage {
   const SkippedImage({
     required this.localPath,
@@ -64,7 +93,7 @@ class SkippedImage {
 ///
 /// Este wrapper añade:
 /// - Clasificación de errores (transitorio vs definitivo)
-/// - Manejo especial para el queue worker (reintentar vs continuar)
+/// - Manejo especial para el queue worker (reintentar, cortar o registrar que falta el archivo)
 ///
 /// La lógica de subida real (R2 o Storage) está en el repositorio inyectado.
 class ImageUploader {
@@ -76,30 +105,43 @@ class ImageUploader {
 
   /// Sube todas las imágenes del payload.
   ///
-  /// Si [alreadyUploadedUrls] tiene N URLs, los primeros N elementos de
-  /// [localPaths] se omiten (asumimos que ya se subieron en un intento
-  /// anterior). El resultado mantiene la lista completa de URLs en orden:
+  /// [alreadyMissingPaths] son las fotos que en un intento anterior se
+  /// comprobó que no tienen archivo: se excluyen del recorrido para que la
+  /// reanudación por posición siga alineada con [alreadyUploadedUrls].
+  ///
+  /// Si [alreadyUploadedUrls] tiene N URLs, las primeras N fotos (sin contar
+  /// las ausentes) se omiten: ya se subieron en un intento anterior. El
+  /// resultado mantiene la lista completa de URLs en orden:
   /// `[...alreadyUploadedUrls, ...newlyUploaded]`.
   ///
   /// Retorna:
-  /// - [ImageUploadSuccess] si todas (las nuevas) se subieron OK.
-  /// - [ImageUploadTransientError] si hay error de conexión. La lista
-  ///   `partialUrls` incluye las URLs viejas + las nuevas exitosas hasta
-  ///   el punto del fallo, para que el caller persista y no las re-suba.
-  /// - [ImageUploadPartialSuccess] si algunas fallaron definitivamente.
+  /// - [ImageUploadSuccess] si todas se subieron OK.
+  /// - [ImageUploadPartialSuccess] si todas las que tienen archivo se
+  ///   subieron y alguna no tiene archivo (ausente o vacío).
+  /// - [ImageUploadTransientError] si hay error de conexión: el reporte
+  ///   completo se reintenta más tarde.
+  /// - [ImageUploadPermanentError] si una foto con archivo falló de forma
+  ///   definitiva: el reporte no debe enviarse ni borrarse ningún archivo.
   Future<ImageUploaderResult> uploadAll({
     required List<String> localPaths,
     required String reportLocalId,
     List<String> alreadyUploadedUrls = const [],
+    List<String> alreadyMissingPaths = const [],
   }) async {
     final urls = List<String>.of(alreadyUploadedUrls);
-    final skipped = <SkippedImage>[];
+    final missing = <SkippedImage>[
+      for (final p in alreadyMissingPaths)
+        SkippedImage(localPath: p, reason: _missingReason(p)),
+    ];
+
+    final toUpload =
+        localPaths.where((p) => !alreadyMissingPaths.contains(p)).toList();
 
     // Reanudar desde donde quedó: omitir las imágenes ya subidas.
     final startIndex = alreadyUploadedUrls.length;
 
-    for (var i = startIndex; i < localPaths.length; i++) {
-      final localPath = localPaths[i];
+    for (var i = startIndex; i < toUpload.length; i++) {
+      final localPath = toUpload[i];
 
       final result = await _uploadSingle(
         localPath: localPath,
@@ -110,6 +152,9 @@ class ImageUploader {
       switch (result) {
         case _SingleSuccess(:final url):
           urls.add(url);
+        case _SingleMissing(:final reason):
+          // Sin archivo: nada que esperar. Se registra y se sigue.
+          missing.add(SkippedImage(localPath: localPath, reason: reason));
         case _SingleTransient(:final reason):
           // Error transitorio: devolver las URLs subidas hasta acá para
           // que el caller las persista y no se re-suban en el retry.
@@ -117,21 +162,37 @@ class ImageUploader {
             reason: reason,
             failedPath: localPath,
             partialUrls: List.unmodifiable(urls),
+            missingImages: List.unmodifiable(missing),
           );
         case _SinglePermanent(:final reason):
-          // Error definitivo: marcar y continuar
-          skipped.add(SkippedImage(localPath: localPath, reason: reason));
+          // Error definitivo con el archivo presente: se corta. El reporte
+          // no se envía sin esa foto y los archivos no se borran.
+          return ImageUploadPermanentError(
+            reason: reason,
+            failedPath: localPath,
+            partialUrls: List.unmodifiable(urls),
+            missingImages: List.unmodifiable(missing),
+          );
       }
     }
 
-    if (skipped.isEmpty) {
+    if (missing.isEmpty) {
       return ImageUploadSuccess(urls: urls);
-    } else {
-      return ImageUploadPartialSuccess(urls: urls, skippedImages: skipped);
     }
+    return ImageUploadPartialSuccess(urls: urls, skippedImages: missing);
   }
 
+  static String _missingReason(String path) =>
+      'Archivo no existe o está vacío: $path';
+
+  /// Cantidad total de pedidos de firma por foto ante un 403 del
+  /// almacenamiento: el primero más un reintento con firma nueva.
+  static const int _maxAttemptsOn403 = 2;
+
   /// Sube una imagen individual usando el repositorio.
+  ///
+  /// Un 403 del almacenamiento se reintenta con una firma nueva (cada
+  /// llamada al repositorio la pide de nuevo) antes de darlo por definitivo.
   Future<_SingleResult> _uploadSingle({
     required String localPath,
     required String reportLocalId,
@@ -139,17 +200,30 @@ class ImageUploader {
   }) async {
     final file = File(localPath);
 
-    // Archivo no existe: error definitivo
-    if (!file.existsSync()) {
-      return _SinglePermanent(reason: 'Archivo no existe: $localPath');
+    // Archivo no existe o vacío: no hay nada que esperar.
+    if (!file.existsSync() || await file.length() == 0) {
+      return _SingleMissing(reason: _missingReason(localPath));
     }
 
-    // Archivo vacío: error definitivo
-    final fileSize = await file.length();
-    if (fileSize == 0) {
-      return _SinglePermanent(reason: 'Archivo vacío: $localPath');
+    late _SingleResult result;
+    for (var attempt = 1; attempt <= _maxAttemptsOn403; attempt++) {
+      result = await _uploadOnce(
+        localPath: localPath,
+        reportLocalId: reportLocalId,
+        index: index,
+      );
+      final retryWithNewSignature =
+          result is _SinglePermanent && result.retryWithNewSignature;
+      if (!retryWithNewSignature) return result;
     }
+    return result;
+  }
 
+  Future<_SingleResult> _uploadOnce({
+    required String localPath,
+    required String reportLocalId,
+    required int index,
+  }) async {
     try {
       final result = await _repository.uploadImage(
         localPath: localPath,
@@ -242,7 +316,10 @@ class ImageUploader {
       if (lowerMessage.contains('expired') || lowerMessage.contains('signature')) {
         return _SingleTransient(reason: 'Firma expirada, reintentar');
       }
-      return _SinglePermanent(reason: 'Acceso denegado storage: $localPath');
+      return _SinglePermanent(
+        reason: 'Acceso denegado storage: $localPath',
+        retryWithNewSignature: true,
+      );
     }
 
     // Otros 4xx: definitivos
@@ -283,7 +360,9 @@ class ImageUploader {
 
     if (statusCode == 400 || statusCode == 401 || statusCode == 403) {
       return _SinglePermanent(
-          reason: 'Error permisos/config Storage ($statusCode): $e');
+        reason: 'Error permisos/config Storage ($statusCode): $e',
+        retryWithNewSignature: statusCode == 403,
+      );
     }
 
     if (statusCode == 413) {
@@ -366,7 +445,18 @@ class _SingleTransient extends _SingleResult {
   final String reason;
 }
 
+/// La foto existe pero el almacenamiento (o la validación) la rechazó.
 class _SinglePermanent extends _SingleResult {
-  _SinglePermanent({required this.reason});
+  _SinglePermanent({required this.reason, this.retryWithNewSignature = false});
+  final String reason;
+
+  /// 403 del almacenamiento: se reintenta con firma nueva antes de darlo por
+  /// definitivo.
+  final bool retryWithNewSignature;
+}
+
+/// El archivo de la foto no existe o está vacío.
+class _SingleMissing extends _SingleResult {
+  _SingleMissing({required this.reason});
   final String reason;
 }
