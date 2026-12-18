@@ -461,7 +461,7 @@ Future<bool> _processDraftCleanupTask(LoggerPort logger) async {
   try {
     logger.info('Processing draft cleanup task');
 
-    final draftsBox = await Hive.openBox<ReportDraftModel>(HiveBoxes.drafts);
+    final draftsBox = await openDraftsBoxForCleanup();
     // Un borrador enviado solo se limpia si su reporte ya llegó al servidor:
     // hace falta mirar la cola y los mapeos (D-12).
     final queueBox =

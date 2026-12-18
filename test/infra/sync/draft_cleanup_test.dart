@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
+import 'package:gpg/infra/storage/hive_config.dart';
 import 'package:gpg/infra/sync/draft_cleanup.dart';
 import 'package:gpg/infra/sync/queue/models/report_queue_item.dart';
 import 'package:gpg/infra/sync/queue/queue_status.dart';
@@ -178,4 +179,15 @@ void main() {
       expect(drafts.containsKey('progreso'), isTrue);
     },
   );
+
+  test('abrir el box para la limpieza no trunca un archivo dañado', () async {
+    await drafts.close();
+    final file = File('${dir.path}/${HiveBoxes.drafts}.hive');
+    final garbage = List<int>.generate(232, (i) => (i * 37 + 11) % 256);
+    await file.writeAsBytes(garbage);
+
+    await expectLater(openDraftsBoxForCleanup(), throwsA(isA<HiveError>()));
+
+    expect(await file.readAsBytes(), garbage);
+  });
 }

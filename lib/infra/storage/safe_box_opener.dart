@@ -43,7 +43,7 @@ Future<SafeBoxOpenResult<T>> openBoxPreservingCorrupt<T>(
   DateTime? now,
 }) async {
   try {
-    final box = await _open<T>(name, crashRecovery: false);
+    final box = await openBoxGuarded<T>(name, crashRecovery: false);
     return SafeBoxOpenResult<T>(box: box);
   } catch (error) {
     final base = p.join(directoryPath, '${name.toLowerCase()}.hive');
@@ -80,14 +80,14 @@ Future<SafeBoxOpenResult<T>> openBoxPreservingCorrupt<T>(
     // hace sobre una copia y el original apartado queda intacto.
     try {
       await File(aside).copy(base);
-      final rescued = await _open<T>(name);
+      final rescued = await openBoxGuarded<T>(name);
       return SafeBoxOpenResult<T>(box: rescued, quarantinedPath: aside);
     } catch (_) {
       final partial = File(base);
       if (await partial.exists()) await partial.delete();
     }
 
-    final fresh = await _open<T>(name);
+    final fresh = await openBoxGuarded<T>(name);
     return SafeBoxOpenResult<T>(box: fresh, quarantinedPath: aside);
   }
 }
@@ -95,7 +95,7 @@ Future<SafeBoxOpenResult<T>> openBoxPreservingCorrupt<T>(
 /// Abre el box en una zona propia: ante un error, Hive completa con error un
 /// `Completer` que nadie escucha y el error se reporta además como no
 /// capturado. Acá ya se maneja por el `await`, así que se descarta el duplicado.
-Future<Box<T>> _open<T>(String name, {bool crashRecovery = true}) {
+Future<Box<T>> openBoxGuarded<T>(String name, {bool crashRecovery = true}) {
   final completer = Completer<Box<T>>();
   runZonedGuarded(
     () async {
