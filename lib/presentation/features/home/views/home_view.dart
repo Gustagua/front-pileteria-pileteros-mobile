@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/service_locator.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
+import '../../../widgets/drafts_recovery_dialog.dart';
 import '../../../widgets/notification_badge.dart';
 import '../../hotels/hotels.dart';
 import '../../notifications/notifications.dart';
@@ -45,6 +46,15 @@ class _HomeViewState extends State<HomeView> {
     _checkAuthState();
     // Cargar catálogos necesarios para Home en background
     appInit.ensureCatalogsForHome();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _noticeDraftsRecovery());
+  }
+
+  /// Avisa (una sola vez) si el archivo de borradores no se pudo abrir al
+  /// arrancar y quedó apartado (D-20).
+  void _noticeDraftsRecovery() {
+    if (!mounted) return;
+    if (sl.takeDraftsRecoveryNotice() == null) return;
+    showDraftsRecoveryDialog(context);
   }
 
   @override

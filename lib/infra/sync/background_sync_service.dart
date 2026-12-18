@@ -20,6 +20,7 @@ import '../notifications/worker_notification_service.dart';
 import '../storage/adapters/adapters.dart';
 import '../storage/hive_config.dart';
 import '../storage/worker_supabase_client.dart';
+import 'draft_cleanup.dart';
 import 'queue/models/add_product_queue_item.dart';
 import 'queue/models/report_queue_item.dart';
 import 'queue/models/visita_queue_item.dart';
@@ -461,38 +462,18 @@ Future<bool> _processDraftCleanupTask(LoggerPort logger) async {
     logger.info('Processing draft cleanup task');
 
     final draftsBox = await Hive.openBox<ReportDraftModel>(HiveBoxes.drafts);
-    final now = DateTime.now();
-    var deletedCount = 0;
+    // Un borrador enviado solo se limpia si su reporte ya llegó al servidor:
+    // hace falta mirar la cola y los mapeos (D-12).
+    final queueBox =
+        await Hive.openBox<ReportQueueItem>(HiveBoxes.reportQueue);
+    final mappingsBox = await Hive.openBox<dynamic>(HiveBoxes.mappings);
 
-    final keysToDelete = <dynamic>[];
-    for (final key in draftsBox.keys) {
-      final draft = draftsBox.get(key);
-      if (draft == null) continue;
-
-      // Limpiar drafts completados antiguos (>7 días)
-      if (draft.status == DraftStatus.complete ||
-          // ignore: deprecated_member_use_from_same_package
-          draft.status == DraftStatus.complete) {
-        final age = now.difference(draft.createdAt);
-        if (age.inDays > 7) {
-          keysToDelete.add(key);
-        }
-        continue;
-      }
-
-      // Limpiar drafts vacíos antiguos (>7 días)
-      if (draft.status == DraftStatus.empty) {
-        final age = now.difference(draft.createdAt);
-        if (age.inDays > 7) {
-          keysToDelete.add(key);
-        }
-      }
-    }
-
-    for (final key in keysToDelete) {
-      await draftsBox.delete(key);
-      deletedCount++;
-    }
+    final deletedCount = await cleanupOldDrafts(
+      draftsBox: draftsBox,
+      queueBox: queueBox,
+      mappingsBox: mappingsBox,
+      logger: logger,
+    );
 
     logger.info('Draft cleanup complete', ctx: {'deleted_count': deletedCount});
 

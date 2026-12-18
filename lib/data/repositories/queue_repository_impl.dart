@@ -160,8 +160,18 @@ class QueueRepositoryImpl implements QueueRepository {
       await _reportQueueBox.put(reportItem.clientLocalId, reportItem);
       await _notifyQueueChanged();
 
-      // Programar procesamiento inmediato via WorkManager
-      await _backgroundSyncService.scheduleImmediateSync();
+      // Programar procesamiento inmediato via WorkManager. El ítem ya está
+      // guardado en la cola: si programar falla, el reporte igual sale en la
+      // próxima corrida del worker, así que no se informa como fallo de
+      // encolado (D-12).
+      try {
+        await _backgroundSyncService.scheduleImmediateSync();
+      } catch (e) {
+        _logger.warn('Could not schedule immediate sync after enqueue', ctx: {
+          'reporteId': reporteId,
+          'error': e.toString(),
+        });
+      }
 
       _logger.info('Report enqueued successfully (modular)', ctx: {
         'reporteId': reporteId,
