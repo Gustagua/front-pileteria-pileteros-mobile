@@ -148,6 +148,7 @@ class VisitaQueueItem extends HiveObject implements QueueItemMixin {
 
   /// Timestamp cuando el item entró a estado 'processing'.
   /// Usado para detectar items "stuck" (app crasheó durante procesamiento).
+  @override
   @HiveField(14)
   final DateTime? processingStartedAt;
 

@@ -5,6 +5,7 @@
 import 'package:hive/hive.dart';
 import 'package:uuid/uuid.dart';
 
+import '../base_queue_processor.dart';
 import '../queue_status.dart';
 
 part 'add_product_queue_item.g.dart';
@@ -19,7 +20,7 @@ part 'add_product_queue_item.g.dart';
 /// - Máximo 24 horas desde creación del reporte
 /// - Limpia la revisión si estaba revisado
 @HiveType(typeId: 69)
-class AddProductQueueItem extends HiveObject {
+class AddProductQueueItem extends HiveObject with QueueItemMixin {
   AddProductQueueItem({
     required this.clientLocalId,
     required this.reporteId,
@@ -33,6 +34,7 @@ class AddProductQueueItem extends HiveObject {
     this.attemptCount = 0,
     this.nextRetryAt,
     this.lastError,
+    this.processingStartedAt,
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
@@ -58,6 +60,7 @@ class AddProductQueueItem extends HiveObject {
   }
 
   /// ID único del item en la cola (para idempotencia).
+  @override
   @HiveField(0)
   final String clientLocalId;
 
@@ -90,24 +93,34 @@ class AddProductQueueItem extends HiveObject {
   final String pileteroId;
 
   /// Estado de sincronización.
+  @override
   @HiveField(8)
   QueueStatus status;
 
   /// Número de intentos.
+  @override
   @HiveField(9)
   int attemptCount;
 
   /// Cuándo reintentar.
+  @override
   @HiveField(10)
   DateTime? nextRetryAt;
 
   /// Último error.
+  @override
   @HiveField(11)
   String? lastError;
 
   /// Fecha de creación en la cola.
+  @override
   @HiveField(12)
   final DateTime createdAt;
+
+  /// Cuándo pasó a `processing` (para rescatar los trabajos trabados).
+  @override
+  @HiveField(13)
+  DateTime? processingStartedAt;
 
   /// Crea una copia con campos actualizados.
   AddProductQueueItem copyWith({
@@ -115,6 +128,7 @@ class AddProductQueueItem extends HiveObject {
     int? attemptCount,
     DateTime? nextRetryAt,
     String? lastError,
+    DateTime? processingStartedAt,
   }) {
     return AddProductQueueItem(
       clientLocalId: clientLocalId,
@@ -129,7 +143,23 @@ class AddProductQueueItem extends HiveObject {
       attemptCount: attemptCount ?? this.attemptCount,
       nextRetryAt: nextRetryAt ?? this.nextRetryAt,
       lastError: lastError ?? this.lastError,
+      processingStartedAt: processingStartedAt ?? this.processingStartedAt,
       createdAt: createdAt,
+    );
+  }
+
+  @override
+  QueueItemMixin copyWithStatus({
+    required QueueStatus status,
+    int? attemptCount,
+    DateTime? nextRetryAt,
+    String? lastError,
+  }) {
+    return copyWith(
+      status: status,
+      attemptCount: attemptCount,
+      nextRetryAt: nextRetryAt,
+      lastError: lastError,
     );
   }
 

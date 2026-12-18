@@ -240,6 +240,8 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
       lastError: error,
       attemptCount: attemptCount ?? item.attemptCount,
       nextRetryAt: nextRetryAt,
+      processingStartedAt:
+          status == QueueStatus.processing ? DateTime.now() : null,
     );
     await box?.put(item.clientLocalId, updated);
   }

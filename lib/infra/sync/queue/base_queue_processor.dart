@@ -39,6 +39,13 @@ mixin QueueItemMixin {
   /// Fecha de creación.
   DateTime get createdAt;
 
+  /// Cuándo pasó el item a `processing` (null si nunca, o si es un item
+  /// guardado por una versión anterior que no lo registraba).
+  ///
+  /// Sirve para detectar trabajos que quedaron «en vuelo» porque el proceso
+  /// murió a mitad de camino.
+  DateTime? get processingStartedAt;
+
   /// Crea una copia con los campos actualizados.
   QueueItemMixin copyWithStatus({
     required QueueStatus status,
@@ -64,6 +71,10 @@ mixin QueueItemMixin {
 /// - [markCompleted]: Limpieza post-éxito (opcional)
 abstract class BaseQueueProcessor<T extends HiveObject>
     implements QueueProcessor {
+  /// Un item en `processing` por más tiempo que esto se considera trabado
+  /// (el proceso murió antes de terminarlo) y vuelve a `pending`.
+  static const stuckProcessingThreshold = Duration(minutes: 10);
+
   BaseQueueProcessor({
     required this.id,
     required this.priority,
@@ -137,7 +148,46 @@ abstract class BaseQueueProcessor<T extends HiveObject>
     // No es necesario registrarlos aquí.
 
     _box = await Hive.openBox<T>(boxName);
+    await recoverStuckItems();
     _logger.debug('$id processor initialized', ctx: {'box': boxName});
+  }
+
+  /// Devuelve a `pending` los items que quedaron en `processing` por más de
+  /// [stuckProcessingThreshold] (o sin marca de inicio: los dejó una versión
+  /// anterior que no la guardaba). Retorna cuántos rescató.
+  ///
+  /// Es seguro reprocesarlos: cada procesador es idempotente en el servidor
+  /// (clave `clientLocalId` o restricción única). El contador de intentos no
+  /// se toca.
+  Future<int> recoverStuckItems() async {
+    final box = _box;
+    if (box == null || !box.isOpen) return 0;
+
+    final now = DateTime.now();
+    final stuck = <T>[];
+    for (final key in box.keys) {
+      final item = box.get(key);
+      if (item is! QueueItemMixin) continue;
+      final mixin = item as QueueItemMixin;
+      if (mixin.status != QueueStatus.processing) continue;
+      final startedAt = mixin.processingStartedAt;
+      if (startedAt == null ||
+          now.difference(startedAt) > stuckProcessingThreshold) {
+        stuck.add(item as T);
+      }
+    }
+
+    for (final item in stuck) {
+      await updateItemStatus(item, QueueStatus.pending);
+    }
+
+    if (stuck.isNotEmpty) {
+      _logger.warn('Recovered stuck processing items', ctx: {
+        'processor': id,
+        'count': stuck.length,
+      });
+    }
+    return stuck.length;
   }
 
   @override
