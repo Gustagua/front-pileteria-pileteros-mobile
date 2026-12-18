@@ -346,90 +346,112 @@ void main() {
     });
   });
 
-  // ── Rechazos del servidor: QUÉ HACE HOY LA COLA ────────────────────────────
-  // Estos tests documentan el comportamiento actual; no lo aprueban. Si se
-  // decide tratar el rechazo como definitivo (hoy `success=false` se lanza como
-  // una excepción genérica y la política «crítica» reintenta sin límite), estas
-  // aserciones son las que cambian. Ver el comentario del issue #18.
-  group('rechazo del servidor (success=false): comportamiento actual', () {
-    /// Procesa [veces] seguidas el mismo ítem, como lo haría la cola en cada
-    /// vuelta (tomándolo de la box con lo que persistió el intento anterior).
-    Future<List<ProcessResult>> reintentar(
-      ReportProcessor proc,
-      ReportQueueItem item,
-      int veces,
-    ) async {
-      final resultados = <ProcessResult>[];
-      for (var i = 0; i < veces; i++) {
-        resultados.add(await proc.processItem(box.get(item.clientLocalId)!));
+  // ── Rechazos del servidor (success=false) ──────────────────────────────────
+  // SYNC-03 (#21, D-07): un rechazo definitivo (SQLSTATE de las clases 22 y 23,
+  // o 42501) deja el ítem en `failed`, sin más reintentos ni subidas de fotos,
+  // con el motivo en lenguaje llano y sin borrar nada del teléfono. Antes de
+  // #21 estos mismos casos quedaban `retrying` para siempre (ver #18).
+  group('rechazo del servidor (success=false): definitivo', () {
+    test('foto de un host no permitido (22023): failed de una vez, con las '
+        'fotos intactas, y la cola no lo vuelve a tomar', () async {
+      final images = _FakeImages(_hostAjeno);
+      final proc = await procesadorDe(_pileteroA, images);
+      final f = foto('c.jpg');
+      final localId = nuevoLocalId('host');
+      final item = await encolar(payload(localId, _piscinaDeA, [f.path]));
+
+      final r = await proc.processItem(item);
+
+      expect(r, isA<ProcessFailure>());
+      expect((r as ProcessFailure).shouldNotify, isTrue);
+      final guardado = box.get(item.clientLocalId)!;
+      expect(guardado.status, QueueStatus.failed);
+      expect(guardado.attemptCount, 1);
+      expect(guardado.lastError, contains('Avisale a tu supervisor'));
+      expect(guardado.lastError, contains('22023'));
+      expect(images.uploads, 1);
+      // Nada se pierde ni se borra del teléfono; las URLs quedan guardadas.
+      expect(f.existsSync(), isTrue);
+      expect(guardado.imageUrls, hasLength(1));
+      expect(await reportesEnBase(localId), isEmpty);
+
+      // La cola ya no lo toma: ni RPC ni subidas de nuevo (D-07).
+      for (var i = 0; i < 5; i++) {
+        expect(await proc.processNext(), isA<ProcessEmpty>());
       }
-      return resultados;
-    }
+      expect(images.uploads, 1);
+      expect(box.get(item.clientLocalId)!.attemptCount, 1);
+    });
 
-    test(
-      'foto de un host no permitido: no entra, y la cola reintenta sin fin '
-      '(más allá de maxAttempts) y sube las fotos de nuevo en cada vuelta',
-      () async {
-        final images = _FakeImages(_hostAjeno);
-        final proc = await procesadorDe(_pileteroA, images);
-        final f = foto('c.jpg');
-        final localId = nuevoLocalId('host');
-        final item = await encolar(payload(localId, _piscinaDeA, [f.path]));
-        const vueltas = 12;
-        expect(item.maxAttempts, lessThan(vueltas));
-
-        final resultados = await reintentar(proc, item, vueltas);
-
-        expect(resultados, everyElement(isA<ProcessRetry>()));
-        final guardado = box.get(item.clientLocalId)!;
-        expect(
-          guardado.status,
-          QueueStatus.retrying,
-          reason: 'nunca pasa a failed: el usuario no ve un error',
-        );
-        expect(guardado.attemptCount, vueltas);
-        expect(guardado.lastError, contains('success=false'));
-        expect(guardado.lastError, contains('URL de imagen no permitida'));
-        expect(guardado.lastError, contains('22023'));
-        // D-07 de sync-mobile.md: en cada vuelta vuelve a subir todas las fotos.
-        expect(images.uploads, vueltas);
-        // Nada se pierde ni se borra del teléfono.
-        expect(f.existsSync(), isTrue);
-        expect(await reportesEnBase(localId), isEmpty);
-      },
-    );
-
-    test('piscina de otra cuenta: no entra, mismo reintento sin fin y el '
-        'mensaje no dice si la piscina existe', () async {
+    test('piscina de otra cuenta (42501): failed, el aviso dice qué hacer y '
+        'no revela si la piscina existe', () async {
       final images = _FakeImages(_hostPermitido);
       final proc = await procesadorDe(_pileteroA, images);
       final localId = nuevoLocalId('ajena');
       final item = await encolar(payload(localId, _piscinaDeB, const []));
-      const vueltas = 12;
 
-      final resultados = await reintentar(proc, item, vueltas);
+      final r = await proc.processItem(item);
 
-      expect(resultados, everyElement(isA<ProcessRetry>()));
+      expect(r, isA<ProcessFailure>());
       final guardado = box.get(item.clientLocalId)!;
-      expect(guardado.status, QueueStatus.retrying);
-      expect(guardado.attemptCount, vueltas);
-      expect(guardado.lastError, contains('Piscina no autorizada'));
-      expect(guardado.lastError, contains('42501'));
+      expect(guardado.status, QueueStatus.failed);
+      expect(
+        guardado.lastError,
+        'El servidor rechazó este reporte: la pileta no está asignada a tu '
+        'cuenta. Avisale a tu supervisor; el reporte queda guardado en el '
+        'teléfono.',
+      );
+      expect(await proc.processNext(), isA<ProcessEmpty>());
       expect(await reportesEnBase(localId), isEmpty);
     });
 
     test('piscina inexistente: responde igual que una ajena', () async {
       final proc = await procesadorDe(_pileteroA, _FakeImages(_hostPermitido));
-      final item = await encolar(
+      final ajena = await encolar(
+        payload(nuevoLocalId('ajena2'), _piscinaDeB, const []),
+      );
+      final inexistente = await encolar(
         payload(nuevoLocalId('inexistente'), '987654', const []),
       );
 
-      final r = await proc.processItem(item);
+      await proc.processItem(ajena);
+      final r = await proc.processItem(inexistente);
 
-      expect(r, isA<ProcessRetry>());
-      final guardado = box.get(item.clientLocalId)!;
-      expect(guardado.lastError, contains('Piscina no autorizada'));
-      expect(guardado.lastError, contains('42501'));
+      expect(r, isA<ProcessFailure>());
+      final guardado = box.get(inexistente.clientLocalId)!;
+      expect(guardado.status, QueueStatus.failed);
+      expect(guardado.lastError, box.get(ajena.clientLocalId)!.lastError);
+    });
+
+    test('«Reintentar» después de arreglar la causa: el reporte entra y no '
+        'sube las fotos de nuevo', () async {
+      // Primero con una foto cuya URL el servidor rechaza...
+      final images = _FakeImages(_hostAjeno);
+      final proc = await procesadorDe(_pileteroA, images);
+      final f = foto('d.jpg');
+      final localId = nuevoLocalId('reintentar');
+      final item = await encolar(payload(localId, _piscinaDeA, [f.path]));
+      await proc.processItem(item);
+      expect(box.get(item.clientLocalId)!.status, QueueStatus.failed);
+      expect(images.uploads, 1);
+
+      // ...y la persona quita las URLs malas desde Ajustes (acá, borrándolas) y
+      // toca «Reintentar»: vuelve a pending con el contador en cero.
+      await box.put(
+        item.clientLocalId,
+        box.get(item.clientLocalId)!.copyWith(
+          status: QueueStatus.pending,
+          attemptCount: 0,
+          imageUrls: ['$_hostPermitido/reportes/$localId/d.jpg'],
+        ),
+      );
+      final r = await proc.processNext();
+
+      expect(r, isA<ProcessSuccess>());
+      expect(images.uploads, 1, reason: 'la foto no se subió de nuevo');
+      expect(await reportesEnBase(localId), hasLength(1));
+      expect(box.get(item.clientLocalId), isNull);
+      expect(f.existsSync(), isFalse);
     });
   });
 }

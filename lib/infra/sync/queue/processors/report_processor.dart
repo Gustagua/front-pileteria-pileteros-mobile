@@ -17,6 +17,7 @@ import '../models/report_queue_item.dart';
 import '../process_result.dart';
 import '../queue_retry_policy.dart';
 import '../queue_status.dart';
+import '../submit_reporte_rejection.dart';
 
 /// Processor para sincronización de reportes de piletería.
 ///
@@ -30,6 +31,12 @@ import '../queue_status.dart';
 /// 4. Llamar pileteria.submit_reporte
 /// 5. Guardar mapping local→remoto
 /// 6. Borrar imágenes locales
+///
+/// Un `success:false` del RPC se clasifica por SQLSTATE
+/// (ver [SubmitReporteRejection]): los rechazos definitivos (clases 22 y 23,
+/// y 42501) dejan el ítem en `failed` sin más reintentos y sin tocar el
+/// teléfono; el resto se reintenta. Las URLs de las fotos ya subidas se
+/// guardan en el ítem para que ningún reintento las suba de nuevo.
 class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
   ReportProcessor({
     required SupabaseClient supabase,
@@ -163,13 +170,18 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
           return ProcessFailure(reason: message, shouldNotify: true);
         case ImageUploadSuccess(:final urls):
           imageUrls = urls;
+          // Si el RPC falla después, el reintento no vuelve a subir nada.
+          if (urls.length != item.imageUrls.length) {
+            await _persistPartialState(item, urls, item.missingPhotoPaths);
+          }
         case ImageUploadPartialSuccess(:final urls, :final skippedImages):
           // Fotos sin archivo (ausente o vacío): no hay nada que esperar. El
           // reporte sale sin ellas y queda registrado cuáles faltaron, en el
           // ítem y en el log.
           imageUrls = urls;
           missingPaths = _paths(skippedImages);
-          if (missingPaths.length != item.missingPhotoPaths.length) {
+          if (urls.length != item.imageUrls.length ||
+              missingPaths.length != item.missingPhotoPaths.length) {
             await _persistPartialState(item, urls, missingPaths);
           }
           _log.warn('Report sent without photos whose file is missing', ctx: {
@@ -183,14 +195,31 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
 
       // 4. Build y enviar RPC
       final rpcPayload = _buildRpcPayload(payload, imageUrls);
-      final result = await _supabase
-          .schema('pileteria')
-          .rpc('submit_reporte', params: rpcPayload);
-
-      final response = result as Map<String, dynamic>;
+      var response = await _submit(rpcPayload);
 
       if (response['success'] != true) {
-        throw Exception('RPC returned success=false: $response');
+        var rejection = SubmitReporteRejection.fromResponse(response);
+
+        // Dos corridas enviaron el mismo reporte a la vez y la otra ganó la
+        // clave: no es un rechazo. Una llamada más responde «ya estaba».
+        if (rejection.isKeyConflict) {
+          _log.info('submit_reporte: key conflict, calling once more', ctx: {
+            'reporteLocalId': item.reporteLocalId,
+          });
+          response = await _submit(rpcPayload);
+          if (response['success'] != true) {
+            rejection = SubmitReporteRejection.fromResponse(response);
+          }
+        }
+
+        if (response['success'] != true) {
+          if (rejection.isDefinitive) {
+            return _failDefinitively(item, rejection);
+          }
+          // Transitorio (o el conflicto de clave persiste): se reintenta con
+          // backoff; las fotos ya subidas no se vuelven a subir.
+          throw Exception('RPC returned success=false: $response');
+        }
       }
 
       final remoteId = response['reporte_id'] as int;
@@ -227,6 +256,35 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
     }
   }
 
+  Future<Map<String, dynamic>> _submit(Map<String, dynamic> params) async {
+    final result =
+        await _supabase.schema('pileteria').rpc('submit_reporte', params: params);
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  /// El servidor rechazó el reporte de forma definitiva: queda `failed`, con
+  /// el motivo en lenguaje llano y sin más reintentos. No se borra nada del
+  /// teléfono (ni fotos ni datos): se puede reintentar o exportar desde
+  /// Ajustes.
+  Future<ProcessResult> _failDefinitively(
+    ReportQueueItem item,
+    SubmitReporteRejection rejection,
+  ) async {
+    final message = rejection.userMessage;
+    await updateItemStatus(
+      item,
+      QueueStatus.failed,
+      error: message,
+      attemptCount: item.attemptCount + 1,
+    );
+    _log.warn('Report rejected by server, not retrying', ctx: {
+      'reporteLocalId': item.reporteLocalId,
+      'sqlState': rejection.sqlState,
+      'serverMessage': rejection.serverMessage,
+    });
+    return ProcessFailure(reason: message, shouldNotify: true);
+  }
+
   @override
   Future<void> updateItemStatus(
     ReportQueueItem item,
@@ -261,13 +319,17 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
     List<String> partialUrls,
     List<String> missingPaths,
   ) async {
-    final updated = item.copyWith(
+    // Parte de lo que hay en la box (ya en `processing`), no de `item`.
+    final current = box?.get(item.clientLocalId) ?? item;
+    final updated = current.copyWith(
       imageUrls: partialUrls,
       missingPhotoPaths: missingPaths,
     );
     await box?.put(item.clientLocalId, updated);
-    // `handleException` copia desde `item`: sin esto el registro de fotos sin
-    // archivo se pisaría al programar el reintento.
+    // `handleException` y `updateItemStatus` copian desde `item`: sin esto
+    // las URLs ya subidas y el registro de fotos sin archivo se pisarían al
+    // programar el reintento (D-06).
+    item.imageUrls = partialUrls;
     item.missingPhotoPaths = missingPaths;
   }
 
