@@ -1,0 +1,53 @@
+# CI de PR (Forgejo Actions): corre bin/check.sh (pub get + flutter analyze + tests unitarios) en la misma
+# imagen de Flutter que dockerfile.dev, así CI y desarrollo local no divergen.
+#
+# El contexto de status resultante es «ci / check (pull_request)»: es el que se marca como requerido
+# en la protección de las ramas develop, staging y production.
+#
+# Runner: el de instancia (ciespoolsmart-local, label `docker`). El job corre DENTRO de la imagen de Flutter,
+# así que no usa Docker anidado ni docker-slot; la capacidad la regula el runner (capacity del runner).
+# La imagen no trae node, por eso el checkout es con git a mano en vez de actions/checkout.
+#
+# Si cambia FLUTTER_IMAGE, cambiarla también en dockerfile.dev (FROM).
+name: ci
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - staging
+      - production
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: docker
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/cirruslabs/flutter:3.35.7
+    steps:
+      - name: Checkout del PR
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          # Dentro de la red del runner el Forgejo se llama «forgejo» (la URL pública es localhost y no resuelve desde el job).
+          case "$SERVER_URL" in
+            http://localhost:*|http://127.0.0.1:*) SERVER_URL="http://forgejo:3000" ;;
+          esac
+          AUTH="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git init -q .
+          git remote add origin "$SERVER_URL/$REPO.git"
+          git -c "http.extraheader=$AUTH" fetch --depth=1 origin "$REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --oneline
+
+      - name: Check (bin/check.sh)
+        run: ./bin/check.sh

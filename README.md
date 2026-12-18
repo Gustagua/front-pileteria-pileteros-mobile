@@ -29,6 +29,7 @@ docker compose -p mi-agente -f compose.dev.yml run --rm flutter flutter test
 - Flutter **3.35.7** fijado en `dockerfile.dev` (imagen `front-pileteria-pileteros-mobile-dev:latest`, una por repo; `-p` propio aísla contenedores y salidas de build).
 - Las cachés de descarga (pub, Gradle) están en volúmenes con nombre; `build/` va en un volumen aislado por proyecto.
 - `lib-core` y `lib-ui` se bajan por git (tag), así que hace falta red en `pub get`.
+- CI de PR: `.forgejo/workflows/ci.yml` (Forgejo Actions) corre `./bin/check.sh` en la imagen de Flutter 3.35.7 en cada PR a `develop`, `staging` y `production`. Contexto de status: `ci / check (pull_request)`. Si cambia la versión de Flutter, cambiarla también en `dockerfile.dev` y en el workflow.
 - Skills de dominio en `.claude/skills/` (procedencia en `.claude/skills/PROCEDENCIA.md`).
 
 ### Deuda conocida de tests
