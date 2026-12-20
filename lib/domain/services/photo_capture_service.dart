@@ -28,20 +28,26 @@ class PhotoCaptureError extends PhotoCaptureResult {
 /// Servicio para captura de fotos con cámara o galería.
 ///
 /// Encapsula la lógica de ImagePicker para mantener el ViewModel limpio.
+///
+/// Las fotos se guardan **a calidad plena y sin recodificar** (decisión de
+/// Cristian, 18/12/2026): no se pasan `imageQuality`, `maxWidth` ni
+/// `maxHeight` al selector, y el archivo que entrega la cámara se copia byte a
+/// byte. Tampoco hay tope de tamaño al capturar.
 class PhotoCaptureService {
   PhotoCaptureService({
     ImagePicker? imagePicker,
-    this.imageQuality = 85,
-  }) : _imagePicker = imagePicker ?? ImagePicker();
+    Future<Directory> Function()? documentsDirectory,
+  })  : _imagePicker = imagePicker ?? ImagePicker(),
+        _documentsDirectory =
+            documentsDirectory ?? getApplicationDocumentsDirectory;
 
   final ImagePicker _imagePicker;
-  
-  /// Calidad de compresión de imagen (0-100).
-  final int imageQuality;
+  final Future<Directory> Function() _documentsDirectory;
+  static int _sequence = 0;
 
-  /// Copia una foto temporal a almacenamiento persistente.
+  /// Copia una foto temporal a almacenamiento persistente (mismos bytes).
   Future<File> _persistPhoto(File tempFile, String reportId) async {
-    final appDir = await getApplicationDocumentsDirectory();
+    final appDir = await _documentsDirectory();
     final photosDir = Directory('${appDir.path}/report_photos');
 
     // Usar API async en lugar de sync
@@ -49,7 +55,10 @@ class PhotoCaptureService {
       await photosDir.create(recursive: true);
     }
 
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    // Marca de tiempo + contador: dos fotos copiadas en el mismo instante (p. ej.
+    // una selección múltiple de archivos chicos) no pueden pisarse el destino.
+    final timestamp =
+        '${DateTime.now().microsecondsSinceEpoch}_${_sequence++}';
 
     // Extraer extensión de forma segura usando package:path
     final ext = path.extension(tempFile.path).toLowerCase();
@@ -65,7 +74,6 @@ class PhotoCaptureService {
       final XFile? photo = await _imagePicker.pickImage(
         source: ImageSource.camera,
         preferredCameraDevice: CameraDevice.rear,
-        imageQuality: imageQuality,
       );
 
       if (photo == null) {
@@ -88,7 +96,6 @@ class PhotoCaptureService {
     try {
       final XFile? photo = await _imagePicker.pickImage(
         source: ImageSource.gallery,
-        imageQuality: imageQuality,
       );
 
       if (photo == null) {
@@ -113,7 +120,6 @@ class PhotoCaptureService {
   }) async {
     try {
       final List<XFile> photos = await _imagePicker.pickMultiImage(
-        imageQuality: imageQuality,
         limit: limit,
       );
 

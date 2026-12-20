@@ -44,9 +44,6 @@ class AppConfig {
   /// Máximo de imágenes por reporte
   static const int maxImagesPerReport = 10;
 
-  /// Tamaño máximo de imagen comprimida (KB)
-  static const int maxImageSizeKb = 500;
-
-  /// Calidad de compresión JPEG (0-100)
-  static const int imageCompressionQuality = 80;
+  // Las fotos van a calidad plena, sin comprimir ni tope de tamaño en el
+  // cliente (decisión de Cristian, 18/12/2026): no hay constantes de calidad.
 }
