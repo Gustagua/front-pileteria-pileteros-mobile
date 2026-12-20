@@ -10,6 +10,7 @@ import '../../infra/sync/background_sync_service.dart';
 import '../../infra/sync/queue/models/add_product_queue_item.dart';
 import '../datasources/catalog_datasource.dart';
 import '../datasources/report_datasource.dart';
+import '../services/report_submission.dart';
 
 /// Implementación de ReportRepository.
 ///
@@ -662,17 +663,15 @@ class ReportRepositoryImpl implements ReportRepository {
         );
       }
 
-      // IMPORTANTE: Solo actualizar el STATUS del draft, no recrearlo
-      // saveReporte() crea un draft nuevo que pierde mediciones, tareas, etc.
-      // Usamos updateDraftStatus() para preservar todos los datos
-      await _localDataSource.updateDraftStatus(id, DraftStatus.complete);
-
-      // Encolar para upload
-      // NOTA: enqueue() ya llama a scheduleImmediateSync() internamente,
-      // no es necesario llamarlo de nuevo aquí
-      await _queueRepository.enqueue(id);
-
-      return const Result.success(null);
+      // Primero se encola y recién después se marca el borrador como
+      // enviado (D-12); ver enqueueThenMarkComplete.
+      // NOTA: enqueue() ya programa la sincronización inmediata internamente.
+      return await enqueueThenMarkComplete(
+        queueRepository: _queueRepository,
+        localDataSource: _localDataSource,
+        id: id,
+        logger: _logger,
+      );
     } catch (e, st) {
       _logger.error('Error in submitReporte',
           exception: e, stackTrace: st, ctx: {'id': id});

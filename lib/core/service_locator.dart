@@ -1,5 +1,6 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
@@ -22,7 +23,9 @@ import '../infra/logging/models/log_entry.dart';
 import '../infra/network/connectivity_service.dart';
 import '../infra/notifications/notification_sync_service.dart';
 import '../infra/storage/adapters/adapters.dart';
+import '../infra/storage/drafts_recovery_notice.dart';
 import '../infra/storage/hive_config.dart';
+import '../infra/storage/safe_box_opener.dart';
 import '../infra/sync/queue/models/add_product_queue_item.dart';
 import '../infra/sync/queue/models/report_queue_item.dart';
 import '../infra/sync/queue/models/visita_queue_item.dart';
@@ -309,22 +312,42 @@ class ServiceLocator {
     _reportQueueBox = results[19] as Box<ReportQueueItem>;
   }
 
-  /// Abre el box de drafts con manejo de corrupción.
+  /// Abre el box de drafts sin borrarlo nunca ante un error (D-20).
+  ///
+  /// Si no abre, el archivo original queda renombrado al lado, la app arranca y
+  /// se guarda en el box de ajustes una marca (con la cantidad rescatada) que
+  /// Home muestra hasta que el piletero toque «Entendido».
   /// IMPORTANTE: Usar HiveBoxes.drafts para consistencia con el worker.
   Future<Box<ReportDraftModel>> _openDraftsBoxSafe() async {
+    final dir = await getApplicationDocumentsDirectory();
+    final result = await openBoxPreservingCorrupt<ReportDraftModel>(
+      HiveBoxes.drafts,
+      directoryPath: dir.path,
+      logger: _logger,
+    );
     try {
-      return await Hive.openBox<ReportDraftModel>(HiveBoxes.drafts);
+      final settings = await Hive.openBox<dynamic>(HiveBoxes.settings);
+      _draftsRecoveryNoticeStore = DraftsRecoveryNoticeStore(settings);
+      if (result.wasQuarantined) {
+        await _draftsRecoveryNoticeStore!.save(
+          recoveredCount: result.recoveredCount,
+        );
+      }
     } catch (e) {
-      // Si el box está corrupto, eliminarlo y crear uno nuevo
-      await Hive.deleteBoxFromDisk(HiveBoxes.drafts);
-      final box = await Hive.openBox<ReportDraftModel>(HiveBoxes.drafts);
-      _logger.warn('Drafts box was corrupted and has been reset', ctx: {
-        'event': 'drafts_box_reset',
+      _logger.error('Could not persist drafts recovery notice', ctx: {
+        'event': 'drafts_recovery_notice_error',
         'error': e.toString(),
       });
-      return box;
     }
+    return result.box;
   }
+
+  DraftsRecoveryNoticeStore? _draftsRecoveryNoticeStore;
+
+  /// Marca persistente del aviso de borradores apartados (null si el box de
+  /// ajustes no abrió). Home la lee con `showPendingDraftsRecoveryNotice`.
+  DraftsRecoveryNoticeStore? get draftsRecoveryNoticeStore =>
+      _draftsRecoveryNoticeStore;
 
   void _registerAdapters() {
     // Catálogos (0-8)

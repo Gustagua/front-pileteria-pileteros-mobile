@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/service_locator.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
+import '../../../widgets/drafts_recovery_dialog.dart';
 import '../../../widgets/notification_badge.dart';
 import '../../hotels/hotels.dart';
 import '../../notifications/notifications.dart';
@@ -45,6 +46,16 @@ class _HomeViewState extends State<HomeView> {
     _checkAuthState();
     // Cargar catálogos necesarios para Home en background
     appInit.ensureCatalogsForHome();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _noticeDraftsRecovery());
+  }
+
+  /// Muestra el aviso de borradores apartados si hay uno pendiente (D-20). La
+  /// marca persiste hasta que el piletero toca «Entendido».
+  void _noticeDraftsRecovery() {
+    if (!mounted) return;
+    final store = sl.draftsRecoveryNoticeStore;
+    if (store == null) return;
+    showPendingDraftsRecoveryNotice(context, store);
   }
 
   @override
