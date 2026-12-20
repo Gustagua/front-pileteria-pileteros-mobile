@@ -302,6 +302,34 @@ void main() {
       }
     });
 
+    test('el texto de descartar nombra la foto y el reporte', () {
+      expect(
+        syncDiscardBody(
+          jobTitle: 'Foto 2 de 3',
+          groupTitle: 'Reporte del 20/12, 15:00',
+        ),
+        'Vas a descartar: Foto 2 de 3 del Reporte del 20/12, 15:00.',
+      );
+      expect(
+        syncDiscardDone(
+          jobTitle: 'Foto 2 de 3',
+          groupTitle: 'Reporte del 20/12, 15:00',
+        ),
+        'Se descartó Foto 2 de 3.',
+      );
+    });
+
+    test('para el reporte entero queda el texto con el título del grupo', () {
+      expect(
+        syncDiscardBody(groupTitle: 'Reporte del 20/12, 15:00'),
+        'Vas a descartar: Reporte del 20/12, 15:00.',
+      );
+      expect(
+        syncDiscardDone(groupTitle: 'Reporte del 20/12, 15:00'),
+        'Se descartó Reporte del 20/12, 15:00.',
+      );
+    });
+
     test('tamaños en lenguaje llano', () {
       expect(formatSyncBytes(0), '0 B');
       expect(formatSyncBytes(512), '512 B');

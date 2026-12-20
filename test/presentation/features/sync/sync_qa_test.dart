@@ -565,7 +565,6 @@ void main() {
         await settle(tester);
         expect(find.textContaining('Se descartó Foto 2 de 2'), findsOneWidget);
       },
-      skip: true,
     );
 
     testWidgets(
@@ -582,7 +581,6 @@ void main() {
         await expectLater(tester, meetsGuideline(textContrastGuideline));
         handle.dispose();
       },
-      skip: true,
     );
 
     testWidgets(
@@ -599,7 +597,6 @@ void main() {
         await expectLater(tester, meetsGuideline(textContrastGuideline));
         handle.dispose();
       },
-      skip: true,
     );
 
     testWidgets(

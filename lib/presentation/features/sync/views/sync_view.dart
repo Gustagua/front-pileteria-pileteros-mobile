@@ -97,12 +97,16 @@ class _SyncViewState extends State<SyncView> {
 
   Future<void> _discard(SyncGroup group, SyncJob job) async {
     final dependents = _c.dependentsOf(job);
+    // Una foto se nombra por su lugar en el reporte (con dos inválidas, el
+    // piletero tiene que saber cuál descarta).
+    final jobTitle = job.type == JobType.photo ? _jobLabel(group, job) : null;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => _DiscardDialog(
         controller: _c,
         group: group,
         job: job,
+        jobTitle: jobTitle,
         dependents: dependents,
       ),
     );
@@ -110,7 +114,7 @@ class _SyncViewState extends State<SyncView> {
     final outcome = await _c.discard(job.id);
     _report(
       outcome,
-      done: syncDiscardDone(group.title),
+      done: syncDiscardDone(jobTitle: jobTitle, groupTitle: group.title),
       failed: kSyncDiscardFailed,
     );
   }
@@ -136,7 +140,7 @@ class _SyncViewState extends State<SyncView> {
               SyncIndicatorBar(state: _c.indicator),
             Expanded(
               child: SingleChildScrollView(
-                child: EmptyState(
+                child: _StateMessage(
                   icon: Icons.sync_problem,
                   title: kSyncLoadErrorTitle,
                   subtitle: kSyncLoadErrorBody,
@@ -163,7 +167,7 @@ class _SyncViewState extends State<SyncView> {
       if (overview.progress.phase == SyncPhase.needsSession)
         (_) => const _InfoBanner(text: kSyncNeedsSession, isError: true),
       if (overview.isEmpty)
-        (_) => const EmptyState(
+        (_) => const _StateMessage(
           icon: Icons.cloud_done_outlined,
           title: kSyncEmptyTitle,
           subtitle: kSyncEmptyBody,
@@ -620,17 +624,29 @@ class _DiscardDialog extends StatefulWidget {
     required this.controller,
     required this.group,
     required this.job,
+    required this.jobTitle,
     required this.dependents,
   });
 
   final SyncStatusController controller;
   final SyncGroup group;
+
+  /// «Foto 2 de 3» si el trabajo es una foto; `null` si se descarta el grupo.
+  final String? jobTitle;
   final SyncJob job;
   final List<SyncJob> dependents;
 
   @override
   State<_DiscardDialog> createState() => _DiscardDialogState();
 }
+
+/// Botones de texto del diálogo. Con el color del tema (turquesa) sobre el
+/// fondo del diálogo el contraste es de 3,7:1; con el color del texto, AA.
+/// (Provisorio: lib-ui#6 corrige el tema y después se saca esto.)
+ButtonStyle _dialogButtonStyle(BuildContext context) => TextButton.styleFrom(
+  minimumSize: const Size(48, 48),
+  foregroundColor: Theme.of(context).colorScheme.onSurface,
+);
 
 class _DiscardDialogState extends State<_DiscardDialog> {
   bool _exporting = false;
@@ -672,7 +688,12 @@ class _DiscardDialogState extends State<_DiscardDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(syncDiscardBody(widget.group.title)),
+          Text(
+            syncDiscardBody(
+              jobTitle: widget.jobTitle,
+              groupTitle: widget.group.title,
+            ),
+          ),
           if (alsoText != null) ...[
             const SizedBox(height: GustaguaSpacing.sm),
             Text(alsoText),
@@ -688,16 +709,12 @@ class _DiscardDialogState extends State<_DiscardDialog> {
       actions: [
         TextButton(
           onPressed: _exporting ? null : _export,
-          style: ButtonStyle(
-            minimumSize: WidgetStateProperty.all(const Size(48, 48)),
-          ),
+          style: _dialogButtonStyle(context),
           child: Text(_exporting ? kSyncNowRunning : kSyncDiscardExportFirst),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          style: ButtonStyle(
-            minimumSize: WidgetStateProperty.all(const Size(48, 48)),
-          ),
+          style: _dialogButtonStyle(context),
           child: const Text(kSyncDiscardCancel),
         ),
         FilledButton(
@@ -710,6 +727,62 @@ class _DiscardDialogState extends State<_DiscardDialog> {
           child: const Text(kSyncDiscardConfirm),
         ),
       ],
+    );
+  }
+}
+
+/// Estado vacío o de error de la pantalla. Reemplaza al `EmptyState` de
+/// `gustagua_ui`, cuyo subtítulo gris (4,0:1 en tema claro) no llega a AA.
+/// (Provisorio: lib-ui#6 corrige el tema y después se vuelve a `EmptyState`.)
+class _StateMessage extends StatelessWidget {
+  const _StateMessage({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSurface;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(GustaguaSpacing.xxxl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 64, color: color.withValues(alpha: 0.5)),
+            const SizedBox(height: GustaguaSpacing.lg),
+            Text(
+              title,
+              style: theme.textTheme.titleLarge?.copyWith(color: color),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: GustaguaSpacing.sm),
+            Text(
+              subtitle,
+              style: theme.textTheme.bodyMedium?.copyWith(color: color),
+              textAlign: TextAlign.center,
+            ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: GustaguaSpacing.xxl),
+              FilledButton(
+                onPressed: onAction,
+                style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+                child: Text(actionLabel!),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

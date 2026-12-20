@@ -134,7 +134,13 @@ const String kSyncDiscardPhotoNote =
     'enviar». Si todavía estás en el lugar, podés sacarla de nuevo en vez de '
     'descartarla.';
 
-String syncDiscardBody(String title) => 'Vas a descartar: $title.';
+/// «Vas a descartar: Foto 2 de 3 del Reporte del 20/12, 15:00.» Para un trabajo
+/// que es el grupo entero (o sin nombre propio), [jobTitle] es `null` y va el
+/// título del grupo.
+String syncDiscardBody({String? jobTitle, required String groupTitle}) =>
+    jobTitle == null
+    ? 'Vas a descartar: $groupTitle.'
+    : 'Vas a descartar: $jobTitle del $groupTitle.';
 
 String syncDiscardAlsoBody(String summary) =>
     'También se descarta lo que depende de eso: $summary.';
@@ -153,7 +159,9 @@ const String kSyncRetakeDone = 'Foto nueva guardada. Se envía con el reporte.';
 const String kSyncRetakeFailed = 'No se pudo sacar la foto. Probá de nuevo.';
 
 String syncExportDone(String title) => 'Listo: se exportó $title.';
-String syncDiscardDone(String title) => 'Se descartó $title.';
+/// «Se descartó Foto 2 de 3.» o «Se descartó Reporte del 20/12, 15:00.»
+String syncDiscardDone({String? jobTitle, required String groupTitle}) =>
+    'Se descartó ${jobTitle ?? groupTitle}.';
 
 // ---------------------------------------------------------------------------
 // Motivos de error en lenguaje llano
