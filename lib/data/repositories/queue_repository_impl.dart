@@ -17,6 +17,7 @@ import '../../infra/storage/hive_config.dart';
 import '../../infra/sync/queue/models/report_queue_item.dart';
 import '../../infra/sync/sync_trigger.dart';
 import '../../infra/sync/queue/queue_status.dart' as modular;
+import 'report_queue_mapping.dart';
 
 /// Implementación de QueueRepository.
 ///
@@ -51,7 +52,7 @@ class QueueRepositoryImpl implements QueueRepository {
   Future<Result<List<QueueItem>, Failure>> getQueueItems() async {
     try {
       final modularItems = _reportQueueBox.values
-          .map(_mapReportQueueItemToDomain)
+          .map(mapReportQueueItemToDomain)
           .toList();
       return Result.success(modularItems);
     } catch (e) {
@@ -64,7 +65,7 @@ class QueueRepositoryImpl implements QueueRepository {
     try {
       final modularItems = _reportQueueBox.values
           .where((i) => i.status == modular.QueueStatus.pending)
-          .map(_mapReportQueueItemToDomain)
+          .map(mapReportQueueItemToDomain)
           .toList();
       return Result.success(modularItems);
     } catch (e) {
@@ -79,7 +80,7 @@ class QueueRepositoryImpl implements QueueRepository {
     try {
       for (final item in _reportQueueBox.values) {
         if (item.reporteLocalId == reporteId) {
-          return Result.success(_mapReportQueueItemToDomain(item));
+          return Result.success(mapReportQueueItemToDomain(item));
         }
       }
       return const Result.success(null);
@@ -99,7 +100,7 @@ class QueueRepositoryImpl implements QueueRepository {
       };
 
       for (final item in _reportQueueBox.values) {
-        final domainStatus = _mapModularToDomainStatus(item.status);
+        final domainStatus = mapQueueStatusToDomain(item.status);
         stats[domainStatus] = (stats[domainStatus] ?? 0) + 1;
       }
       return Result.success(stats);
@@ -136,7 +137,7 @@ class QueueRepositoryImpl implements QueueRepository {
             'reporteId': reporteId,
             'status': item.status.name,
           });
-          return Result.success(_mapReportQueueItemToDomain(item));
+          return Result.success(mapReportQueueItemToDomain(item));
         }
       }
 
@@ -193,7 +194,7 @@ class QueueRepositoryImpl implements QueueRepository {
         'queueItemId': reportItem.clientLocalId,
       });
 
-      return Result.success(_mapReportQueueItemToDomain(reportItem));
+      return Result.success(mapReportQueueItemToDomain(reportItem));
     } catch (e) {
       _logger.error('Failed to enqueue report', ctx: {
         'reporteId': reporteId,
@@ -238,12 +239,7 @@ class QueueRepositoryImpl implements QueueRepository {
     try {
       final modularItem = _reportQueueBox.get(queueItemId);
       if (modularItem != null) {
-        final updated = modularItem.copyWith(
-          status: modular.QueueStatus.pending,
-          attemptCount: 0,
-          nextRetryAt: null,
-          lastError: null,
-        );
+        final updated = modularItem.resetForRetry();
         await _reportQueueBox.put(queueItemId, updated);
         await _notifyQueueChanged();
         await _backgroundSyncService.scheduleImmediateSync();
@@ -335,34 +331,8 @@ class QueueRepositoryImpl implements QueueRepository {
   /// Notifica cambios en la cola.
   Future<void> _notifyQueueChanged() async {
     final modularItems = _reportQueueBox.values
-        .map(_mapReportQueueItemToDomain)
+        .map(mapReportQueueItemToDomain)
         .toList();
     _queueController.add(modularItems);
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // MAPPERS
-  // ══════════════════════════════════════════════════════════════════════════
-
-  QueueItem _mapReportQueueItemToDomain(ReportQueueItem item) {
-    return QueueItem(
-      id: item.clientLocalId,
-      reporteId: item.reporteLocalId,
-      payload: item.payload,
-      status: _mapModularToDomainStatus(item.status),
-      createdAt: item.createdAt,
-      attemptCount: item.attemptCount,
-      errorMessage: item.lastError,
-    );
-  }
-
-  QueueItemStatus _mapModularToDomainStatus(modular.QueueStatus status) {
-    return switch (status) {
-      modular.QueueStatus.pending => QueueItemStatus.pending,
-      modular.QueueStatus.processing => QueueItemStatus.uploading,
-      modular.QueueStatus.retrying => QueueItemStatus.failed,
-      modular.QueueStatus.completed => QueueItemStatus.completed,
-      modular.QueueStatus.failed => QueueItemStatus.failed,
-    };
   }
 }

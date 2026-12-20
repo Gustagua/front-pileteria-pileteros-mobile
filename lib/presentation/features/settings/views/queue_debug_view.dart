@@ -444,7 +444,7 @@ class _QueueDebugViewState extends State<QueueDebugView> {
       );
 
       final exporter = FailedReportExporter(
-        queueDataSource: sl.queueLocalDataSource,
+        queueRepository: sl.queueRepository,
         reportLocalDataSource: sl.reportLocalDataSource,
         draftsBox: sl.draftsBox,
         exportDirectory: directory.path,

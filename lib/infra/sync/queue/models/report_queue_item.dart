@@ -134,6 +134,11 @@ class ReportQueueItem extends HiveObject with QueueItemMixin {
   DateTime? processingStartedAt;
 
   /// Crea una copia con campos actualizados.
+  ///
+  /// Un argumento nulo conserva el valor actual. Para **borrar** el último
+  /// error, la espera de reintento o la marca de «en proceso» (por ejemplo al
+  /// pulsar «Reintentar») se usan [clearLastError], [clearNextRetryAt] y
+  /// [clearProcessingStartedAt]: pasar `null` no alcanza (D-14).
   ReportQueueItem copyWith({
     QueueStatus? status,
     int? attemptCount,
@@ -143,6 +148,9 @@ class ReportQueueItem extends HiveObject with QueueItemMixin {
     String? remoteId,
     List<String>? missingPhotoPaths,
     DateTime? processingStartedAt,
+    bool clearLastError = false,
+    bool clearNextRetryAt = false,
+    bool clearProcessingStartedAt = false,
   }) {
     return ReportQueueItem(
       clientLocalId: clientLocalId,
@@ -157,11 +165,26 @@ class ReportQueueItem extends HiveObject with QueueItemMixin {
       status: status ?? this.status,
       attemptCount: attemptCount ?? this.attemptCount,
       maxAttempts: maxAttempts,
-      nextRetryAt: nextRetryAt ?? this.nextRetryAt,
-      lastError: lastError ?? this.lastError,
+      nextRetryAt: clearNextRetryAt ? null : (nextRetryAt ?? this.nextRetryAt),
+      lastError: clearLastError ? null : (lastError ?? this.lastError),
       createdAt: createdAt,
       missingPhotoPaths: missingPhotoPaths ?? this.missingPhotoPaths,
-      processingStartedAt: processingStartedAt ?? this.processingStartedAt,
+      processingStartedAt: clearProcessingStartedAt
+          ? null
+          : (processingStartedAt ?? this.processingStartedAt),
+    );
+  }
+
+  /// Copia lista para «Reintentar»: vuelve a `pending` con intentos en cero y
+  /// **sin** el error anterior, la espera del reintento previo ni la marca de
+  /// «en proceso» (D-14, T-14).
+  ReportQueueItem resetForRetry() {
+    return copyWith(
+      status: QueueStatus.pending,
+      attemptCount: 0,
+      clearLastError: true,
+      clearNextRetryAt: true,
+      clearProcessingStartedAt: true,
     );
   }
 
