@@ -1,6 +1,6 @@
 # sync_engine
 
-Motor de sincronización del mobile de pileteros: **modelo de trabajo, puertos, suite de contrato del almacén y dobles en memoria**. Esta primera entrega no trae comportamiento del motor (el ciclo, los reintentos y los carriles llegan en los issues siguientes del Ola S2); fija los contratos para que el almacén, el transporte, la sesión, el subidor y la pantalla se programen en paralelo.
+Motor de sincronización del mobile de pileteros: **modelo de trabajo, puertos, suite de contrato del almacén, dobles en memoria y el núcleo del motor** (el ciclo portado de Colportores y recortado). Los contratos permiten programar el almacén, el transporte, la sesión, el subidor y la pantalla en paralelo; el motor los usa sin conocer a ninguno. Los reintentos por trabajo con espera creciente y los carriles con ciclo intercalado llegan en los issues siguientes del Ola S2 (#28 y #29).
 
 Dart puro: **no importa Flutter ni nada de la app** (lo verifica `test/boundaries_test.dart`). Esa frontera permite mudarlo a `lib-core` cuando haya un segundo consumidor. Declara la misma versión de Dart que el mobile (`>=3.9.0 <4.0.0`) y corre con `dart test`, sin emulador.
 
@@ -62,3 +62,31 @@ La corren el doble en memoria y el `HiveJobStore`. Con `reopen` prueba además q
 Reglas que fija: encolar es idempotente por id y en lotes atómicos; las dependencias tienen que existir al encolar; `claimReady` entrega por secuencia solo lo del dueño, con dependencias hechas y espera vencida; los `sin sesión` y `429` no suman intentos; descartar arrastra a los dependientes; lo hecho no se purga mientras otro lo espere.
 
 Si #28 o #29 cambian el modelo o un contrato, actualizan también los adaptadores ya mergeados.
+
+## El motor (`SyncEngine`)
+
+```dart
+final engine = SyncEngine(
+  store: store, transport: transport, session: session,
+  clock: const SystemClock(), progress: progress, triggers: triggers,
+);
+await engine.syncNow();        // «Sincronizar ahora»
+await engine.flush();          // al pasar a segundo plano
+final failed = await engine.errorQueue();
+```
+
+Es el núcleo del motor de Colportores portado sobre estos puertos. Sin respaldo a Drive, sin bajada por filas, sin tiempo real, sin cifrado. Qué conserva:
+
+| Garantía | Cómo |
+|---|---|
+| Un ciclo a la vez | Un disparo durante un ciclo se anota y corre uno más al terminar. «Sincronizar ahora» espera su turno y corre el suyo |
+| Nada queda en vuelo | El primer ciclo devuelve a `pending` todo lo `inFlight` (el proceso arrancó); los siguientes, lo que pasó 10 min. Un error inesperado del transporte devuelve el trabajo a `pending` antes de propagarse |
+| Sin sesión no es un error del trabajo | 401: `pending` sin sumar intentos, corta el ciclo y deja `unauthorizedSince` (aviso `needsSession`). Solo un ciclo que funcionó lo limpia: quedarse sin red no |
+| 429 frena toda la subida | Hasta el `Retry-After` (tope 60 s; sin encabezado, 5 s), en memoria; el motor despierta solo al vencer, a lo sumo un intento por espera. Un reloj que retrocede no la alarga |
+| Lo rechazado queda visible | `invalid` no se reintenta solo: `errorQueue()`, `requeue`, `requeueAllInvalid`, `discard` (arrastra a los dependientes) |
+| Dueño | Solo sale lo del usuario con sesión; si se cierra a mitad del ciclo, no sale más |
+| Sin timer periódico | Solo despiertan los disparos del puerto, la espera del 429 y los 2 s para agrupar lo encolado (`jobEnqueued`) |
+
+Qué **no** hace todavía: una falla pasajera (`JobRetry`) corta el ciclo y el trabajo sale en el próximo disparo (#28 lo reemplaza por espera creciente por trabajo y «reintentar solo este»); no separa los carriles ni intercala fotos (#29); los avisos no traen la transferencia en curso ni los bytes por subir (#29, con el subidor). `UuidV7` genera ids ordenables por tiempo.
+
+Tests portados (`test/engine/`): reinicio, 429, sesión, cola de error, ciclo de vida y concurrencia, con los dobles del paquete.

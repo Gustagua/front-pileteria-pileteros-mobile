@@ -1,0 +1,525 @@
+import 'dart:async';
+
+import '../model/job.dart';
+import '../model/job_result.dart';
+import '../model/progress.dart';
+import '../ports/clock.dart';
+import '../ports/job_store.dart';
+import '../ports/job_transport.dart';
+import '../ports/progress_port.dart';
+import '../ports/session.dart';
+import '../ports/trigger_port.dart';
+import 'sync_outcome.dart';
+
+/// El motor: toma de la cola los trabajos listos del usuario actual, los manda
+/// por el transporte y registra lo que el servidor contestó.
+///
+/// Es el núcleo del motor de Colportores portado y recortado sobre los puertos
+/// de este paquete (sin respaldo a Drive, sin bajada por filas, sin tiempo
+/// real). Conserva sus garantías:
+///
+/// - **Un ciclo a la vez.** Un disparo que llega durante un ciclo no arranca
+///   otro en paralelo: queda anotado y corre uno más al terminar. «Sincronizar
+///   ahora» sí espera su turno y corre el suyo.
+/// - **Nada se queda en vuelo.** Al primer ciclo, todo lo que figure `inFlight`
+///   vuelve a `pending` (el proceso arrancó: nada puede estar viajando de
+///   verdad). En cada ciclo siguiente, lo que lleve más de [inFlightLease].
+///   Un error inesperado del transporte devuelve el trabajo a `pending` antes
+///   de propagarse.
+/// - **Sin sesión no es un error del trabajo.** Un 401 devuelve el trabajo a
+///   `pending` sin sumar intentos, corta el ciclo y deja [unauthorizedSince];
+///   solo un ciclo que funcionó lo limpia (quedarse sin red no).
+/// - **Un 429 frena toda la subida** hasta su `Retry-After` (tope
+///   [maxRetryAfter]; sin encabezado, [defaultRetryAfter]) y el motor
+///   despierta solo al vencer la espera. La espera es en memoria.
+/// - **Lo que el servidor rechaza para siempre queda visible** ([errorQueue])
+///   y solo vuelve con [requeue] o se va con [discard]. Nada se reintenta solo.
+/// - **No hay timer periódico**: solo despiertan los disparos de
+///   [SyncTriggerPort], el temporizador de la espera de un 429 y la espera de
+///   [enqueueDebounce] para agrupar varios trabajos encolados seguidos.
+///
+/// Lo que **no** hace todavía (llega en los issues siguientes del Ola S2):
+/// reintento por trabajo con espera creciente (acá una falla pasajera corta el
+/// ciclo y el trabajo sale en el próximo disparo), los dos carriles con ciclo
+/// intercalado y los avisos de transferencia en curso.
+///
+/// El motor no es dueño de los puertos que recibe: no los cierra al hacer
+/// [dispose].
+final class SyncEngine {
+  SyncEngine({
+    required JobStore store,
+    required JobTransport transport,
+    required SessionPort session,
+    SyncClock clock = const SystemClock(),
+    SyncProgressPort? progress,
+    SyncTriggerPort? triggers,
+    this.enqueueDebounce = const Duration(seconds: 2),
+    this.inFlightLease = const Duration(minutes: 10),
+    this.maxRetryAfter = const Duration(seconds: 60),
+    this.defaultRetryAfter = const Duration(seconds: 5),
+    this.onError,
+  }) : _store = store,
+       _transport = transport,
+       _session = session,
+       _clock = clock,
+       _progress = progress {
+    _triggerSub = triggers?.triggers.listen(_onTrigger);
+  }
+
+  final JobStore _store;
+  final JobTransport _transport;
+  final SessionPort _session;
+  final SyncClock _clock;
+  final SyncProgressPort? _progress;
+
+  /// Espera a que termine una ráfaga de trabajos encolados antes de arrancar un
+  /// ciclo: un reporte con tres fotos son cuatro encolados seguidos y tiene que
+  /// ser un ciclo, no cuatro. [flush] la salta cuando hace falta ya.
+  final Duration enqueueDebounce;
+
+  /// Cuánto puede estar un trabajo `inFlight` antes de darlo por colgado.
+  final Duration inFlightLease;
+
+  /// Lo más que el motor frena la subida por un 429, venga lo que venga en el
+  /// `Retry-After`: un encabezado de una hora dejaría al piletero sin subir
+  /// toda la jornada.
+  final Duration maxRetryAfter;
+
+  /// Cuánto frena la subida un 429 sin `Retry-After` (o con uno en cero): una
+  /// espera corta en vez de reintentar al instante contra un servidor que ya
+  /// dijo que no da abasto.
+  final Duration defaultRetryAfter;
+
+  /// Se llama con lo que reventó en un ciclo que arrancó solo (un disparo, el
+  /// temporizador del 429). Los que pide el código —[syncNow], [trigger]— lo
+  /// reciben como excepción. Sin esto, un error inesperado de un adaptador
+  /// pasaría sin que nadie lo vea.
+  final void Function(Object error, StackTrace stackTrace)? onError;
+
+  StreamSubscription<SyncTriggerReason>? _triggerSub;
+  ScheduledTask? _enqueueTask;
+  ScheduledTask? _resumeTask;
+  Future<SyncOutcome>? _running;
+  SyncTriggerReason? _pending;
+  bool _disposed = false;
+  bool _recoveredAll = false;
+
+  DateTime? _throttledUntil;
+  DateTime? _unauthorizedSince;
+  bool _offline = false;
+  DateTime? _lastFullSyncAt;
+
+  /// Desde cuándo el servidor contesta 401, o `null` si la sesión funciona.
+  ///
+  /// El 401 es transitorio (los trabajos quedan en `pending` y no se pierde
+  /// ninguno), pero con la renovación del token rota el piletero reintentaría
+  /// para siempre sin que nada se lo diga: esto es lo que lo cubre. Interesa
+  /// **desde cuándo**, no la última vez. Solo lo limpia un ciclo que funcionó:
+  /// no saber si la sesión anda no es saber que anda.
+  DateTime? get unauthorizedSince => _unauthorizedSince;
+
+  /// Hasta cuándo la subida está frenada por un 429, o `null`.
+  DateTime? get throttledUntil => _currentThrottle();
+
+  /// Termina cuando no queda ningún ciclo corriendo ni anotado. Los tests lo
+  /// esperan en vez de dormir.
+  Future<void> get settled async {
+    while (_running != null) {
+      try {
+        await _running;
+      } on Object {
+        // El que pidió ese ciclo recibe el error; acá solo se espera.
+      }
+    }
+  }
+
+  /// «Sincronizar ahora»: sube lo pendiente **ya**, aunque haya un ciclo en
+  /// curso (espera su turno y corre uno propio, para que el botón nunca quede
+  /// sin hacer nada). No se saltea la espera de un 429.
+  Future<SyncOutcome> syncNow() {
+    _verifyAlive();
+    return _start(SyncTriggerReason.manual);
+  }
+
+  /// Un disparo automático. Si ya hay un ciclo en curso, queda anotado y corre
+  /// otro al terminar; la respuesta es un [SyncOutcome.skipped].
+  Future<SyncOutcome> trigger(SyncTriggerReason reason) {
+    _verifyAlive();
+    return _start(reason);
+  }
+
+  /// Dispara ya lo que esté esperando la ventana de [enqueueDebounce] y espera
+  /// a que no quede nada corriendo.
+  ///
+  /// La app la llama cuando no puede esperar: al pasar a segundo plano. Si
+  /// vuelve antes de que el dato salga, la promesa de «se envía solo» no vale
+  /// nada.
+  Future<void> flush() async {
+    _verifyAlive();
+    final task = _enqueueTask;
+    if (task != null && task.isActive) {
+      task.cancel();
+      _enqueueTask = null;
+      await _start(SyncTriggerReason.jobEnqueued);
+    }
+    await settled;
+  }
+
+  /// Lo que la cola tiene ahora, para pintar la pantalla antes de que llegue
+  /// el primer aviso.
+  Future<SyncProgress> progressNow() {
+    _verifyAlive();
+    return _computeProgress();
+  }
+
+  /// Los trabajos rechazados del usuario actual, para mostrarlos. Cada uno trae
+  /// su `lastError` y su comando completo, así la pantalla puede decir de qué
+  /// reporte se trata. El `id` es lo que aceptan [requeue] y [discard].
+  Future<List<SyncJob>> errorQueue() async {
+    _verifyAlive();
+    final owner = _session.currentUserId;
+    if (owner == null) return const [];
+    return _store.list(state: JobState.invalid, ownerId: owner);
+  }
+
+  /// `invalid` → `pending`, tras corregir el dato. No dispara un ciclo: la
+  /// pantalla sigue con [syncNow] y el piletero ve el resultado de ese intento.
+  Future<void> requeue(String jobId) async {
+    _verifyAlive();
+    await _store.requeue(jobId);
+    await _publish();
+  }
+
+  /// «Reintentar todos los fallidos»: devuelve cuántos reencoló. Uno que el
+  /// servidor vuelva a rechazar vuelve a la cola de error con su motivo.
+  Future<int> requeueAllInvalid() async {
+    _verifyAlive();
+    final failed = await errorQueue();
+    for (final job in failed) {
+      await _store.requeue(job.id);
+    }
+    if (failed.isNotEmpty) await _publish();
+    return failed.length;
+  }
+
+  /// Saca de la cola de error, para siempre, lo que no tiene arreglo. Arrastra
+  /// a lo que depende de cada uno (descartar un reporte descarta sus fotos).
+  /// Devuelve los ids borrados. Solo descarta trabajos `invalid`: lo demás se
+  /// ignora.
+  ///
+  /// Borra, no archiva: el trabajo no subió y no va a subir. Lo que se pierde
+  /// es el intento, no el dato de negocio.
+  Future<List<String>> discard(Iterable<String> jobIds) async {
+    _verifyAlive();
+    final removed = <String>[];
+    for (final id in jobIds) {
+      final job = await _store.get(id);
+      if (job == null || job.state != JobState.invalid) continue;
+      removed.addAll(await _store.discard(id));
+    }
+    if (removed.isNotEmpty) await _publish();
+    return removed;
+  }
+
+  /// Borra los trabajos hechos hace más de [retention] (y que nadie espera).
+  Future<int> purge({Duration retention = const Duration(days: 7)}) =>
+      _store.purgeDone(before: _clock.now().subtract(retention));
+
+  /// Apaga el motor: cancela las esperas y deja de escuchar disparos. Un ciclo
+  /// que ya estaba en curso termina de registrar lo que el servidor contestó.
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    _enqueueTask?.cancel();
+    _enqueueTask = null;
+    _resumeTask?.cancel();
+    _resumeTask = null;
+    await _triggerSub?.cancel();
+    _triggerSub = null;
+  }
+
+  // --- disparos ---------------------------------------------------------------
+
+  void _onTrigger(SyncTriggerReason reason) {
+    if (_disposed) return;
+    if (reason == SyncTriggerReason.jobEnqueued) {
+      _enqueueTask?.cancel();
+      _enqueueTask = _clock.schedule(enqueueDebounce, () {
+        _enqueueTask = null;
+        _fire(SyncTriggerReason.jobEnqueued);
+      });
+    } else {
+      _fire(reason);
+    }
+  }
+
+  /// Arranca un ciclo sin que nadie lo espere (un disparo, un temporizador).
+  void _fire(SyncTriggerReason reason) {
+    if (_disposed) return;
+    unawaited(_start(reason).then<void>((_) {}, onError: _report));
+  }
+
+  void _report(Object error, StackTrace stackTrace) =>
+      onError?.call(error, stackTrace);
+
+  void _verifyAlive() {
+    if (_disposed) throw StateError('este SyncEngine ya fue dispose()');
+  }
+
+  Future<SyncOutcome> _start(SyncTriggerReason reason) async {
+    if (_disposed) return SyncOutcome(reason: reason, skipped: true);
+
+    // Un solo ciclo por vez: dos en paralelo se pisarían los trabajos en vuelo
+    // y mandarían el mismo dos veces.
+    if (_running != null) {
+      // Un disparo automático no insiste: lo pendiente ya está en la cola y
+      // sale en el ciclo que corre o en el siguiente. Pero se anota, para no
+      // tirar la señal (por ejemplo, volvió la red durante un ciclo).
+      if (reason != SyncTriggerReason.manual) {
+        _pending = reason;
+        return SyncOutcome(reason: reason, skipped: true);
+      }
+      // El manual sí: el piletero apretó el botón y tiene que pasar algo.
+      while (_running != null) {
+        try {
+          await _running;
+        } on Object {
+          // Ese error es de quien pidió aquel ciclo.
+        }
+      }
+    }
+
+    final cycle = _cycle(reason).whenComplete(() {
+      _running = null;
+      final next = _pending;
+      if (next != null) {
+        _pending = null;
+        _fire(next);
+      }
+    });
+    _running = cycle;
+    return cycle;
+  }
+
+  // --- el ciclo ---------------------------------------------------------------
+
+  Future<SyncOutcome> _cycle(SyncTriggerReason reason) async {
+    // Tras un 429 no se sube nada hasta que venza su Retry-After.
+    final throttled = _currentThrottle();
+    if (throttled != null) {
+      await _publish();
+      return SyncOutcome(reason: reason, throttledUntil: throttled);
+    }
+
+    await _publish(syncing: true);
+
+    // Lo que quedó colgado en vuelo vuelve a la cola. La primera vez, todo: el
+    // proceso recién arrancó y nada puede estar viajando. Después, solo lo que
+    // pasó el lease, en **cada** ciclo y no una vez por arranque: un trabajo
+    // que se colgó con la app abierta no espera a que alguien la reinicie.
+    final now = _clock.now();
+    if (_recoveredAll) {
+      await _store.recoverInFlight(now: now, olderThan: inFlightLease);
+    } else {
+      await _store.recoverInFlight(now: now);
+      _recoveredAll = true;
+    }
+
+    var sent = 0;
+    var invalidated = 0;
+    JobResult? failure;
+    try {
+      while (!_disposed) {
+        // El dueño se lee en cada vuelta: si la sesión se cierra o cambia de
+        // usuario a mitad del ciclo, no sale nada más con la sesión de otro.
+        final owner = _session.currentUserId;
+        if (owner == null) {
+          failure = const JobNeedsSession();
+          break;
+        }
+        final claimed = await _store.claimReady(
+          ownerId: owner,
+          now: _clock.now(),
+          limit: 1,
+        );
+        if (claimed.isEmpty) break;
+        final job = claimed.single;
+
+        final JobResult result;
+        try {
+          result = await _transport.send(job);
+        } on Object {
+          // Un adaptador que explota (un bug, un OOM) no deja el trabajo en
+          // vuelo: un trabajo colgado es un reporte que no sube nunca más.
+          await _store.markPending(job.id, countAttempt: false);
+          rethrow;
+        }
+
+        switch (result) {
+          case final JobDone done:
+            // «Ya estaba» (`done.alreadyExisted`) es un éxito igual que el
+            // otro: el servidor lo tiene.
+            await _store.markDone(
+              job.id,
+              at: _clock.now(),
+              result: done.result,
+            );
+            sent++;
+            _offline = false;
+            _unauthorizedSince = null;
+          case JobInvalid(:final error):
+            await _store.markInvalid(job.id, error: error);
+            invalidated++;
+            _offline = false;
+            _unauthorizedSince = null;
+          case final JobRetry retry:
+            // Transitorio: vuelve a `pending` y el ciclo se corta acá. Lo que
+            // quedó sin intentar ya está en `pending`, así que sale en el
+            // próximo disparo.
+            await _store.markPending(job.id, error: retry.error);
+            _offline = retry.networkDown;
+            failure = retry;
+          case JobNeedsSession():
+            await _store.markPending(job.id, countAttempt: false);
+            _unauthorizedSince ??= _clock.now();
+            failure = result;
+          case JobThrottled(:final retryAfter):
+            await _store.markPending(job.id, countAttempt: false);
+            _offline = false;
+            _throttle(retryAfter);
+            failure = result;
+        }
+        if (failure != null) break;
+      }
+    } finally {
+      // Siempre se avisa cómo quedó la cola, también si algo reventó.
+      await _publish(cycleFinished: failure == null);
+    }
+
+    return SyncOutcome(
+      reason: reason,
+      sent: sent,
+      invalidated: invalidated,
+      throttledUntil: _currentThrottle(),
+      failure: failure,
+    );
+  }
+
+  // --- el 429 -----------------------------------------------------------------
+
+  /// Hasta cuándo sigue frenada la subida, o `null`. Una espera vencida se
+  /// descarta acá mismo, y también una que quedó más lejos que [maxRetryAfter]
+  /// (la hora del teléfono retrocedió: sin esto la subida quedaría frenada
+  /// horas).
+  DateTime? _currentThrottle() {
+    final until = _throttledUntil;
+    if (until == null) return null;
+    final now = _clock.now();
+    if (now.isBefore(until) && !until.isAfter(now.add(maxRetryAfter))) {
+      return until;
+    }
+    _throttledUntil = null;
+    _resumeTask?.cancel();
+    _resumeTask = null;
+    return null;
+  }
+
+  /// Frena la subida lo que pidió el servidor, con tope [maxRetryAfter]; sin
+  /// pedido (o en cero) espera [defaultRetryAfter]. Si ya había una espera más
+  /// larga, no se acorta. Deja armado el temporizador que reanuda al vencer.
+  void _throttle(Duration? requested) {
+    final wait = requested == null || requested <= Duration.zero
+        ? defaultRetryAfter
+        : requested;
+    final until = _clock.now().add(wait > maxRetryAfter ? maxRetryAfter : wait);
+    final current = _throttledUntil;
+    if (current == null || until.isAfter(current)) _throttledUntil = until;
+    _armResume();
+  }
+
+  /// Programa un solo ciclo para cuando venza la espera. Lo que entró durante
+  /// la espera y se descartó no vuelve a avisar: sin este temporizador quedaría
+  /// `pending` hasta el próximo disparo. Si el servidor vuelve a contestar 429,
+  /// la espera nueva arma el siguiente: a lo sumo un intento por cada
+  /// `Retry-After`, nunca una ráfaga.
+  void _armResume() {
+    _resumeTask?.cancel();
+    _resumeTask = null;
+    final until = _throttledUntil;
+    if (until == null || _disposed) return;
+    final remaining = until.difference(_clock.now());
+    _resumeTask = _clock.schedule(
+      remaining > Duration.zero ? remaining : Duration.zero,
+      () {
+        _resumeTask = null;
+        if (_disposed) return;
+        // Si el reloj todavía no llegó (se atrasó, o la espera se renovó), se
+        // vuelve a esperar lo que falta en vez de perder el aviso.
+        if (_currentThrottle() != null) {
+          _armResume();
+          return;
+        }
+        // Como Colportores, que reanuda con el disparador de conectividad.
+        _fire(SyncTriggerReason.networkRestored);
+      },
+    );
+  }
+
+  // --- avisos -----------------------------------------------------------------
+
+  Future<void> _publish({
+    bool syncing = false,
+    bool cycleFinished = false,
+  }) async {
+    final port = _progress;
+    if (port == null || _disposed) return;
+    final progress = await _computeProgress(
+      syncing: syncing,
+      cycleFinished: cycleFinished,
+    );
+    if (_disposed) return;
+    port.publish(progress);
+  }
+
+  Future<SyncProgress> _computeProgress({
+    bool syncing = false,
+    bool cycleFinished = false,
+  }) async {
+    final owner = _session.currentUserId;
+    var pending = 0;
+    var invalid = 0;
+    if (owner != null) {
+      for (final job in await _store.list(ownerId: owner)) {
+        switch (job.state) {
+          case JobState.pending || JobState.inFlight:
+            pending++;
+          case JobState.invalid:
+            invalid++;
+          case JobState.done:
+            break;
+        }
+      }
+    }
+    if (cycleFinished && pending == 0) _lastFullSyncAt = _clock.now();
+
+    final SyncPhase phase;
+    if (syncing) {
+      phase = SyncPhase.syncing;
+    } else if (owner == null || _unauthorizedSince != null) {
+      phase = SyncPhase.needsSession;
+    } else if (_currentThrottle() != null) {
+      phase = SyncPhase.waiting;
+    } else if (_offline) {
+      phase = SyncPhase.offline;
+    } else {
+      phase = SyncPhase.idle;
+    }
+
+    return SyncProgress(
+      phase: phase,
+      pendingJobs: pending,
+      invalidJobs: invalid,
+      lastFullSyncAt: _lastFullSyncAt,
+    );
+  }
+}
