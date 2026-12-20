@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../domain/entities/report_photo.dart';
 import '../../../infra/logging/console_logger.dart';
 import '../report_datasource.dart';
 
@@ -45,7 +46,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
       '$_baseCols,'
       'reporte_mediciones(reporte_id,id,medicion_tipo_id,valor_decimal,valor_entero,valor_enum,estado,'
       'medicion_tipos(codigo,nombre,unidad)),'
-      'reporte_imagenes(id,reporte_id,url,created_at),'
+      'reporte_imagenes(id,reporte_id,url,created_at,estado_archivo),'
       'reporte_items(reporte_id,item_id,cantidad_usada,nombre_snapshot,marca_snapshot),'
       'reporte_tareas(reporte_id,tarea_id)';
 
@@ -180,7 +181,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
         'reporte_items': response['reporte_items'],
       });
       
-      final reporte = Reporte.fromJson(response);
+      final reporte = withArchiveStates(Reporte.fromJson(response), response);
       _logger.debug('Parsed reporte', ctx: {'piscinaNombre': reporte.piscinaNombre});
       
       return reporte;
@@ -188,6 +189,20 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
       _logger.error('Error in fetchReporteById', exception: e, stackTrace: st);
       rethrow;
     }
+  }
+
+  /// Vuelve a armar las fotos del [reporte] con su `estado_archivo`.
+  ///
+  /// `Reporte.fromJson` (gustagua_core) descarta esa columna. Si el JSON no
+  /// trae fotos, devuelve el reporte tal cual.
+  static Reporte withArchiveStates(Reporte reporte, Map<String, dynamic> json) {
+    final raw = json['reporte_imagenes'];
+    if (raw is! List) return reporte;
+    final photos = <ReporteImagen>[
+      for (final item in raw)
+        if (item is Map<String, dynamic>) ArchivableReportPhoto.fromJson(item),
+    ];
+    return reporte.copyWithRelated(imagenes: photos);
   }
 
   @override
