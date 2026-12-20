@@ -550,7 +550,7 @@ void main() {
     );
 
     testWidgets(
-      'QA #72: al descartar una foto, el diálogo dice «Vas a descartar: Reporte del…» y no cuál foto (con 2 fotos inválidas no se distinguen)',
+      'al descartar una foto, el diálogo y el aviso final nombran cuál foto (con 2 fotos inválidas se distinguen)',
       (tester) async {
         await rig.enqueueReport('r1', photos: 2);
         await rig.makeInvalid('r1-f1', 'archivo_vacio');
@@ -568,7 +568,7 @@ void main() {
     );
 
     testWidgets(
-      'QA #72: «Exportar antes» y «Cancelar» del diálogo de descarte tienen contraste 3,7:1 en tema claro (mínimo 4,5:1)',
+      'el diálogo de descarte cumple contraste AA (mínimo 4,5:1) en tema claro',
       (tester) async {
         final handle = tester.ensureSemantics();
         await scenarios['11-dialogo-descartar-foto']!(
@@ -584,7 +584,7 @@ void main() {
     );
 
     testWidgets(
-      'QA #72: el texto gris de «No pudimos leer lo pendiente» y de «No hay nada pendiente» tiene contraste 4,0:1 (mínimo 4,5:1)',
+      'los estados de error de lectura y vacío cumplen contraste AA (mínimo 4,5:1) en tema claro',
       (tester) async {
         final handle = tester.ensureSemantics();
         await scenarios['03-error-de-lectura']!(
