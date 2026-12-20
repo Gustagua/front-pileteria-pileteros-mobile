@@ -1,0 +1,20 @@
+name: sync_engine
+description: >-
+  Motor de sincronización del mobile de pileteros: modelo de trabajo, puertos,
+  suite de contrato del almacén y dobles en memoria. Dart puro: no importa
+  Flutter ni nada de la app.
+publish_to: none
+version: 0.1.0
+
+environment:
+  # Misma versión de Dart que el mobile (Flutter 3.35.7 trae Dart 3.9.2).
+  sdk: ">=3.9.0 <4.0.0"
+
+dependencies:
+  # La suite de contrato del almacén (lib/testing.dart) la publica el paquete
+  # para que la corra también el HiveJobStore de la app, así que `test` es una
+  # dependencia de verdad. Es Dart puro: no arrastra Flutter.
+  test: ^1.25.0
+
+dev_dependencies:
+  lints: ^4.0.0

@@ -1,0 +1,18 @@
+/// Motor de sincronización del mobile de pileteros: modelo de trabajo y
+/// puertos.
+///
+/// Dart puro: no importa Flutter ni nada de la app. Todo lo que toca el mundo
+/// exterior (disco, red, hora, sesión, pantalla) entra por un puerto; cada
+/// puerto tiene una implementación real en la app y un doble en memoria en
+/// `package:sync_engine/testing.dart`.
+library;
+
+export 'src/model/job.dart';
+export 'src/model/job_result.dart';
+export 'src/model/progress.dart';
+export 'src/ports/clock.dart';
+export 'src/ports/job_store.dart';
+export 'src/ports/job_transport.dart';
+export 'src/ports/progress_port.dart';
+export 'src/ports/session.dart';
+export 'src/ports/trigger_port.dart';

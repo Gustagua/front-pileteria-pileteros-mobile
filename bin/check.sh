@@ -35,3 +35,6 @@ while IFS= read -r f; do
   [ "$skip" = 0 ] && TESTS+=("$f")
 done < <(find test -name '*_test.dart' -not -path 'test/integration/*' -not -path 'test/contrato/*' | sort)
 flutter test "${TESTS[@]}"
+
+# Paquete de Dart puro packages/sync_engine (sin Flutter): análisis y tests con `dart test`, sin emulador.
+( cd packages/sync_engine && dart pub get && dart analyze --fatal-infos && dart test )
