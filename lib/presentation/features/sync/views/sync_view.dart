@@ -713,12 +713,14 @@ class _DiscardDialogState extends State<_DiscardDialog> {
           child: Text(_exporting ? kSyncNowRunning : kSyncDiscardExportFirst),
         ),
         TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
+          // Mientras exporta, ni cancelar ni descartar: el trabajo está ocupado
+          // y un «Descartar» confirmado ahora se perdería sin aviso.
+          onPressed: _exporting ? null : () => Navigator.of(context).pop(false),
           style: _dialogButtonStyle(context),
           child: const Text(kSyncDiscardCancel),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
+          onPressed: _exporting ? null : () => Navigator.of(context).pop(true),
           style: FilledButton.styleFrom(
             minimumSize: const Size(48, 48),
             backgroundColor: Theme.of(context).colorScheme.error,

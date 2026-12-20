@@ -515,7 +515,7 @@ void main() {
 
   group('hallazgos', () {
     testWidgets(
-      'QA #72: confirmar «Descartar» con «Exportar antes» en curso se ignora sin aviso (el trabajo sigue ocupado por la exportación)',
+      'con «Exportar antes» en curso no se puede confirmar ni cancelar el descarte, y después se descarta',
       (tester) async {
         await rig.enqueueReport('r1', photos: 1);
         await rig.makeInvalid('r1', 'pileta_no_asignada');
@@ -525,28 +525,36 @@ void main() {
         await settle(tester);
 
         // El piletero toca «Exportar antes» (tarda: arma el archivo y abre
-        // «Compartir») y, sin esperar, confirma «Descartar».
+        // «Compartir») y, sin esperar, intenta confirmar «Descartar».
         final gate = openGate = Completer<void>();
         rig.actions.gate = gate;
         await tester.tap(find.text('Exportar antes'));
         await tester.pump();
-        await tester.tap(find.widgetWithText(FilledButton, 'Descartar'));
+
+        final confirm = find.widgetWithText(FilledButton, 'Descartar');
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+        expect(
+          tester
+              .widget<TextButton>(find.widgetWithText(TextButton, 'Cancelar'))
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(confirm, warnIfMissed: false);
         await settle(tester);
+        expect(find.text('¿Descartar?'), findsOneWidget);
+        expect(rig.actions.calls, ['export:r1']);
+
         gate.complete();
         openGate = null;
         await settle(tester);
 
-        // Debe pasar una de dos: se descartó, o se le dijo que no se pudo.
-        final discarded = rig.actions.calls.contains('discard:r1');
-        final told = find.text(kSyncDiscardFailed).evaluate().isNotEmpty;
-        expect(
-          discarded || told,
-          isTrue,
-          reason:
-              'el diálogo se cerró, no se descartó nada y no se avisó: ${rig.actions.calls}',
-        );
+        // Terminó la exportación: ya se puede descartar, y se descarta.
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+        await tester.tap(confirm);
+        await settle(tester);
+        expect(rig.actions.calls, ['export:r1', 'discard:r1']);
+        expect(await rig.store.get('r1'), isNull);
       },
-      skip: true,
     );
 
     testWidgets(
