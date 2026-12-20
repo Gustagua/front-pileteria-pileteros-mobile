@@ -37,8 +37,13 @@ Cada cosa que hay que subir es un trabajo. El modelo es completo y fijo; los nom
 | `JobTransport` | Envía un trabajo y devuelve un `JobResult` ya clasificado: `JobDone`, `JobRetry`, `JobInvalid`, `JobNeedsSession`, `JobThrottled` | `FakeJobTransport` (respuestas guionadas, envíos colgados, avance) |
 | `SyncClock` | Hora y esperas | `FakeClock` (`SystemClock` es el real) |
 | `SessionPort` | Usuario actual y cambios | `FakeSession` |
+| `ConnectivityPort` | Si hay red y de qué tipo (`NetworkKind`: `none`, `wifi`, `mobile`, `other`); es un disparador, no una verdad | `FakeConnectivity` |
 | `SyncProgressPort` | Avisos de avance (`SyncProgress`): los lee la pantalla y lo nativo | `InMemorySyncProgress` |
 | `SyncTriggerPort` | Disparadores: abrir, volver, red, encolar (más sesión y «Sincronizar ahora») | `InMemorySyncTriggers` |
+
+`NetworkTriggerBridge` une la conectividad con los disparadores: avisa `networkRestored` cuando vuelve la red o cambia el tipo de red con red de por medio (de datos móviles a Wi-Fi libera las fotos con «solo Wi-Fi»); no avisa al perderla ni al arrancar. La falta de red nunca cierra la sesión (D-30).
+
+En la app, los adaptadores reales están en `lib/infra/sync/adapters/`: `SupabaseSessionPort` (solo mira el cliente de auth del SDK; un token de acceso vencido pero renovable no es «sin sesión») y `PluginConnectivityPort` (`connectivity_plus`).
 
 El motor no conoce Supabase ni R2: el transporte decide por tipo cómo enviar (una RPC o un archivo con la dirección firmada que devuelve Supabase).
 
