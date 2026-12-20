@@ -14,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../infra/auth/auth_error_classifier.dart';
 import '../../infra/auth/lus_key_service.dart';
 import '../../infra/logging/logger_port.dart';
 import '../../infra/storage/worker_auth_storage.dart';
@@ -367,10 +368,25 @@ class AuthRepositoryImpl implements AuthRepository {
         // Intentar refrescar
         final refreshResult = await refreshToken();
         if (refreshResult.isFailure) {
-          await _localDataSource.clearAll();
-          _cachedUserId = null;
-          _authStateController.add(null);
-          return const Result.success(null);
+          // Solo un rechazo explícito del servidor cierra la sesión. Sin red
+          // (o ante cualquier otro error que no sea un rechazo) la copia local
+          // vencida no se toca: el piletero sigue trabajando sin conexión y la
+          // sesión se renueva cuando haya señal (D-30).
+          if (refreshResult.error is AuthFailure) {
+            await _localDataSource.clearAll();
+            _cachedUserId = null;
+            _authStateController.add(null);
+            return const Result.success(null);
+          }
+          _logger.warn(
+            'getCurrentUser: no se pudo renovar la sesión, se conserva la '
+            'local',
+            ctx: {'failure': refreshResult.error.runtimeType.toString()},
+          );
+          _emitSyncState(
+            AuthState.unsynced,
+            AuthStateReason.refreshTransientFailure,
+          );
         }
       }
 
@@ -731,7 +747,21 @@ class AuthRepositoryImpl implements AuthRepository {
       _emitSyncState(AuthState.synced, AuthStateReason.refreshSuccess);
       return const Result.success(null);
     } catch (e) {
-      return Result.failure(AuthFailure(message: e.toString()));
+      // Sin red no es un rechazo: no se confunde con una sesión inválida.
+      if (isNetworkAuthFailure(e)) {
+        _logger.warn('refreshToken: sin conexión con el servidor de auth', ctx: {
+          'error': e.toString(),
+        });
+        return Result.failure(NetworkFailure(message: e.toString()));
+      }
+      // Solo un rechazo explícito del servidor es un `AuthFailure` (el único
+      // que cierra la sesión). `AuthSessionMissingException` (el SDK sin
+      // sesión tras un arranque en frío sin red) y cualquier otro error no lo
+      // son: no se pudo preguntar.
+      if (isExplicitAuthRejection(e)) {
+        return Result.failure(AuthFailure(message: e.toString()));
+      }
+      return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
 
@@ -763,8 +793,19 @@ class AuthRepositoryImpl implements AuthRepository {
         AuthStateReason.refreshTransientFailure,
       );
       return false;
-    } on AuthException {
-      // 401/403 explícito → token rechazado por servidor.
+    } on AuthException catch (e) {
+      // Solo un rechazo explícito del servidor cierra la sesión. Sin red, con
+      // el servidor caído o con el SDK sin sesión en memoria (arranque en
+      // frío sin señal: `AuthSessionMissingException`) no se pudo preguntar:
+      // modo offline, sin cerrar la sesión ni borrar nada (D-30).
+      if (!isExplicitAuthRejection(e)) {
+        _emitSyncState(
+          AuthState.unsynced,
+          AuthStateReason.refreshTransientFailure,
+        );
+        return false;
+      }
+      // Rechazo explícito del servidor (`AuthApiException`) → re-login.
       _emitSyncState(AuthState.signedOut, AuthStateReason.refreshRejected);
       await _hardSignOut();
       return false;

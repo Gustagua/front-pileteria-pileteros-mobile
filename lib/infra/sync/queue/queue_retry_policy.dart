@@ -52,6 +52,21 @@ class QueueRefreshSession extends QueueRetryDecision {
   final String reason;
 }
 
+/// El servidor respondió «sesión vencida» (401, `PGRST301`, `PGRST303` o el 401
+/// de `sign-upload`).
+///
+/// No es un fallo del trabajo: la política lo traduce a
+/// [QueueRetryDecision.refreshSession], y el ítem vuelve a `pending` sin
+/// gastar intentos y sin pasar a `failed`, tenga o no fallas de red previas.
+class SessionExpiredException implements Exception {
+  const SessionExpiredException(this.reason);
+
+  final String reason;
+
+  @override
+  String toString() => 'SessionExpiredException: $reason';
+}
+
 /// Política de reintentos unificada para todas las colas.
 ///
 /// ## Filosofía
@@ -125,6 +140,11 @@ class QueueRetryPolicy {
   /// Este es el método principal que deben usar los processors.
   /// Clasifica la excepción y retorna la decisión apropiada.
   QueueRetryDecision decideFromException(Object exception, int retryCount) {
+    // 0. Sesión vencida (ya clasificada por quien la detectó).
+    if (exception is SessionExpiredException) {
+      return QueueRefreshSession(exception.reason);
+    }
+
     // 1. SocketException = sin conexión
     if (exception is SocketException) {
       return _retryForNetwork(retryCount, 'Sin conexión: ${exception.message}');
@@ -187,8 +207,12 @@ class QueueRetryPolicy {
       return QueueAbort('Datos inválidos ($code): ${e.message}');
     }
 
-    // Auth error
-    if (code == '401' || code == 'PGRST301') {
+    // Sesión vencida: 401 y los dos códigos de PostgREST para un JWT vencido o
+    // inválido (`PGRST301` y, en las versiones nuevas, `PGRST303`).
+    if (code == '401' ||
+        code == 'PGRST301' ||
+        code == 'PGRST303' ||
+        message.contains('jwt expired')) {
       return const QueueRefreshSession('Token expirado');
     }
 
@@ -198,7 +222,7 @@ class QueueRetryPolicy {
     }
 
     // Errores de servidor (transitorios)
-    if (code.startsWith('5') || code == 'PGRST') {
+    if (code.startsWith('5')) {
       return _retryForNetwork(retryCount, 'Error servidor: ${e.message}');
     }
 

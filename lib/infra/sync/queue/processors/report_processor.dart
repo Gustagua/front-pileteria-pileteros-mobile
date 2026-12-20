@@ -124,6 +124,7 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
               :final failedPath,
               :final partialUrls,
               :final missingImages,
+              :final isSessionExpired,
             ):
           // Persistir las URLs ya subidas antes del fallo para que el retry
           // no las vuelva a subir (evita duplicados huérfanos en Storage).
@@ -136,6 +137,11 @@ class ReportProcessor extends BaseQueueProcessor<ReportQueueItem> {
               'partial_count': partialUrls.length,
               'total_count': payload.fotosPaths.length,
             });
+          }
+          if (isSessionExpired) {
+            // Sesión vencida: no es red ni la foto. La política lo manda a
+            // `pending` sin gastar un intento (y corta la corrida).
+            throw SessionExpiredException(reason);
           }
           throw SocketException(
             'Error subiendo imagen ($failedPath): $reason',
