@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -69,6 +70,19 @@ Future<void> _showLocalNotification(RemoteMessage message) async {
   );
 }
 
+/// Pide el permiso de notificaciones de FCM al iniciar, solo donde no hay una
+/// explicación propia: en Android devuelve null sin llamar a [request] (el
+/// permiso lo pide la app una sola vez y con explicación); en iOS lo pide y
+/// devuelve su estado.
+@visibleForTesting
+Future<AuthorizationStatus?> requestPushPermissionAtInit({
+  required bool isAndroid,
+  required Future<AuthorizationStatus> Function() request,
+}) async {
+  if (isAndroid) return null;
+  return request();
+}
+
 /// Servicio de Push Notifications usando Firebase Cloud Messaging.
 /// 
 /// Responsabilidades:
@@ -111,26 +125,31 @@ class PushNotificationService {
       // 2. Registrar handler de background
       FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
       
-      // 3. Solicitar permisos
-      final settings = await _messaging.requestPermission(
-        alert: true,
-        announcement: false,
-        badge: true,
-        carPlay: false,
-        criticalAlert: false,
-        provisional: false,
-        sound: true,
+      // 3. Permiso de notificaciones. En Android lo pide la app una sola vez,
+      // después del login y con una explicación (main.dart): acá no se abre
+      // el diálogo del sistema. El token FCM no depende del permiso.
+      final status = await requestPushPermissionAtInit(
+        isAndroid: Platform.isAndroid,
+        request: () async => (await _messaging.requestPermission(
+          alert: true,
+          announcement: false,
+          badge: true,
+          carPlay: false,
+          criticalAlert: false,
+          provisional: false,
+          sound: true,
+        )).authorizationStatus,
       );
-      
+
       _logger.info('Notification permission status', ctx: {
-        'status': settings.authorizationStatus.name,
+        'status': status?.name ?? 'not_requested_at_init',
       });
-      
-      if (settings.authorizationStatus == AuthorizationStatus.denied) {
+
+      if (status == AuthorizationStatus.denied) {
         _logger.warn('Notification permissions denied');
         return;
       }
-      
+
       // 4. Obtener token FCM
       _currentToken = await _messaging.getToken();
       _logger.info('FCM token obtained', ctx: {

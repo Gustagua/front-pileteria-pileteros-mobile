@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 
 import '../../../infra/bootstrap/app_initialization_service.dart';
-import '../../../infra/notifications/notification_service.dart';
 
 /// Pantalla de splash que se muestra mientras se inicializa la app.
 ///
@@ -62,8 +61,8 @@ class _SplashScreenState extends State<SplashScreen> {
         print('[SplashScreen] Step 3: ✅ Complete');
       }
 
-      // Paso 4: Solicitar permisos de notificación (no bloquea)
-      _requestNotificationPermissions();
+      // El permiso de notificaciones se pide después del login, una sola vez
+      // y con explicación (main.dart: _askNotificationPermissionOnce).
 
       // Completar
       // ignore: avoid_print
@@ -83,15 +82,6 @@ class _SplashScreenState extends State<SplashScreen> {
         });
       }
     }
-  }
-
-  /// Solicita permisos de notificación (fire-and-forget).
-  void _requestNotificationPermissions() {
-    NotificationService.instance.hasPermission().then((hasPermission) {
-      if (!hasPermission) {
-        NotificationService.instance.requestPermissions();
-      }
-    });
   }
 
   Future<void> _retry() async {
