@@ -14,7 +14,6 @@ import 'package:path/path.dart' as p;
 import '../../domain/repositories/queue_repository.dart';
 import '../../infra/logging/models/log_entry.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
-import '../datasources/queue_datasource.dart';
 import '../datasources/report_datasource.dart';
 import 'diagnostics_collector.dart';
 
@@ -160,20 +159,22 @@ class ExportedReportData {
 /// - worker_logs.json/.txt - (opcional) Ultimos logs del worker
 class FailedReportExporter {
   FailedReportExporter({
-    required QueueLocalDataSource queueDataSource,
+    required QueueRepository queueRepository,
     required ReportLocalDataSource reportLocalDataSource,
     required Box<ReportDraftModel> draftsBox,
     required String exportDirectory,
     DiagnosticsCollector? diagnosticsCollector,
     Box<LogEntry>? workerLogsBox,
-  })  : _queueDataSource = queueDataSource,
+  })  : _queueRepository = queueRepository,
         _reportLocalDataSource = reportLocalDataSource,
         _draftsBox = draftsBox,
         _exportDirectory = exportDirectory,
         _diagnosticsCollector = diagnosticsCollector,
         _workerLogsBox = workerLogsBox;
 
-  final QueueLocalDataSource _queueDataSource;
+  /// Cola viva (`report_queue_modular_box`), la misma que procesa el worker y
+  /// que muestra la pantalla de debug. No se lee la cola legado (SYNC-08).
+  final QueueRepository _queueRepository;
   final ReportLocalDataSource _reportLocalDataSource;
   final Box<ReportDraftModel> _draftsBox;
   final String _exportDirectory;
@@ -191,7 +192,13 @@ class FailedReportExporter {
   Future<List<QueueItem>> getReportsByStatus(
     Set<QueueItemStatus> statuses,
   ) async {
-    final items = await _queueDataSource.getAllItems();
+    final result = await _queueRepository.getQueueItems();
+    final items = result.when(
+      success: (items) => items,
+      failure: (error) => throw StateError(
+        'No se pudo leer la cola de subida: ${error.message}',
+      ),
+    );
     return items.where((item) => statuses.contains(item.status)).toList();
   }
 
@@ -384,15 +391,26 @@ class FailedReportExporter {
   /// Recopila los datos de un reporte para exportar.
   Future<ExportedReportData?> _gatherReportData(String reporteId) async {
     // Buscar en cola
-    final queueItem = await _queueDataSource.getQueueItemByReporte(reporteId);
+    final queueResult = await _queueRepository.getQueueItemByReporte(reporteId);
+    final queueItem = queueResult.when(
+      success: (item) => item,
+      failure: (error) => throw StateError(
+        'No se pudo leer la cola de subida: ${error.message}',
+      ),
+    );
     if (queueItem == null) return null;
 
     // Buscar draft directamente en el box de Hive
     final draft = _draftsBox.get(reporteId);
 
     // Obtener paths de imágenes
+    // Las fotos salen del borrador y, además, del payload encolado: el borrador
+    // puede haberse limpiado y el payload conserva las rutas de lo que falló.
     final imagenes = await _reportLocalDataSource.getReporteImagenes(reporteId);
-    final imagePaths = imagenes.map((i) => i.url).toList();
+    final imagePaths = <String>{
+      ...imagenes.map((i) => i.url),
+      ..._photoPathsFromPayload(queueItem.payload),
+    }.toList();
 
     // Construir log de errores
     final errorLog = <ErrorLogEntry>[];
@@ -412,6 +430,16 @@ class FailedReportExporter {
       imagePaths: imagePaths,
       errorLog: errorLog,
     );
+  }
+
+  /// Rutas de fotos del payload encolado (vacío si falta o no se puede leer).
+  List<String> _photoPathsFromPayload(String? payload) {
+    if (payload == null || payload.isEmpty) return const [];
+    try {
+      return ReportUploadPayload.deserialize(payload).fotosPaths;
+    } catch (_) {
+      return const [];
+    }
   }
 
   /// Genera el contenido del archivo error_log.txt

@@ -9,22 +9,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
-import 'package:gpg/data/datasources/queue_datasource.dart';
 import 'package:gpg/data/datasources/report_datasource.dart';
 import 'package:gpg/data/services/failed_report_exporter.dart';
+import 'package:gpg/domain/core/result.dart';
 import 'package:gpg/domain/repositories/queue_repository.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
 // Mocks
-class MockQueueLocalDataSource extends Mock implements QueueLocalDataSource {}
+class MockQueueRepository extends Mock implements QueueRepository {}
 
 class MockReportLocalDataSource extends Mock implements ReportLocalDataSource {}
 
 class MockBox extends Mock implements Box<ReportDraftModel> {}
 
 void main() {
-  late MockQueueLocalDataSource mockQueueDataSource;
+  late MockQueueRepository mockQueueRepository;
   late MockReportLocalDataSource mockReportDataSource;
   late MockBox mockDraftsBox;
   late Directory tempDir;
@@ -35,13 +35,13 @@ void main() {
   });
 
   setUp(() async {
-    mockQueueDataSource = MockQueueLocalDataSource();
+    mockQueueRepository = MockQueueRepository();
     mockReportDataSource = MockReportLocalDataSource();
     mockDraftsBox = MockBox();
     tempDir = await Directory.systemTemp.createTemp('exporter_test_');
     
     exporter = FailedReportExporter(
-      queueDataSource: mockQueueDataSource,
+      queueRepository: mockQueueRepository,
       reportLocalDataSource: mockReportDataSource,
       draftsBox: mockDraftsBox,
       exportDirectory: tempDir.path,
@@ -87,7 +87,8 @@ void main() {
         ),
       ];
 
-      when(() => mockQueueDataSource.getAllItems()).thenAnswer((_) async => items);
+      when(() => mockQueueRepository.getQueueItems())
+          .thenAnswer((_) async => Result.success(items));
 
       // Act
       final result = await exporter.getFailedReports();
@@ -101,7 +102,8 @@ void main() {
 
     test('exportAllFailed lanza StateError si no hay reportes fallidos', () async {
       // Arrange
-      when(() => mockQueueDataSource.getAllItems()).thenAnswer((_) async => []);
+      when(() => mockQueueRepository.getQueueItems())
+          .thenAnswer((_) async => const Result.success([]));
 
       // Act & Assert
       expect(
@@ -150,8 +152,8 @@ void main() {
         fotosPaths: [],
       );
 
-      when(() => mockQueueDataSource.getQueueItemByReporte('test_report_123'))
-          .thenAnswer((_) async => queueItem);
+      when(() => mockQueueRepository.getQueueItemByReporte('test_report_123'))
+          .thenAnswer((_) async => Result.success(queueItem));
       when(() => mockDraftsBox.get('test_report_123'))
           .thenReturn(draft);
       when(() => mockReportDataSource.getReporteImagenes('test_report_123'))
@@ -193,8 +195,8 @@ void main() {
         errorMessage: 'Error al subir imagen',
       );
 
-      when(() => mockQueueDataSource.getQueueItemByReporte('report_with_image'))
-          .thenAnswer((_) async => queueItem);
+      when(() => mockQueueRepository.getQueueItemByReporte('report_with_image'))
+          .thenAnswer((_) async => Result.success(queueItem));
       when(() => mockDraftsBox.get('report_with_image'))
           .thenReturn(null);
       when(() => mockReportDataSource.getReporteImagenes('report_with_image'))
@@ -223,8 +225,8 @@ void main() {
 
     test('exportReports maneja reportes no encontrados', () async {
       // Arrange
-      when(() => mockQueueDataSource.getQueueItemByReporte('nonexistent'))
-          .thenAnswer((_) async => null);
+      when(() => mockQueueRepository.getQueueItemByReporte('nonexistent'))
+          .thenAnswer((_) async => const Result.success(null));
 
       // Act
       final result = await exporter.exportReports(['nonexistent']);
@@ -248,8 +250,8 @@ void main() {
         errorMessage: 'ServerFailure: Error 500 - Internal Server Error',
       );
 
-      when(() => mockQueueDataSource.getQueueItemByReporte('error_log_test'))
-          .thenAnswer((_) async => queueItem);
+      when(() => mockQueueRepository.getQueueItemByReporte('error_log_test'))
+          .thenAnswer((_) async => Result.success(queueItem));
       when(() => mockDraftsBox.get('error_log_test'))
           .thenReturn(null);
       when(() => mockReportDataSource.getReporteImagenes('error_log_test'))
