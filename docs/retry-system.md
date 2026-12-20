@@ -104,7 +104,7 @@ Intento N: 300s  (siempre)
 │     │  Para cada imagen:                           │                │
 │     │    → Subir a Supabase Storage                │                │
 │     │    → Si error TRANSITORIO → REINTENTAR TODO  │                │
-│     │    → Si error DEFINITIVO → notificar + omitir│                │
+│     │    → Si DEFINITIVO → hoy omite (superado, ver nota)│             │
 │     │    → Nombre único por timestamp              │                │
 │     └──────────────────────────────────────────────┘                │
 │                          │                                           │
@@ -116,7 +116,8 @@ Intento N: 300s  (siempre)
 │       • HTTP 502/503/504 (gateway errors)                           │
 │       • Mensaje contiene: network, connection, timeout              │
 │                                                                      │
-│     Errores DEFINITIVOS (notifican y omiten imagen):                │
+│     Errores DEFINITIVOS (hoy omiten la imagen; regla superada,      │
+│     ver la nota debajo del diagrama):                               │
 │       • Archivo no existe / vacío                                   │
 │       • HTTP 400/401/403 (permisos)                                 │
 │       • HTTP 413 (imagen muy grande)                                │
@@ -144,6 +145,8 @@ Intento N: 300s  (siempre)
 │                                                                      │
 └─────────────────────────────────────────────────────────────────────┘
 ```
+
+> **Regla superada (20/12/2026)**: «error definitivo = notificar y omitir la imagen» ya no es la regla. Una foto nunca se omite en silencio: queda **inválida y visible**, con su reporte en «necesita atención», y el piletero puede volver a sacarla o **descartarla con constancia**. Ver `docs-organizacion`: `docs/decisiones/ADR-006` (punto 6), `ADR-007` y `docs/contrato-sync.md`, y la nota de la sección 4.1 de [upload-system.md](upload-system.md). Lo que muestra el diagrama es lo que hace hoy el código; el motor nuevo ([#31](http://localhost:3000/Gustagua/front-pileteria-pileteros-mobile/issues/31)) lo reemplaza.
 
 ## Archivos Implementados
 
