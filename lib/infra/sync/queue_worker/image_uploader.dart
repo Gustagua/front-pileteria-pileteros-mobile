@@ -32,9 +32,15 @@ class ImageUploadTransientError extends ImageUploaderResult {
     required this.failedPath,
     this.partialUrls = const [],
     this.missingImages = const [],
+    this.isSessionExpired = false,
   });
   final String reason;
   final String failedPath;
+
+  /// True si el fallo es «sesión vencida» (401 de `sign-upload`): no es un
+  /// problema de red ni de la foto. El caller no debe gastar un intento ni
+  /// marcar el ítem como fallido: vuelve a `pending` y espera una sesión nueva.
+  final bool isSessionExpired;
 
   /// URLs subidas exitosamente antes del fallo (idempotencia en retry).
   final List<String> partialUrls;
@@ -155,7 +161,7 @@ class ImageUploader {
         case _SingleMissing(:final reason):
           // Sin archivo: nada que esperar. Se registra y se sigue.
           missing.add(SkippedImage(localPath: localPath, reason: reason));
-        case _SingleTransient(:final reason):
+        case _SingleTransient(:final reason, :final isSessionExpired):
           // Error transitorio: devolver las URLs subidas hasta acá para
           // que el caller las persista y no se re-suban en el retry.
           return ImageUploadTransientError(
@@ -163,6 +169,7 @@ class ImageUploader {
             failedPath: localPath,
             partialUrls: List.unmodifiable(urls),
             missingImages: List.unmodifiable(missing),
+            isSessionExpired: isSessionExpired,
           );
         case _SinglePermanent(:final reason):
           // Error definitivo con el archivo presente: se corta. El reporte
@@ -398,9 +405,13 @@ class ImageUploader {
       return _SingleTransient(reason: 'Rate limit sign-upload');
     }
 
-    // Auth error: transitorio (podría ser token expirado)
+    // Auth error: la sesión venció. No es red ni la foto: el caller deja el
+    // ítem en `pending` sin gastar un intento.
     if (status == 401) {
-      return _SingleTransient(reason: 'Auth expirado sign-upload');
+      return _SingleTransient(
+        reason: 'Auth expirado sign-upload',
+        isSessionExpired: true,
+      );
     }
 
     // Errores de request inválido: definitivos
@@ -441,8 +452,9 @@ class _SingleSuccess extends _SingleResult {
 }
 
 class _SingleTransient extends _SingleResult {
-  _SingleTransient({required this.reason});
+  _SingleTransient({required this.reason, this.isSessionExpired = false});
   final String reason;
+  final bool isSessionExpired;
 }
 
 /// La foto existe pero el almacenamiento (o la validación) la rechazó.
