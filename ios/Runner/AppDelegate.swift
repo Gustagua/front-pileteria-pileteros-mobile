@@ -6,6 +6,9 @@ import FirebaseMessaging
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
+  /// Prórroga de iOS al salir y aviso «quedan N fotos». Vive tanto como la app.
+  private var backgroundGrace: BackgroundGrace?
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -22,6 +25,12 @@ import FirebaseMessaging
     }
 
     GeneratedPluginRegistrant.register(with: self)
+
+    // Prórroga al salir de la app: el vencimiento se atiende acá, en nativo,
+    // sin esperar a Dart (lib/infra/sync/background_grace/).
+    if let registrar = registrar(forPlugin: "BackgroundGrace") {
+      backgroundGrace = BackgroundGrace(messenger: registrar.messenger())
+    }
 
     // Registrar callback de plugins para los isolates del worker.
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
