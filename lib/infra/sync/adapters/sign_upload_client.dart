@@ -6,7 +6,7 @@
 // `docs/sign-upload-v3.md` de backend-supabase.
 
 import 'package:supabase_flutter/supabase_flutter.dart'
-    show FunctionException, SupabaseClient;
+    show FunctionException, FunctionsFetchException, SupabaseClient;
 
 /// Qué contestó `sign-upload` a un pedido «subir».
 sealed class SignUploadReply {
@@ -63,7 +63,11 @@ final class SignUploadException implements Exception {
     this.retryAfter,
   });
 
-  /// Estado HTTP de la respuesta.
+  /// Estado que se usa cuando la llamada no obtuvo ninguna respuesta (el SDK
+  /// lo informa como `0`).
+  static const int noResponseStatus = 0;
+
+  /// Estado HTTP de la respuesta, o [noResponseStatus] si no hubo.
   final int status;
 
   /// `codigo` del cuerpo de error (`sin_sesion`, `limite`, …), si vino.
@@ -118,6 +122,14 @@ final class SupabaseSignUploadApi implements SignUploadApi {
               body: body,
             );
             return response.data;
+          } on FunctionsFetchException catch (e) {
+            // La llamada no llegó al servidor (sin red, DNS, conexión cortada):
+            // no hubo respuesta. Es falla de red, no una respuesta con estado.
+            throw SignUploadException(
+              status: SignUploadException.noResponseStatus,
+              code: 'sin_conexion',
+              message: '${e.details}',
+            );
           } on FunctionException catch (e) {
             throw SignUploadException(
               status: e.status,

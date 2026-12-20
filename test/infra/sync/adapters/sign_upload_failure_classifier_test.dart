@@ -119,6 +119,15 @@ void main() {
   });
 
   group('red y tiempo', () {
+    test('sin respuesta del servidor (estado 0 del SDK): reintentar y cortar '
+        'el ciclo', () {
+      final result = _classify(_error(0, 'sin_conexion'));
+
+      expect(result, isA<JobRetry>());
+      expect((result as JobRetry).networkDown, isTrue);
+      expect(result.error.code, 'sin_conexion');
+    });
+
     test('sin respuesta o tiempo agotado: reintentar y cortar el ciclo', () {
       for (final error in <Object>[
         TimeoutException('x'),

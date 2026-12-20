@@ -38,6 +38,12 @@ JobResult classifySignUploadError(
   final code = error.code;
   final status = error.status;
 
+  // Sin respuesta (el SDK la informa con estado 0): red caída. Reintentar y
+  // cortar el ciclo, igual que cualquier otra falla de conexión.
+  if (status == SignUploadException.noResponseStatus) {
+    return classifyNetworkError(const SocketException('sin respuesta'))!;
+  }
+
   if (code == 'sin_sesion' || status == 401) return const JobNeedsSession();
 
   if (code == 'limite' || status == 429) {
