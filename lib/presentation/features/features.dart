@@ -9,3 +9,4 @@ export 'pools/pools.dart';
 export 'reports/reports.dart';
 export 'settings/settings.dart';
 export 'splash/splash.dart';
+export 'sync/sync.dart';
