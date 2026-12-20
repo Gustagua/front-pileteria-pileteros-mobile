@@ -152,7 +152,9 @@ ImageUploadRepository _createImageUploadRepository() {
 | Tipo | Acción | Códigos / Condiciones |
 |------|--------|----------------------|
 | **Transitorio** | 🔄 Reintenta | 5xx, 502, 503, 504, 429, 401 (token), 403 con "expired"/"signature", SocketException, TimeoutException |
-| **Definitivo** | ❌ Cancela | 400, 404, 422, 403 (sin keywords), 413, 415, ImageTooLargeFailure, ImageFormatNotAllowedFailure |
+| **Definitivo** | ❌ Cancela (hoy; ver nota) | 400, 404, 422, 403 (sin keywords), 413, 415, ImageTooLargeFailure, ImageFormatNotAllowedFailure |
+
+> **Nota**: «definitivo = cancelar/omitir la foto» es la regla superada (20/12/2026). Una foto nunca se omite en silencio: queda inválida y visible y el piletero puede descartarla con constancia. Ver `docs-organizacion` (`docs/decisiones/ADR-006` punto 6, `ADR-007`, `docs/contrato-sync.md`) y [upload-system.md](upload-system.md#41-clasificación-de-errores).
 
 ---
 

@@ -201,6 +201,8 @@ void _registerHiveAdapters() {
 
 ### 4.1. Clasificación de Errores
 
+> **Regla superada (20/12/2026)**: «error definitivo = omitir la foto y seguir» ya no es la regla. Una foto nunca se omite en silencio y un reporte nunca se da por completo sin una foto que el piletero sacó: una foto que no se puede subir queda **inválida y visible**, con su reporte en «necesita atención». El piletero puede volver a sacarla o **descartarla con constancia** (el reporte muestra «1 foto no se pudo enviar»); descartar es siempre una acción suya, nunca de la app. La regla vigente está en el repo `docs-organizacion`: `docs/decisiones/ADR-006` (punto 6), `docs/decisiones/ADR-007` y `docs/contrato-sync.md` (sección 4 y clases de error de la sección 1). Lo que sigue describe lo que hace **hoy** el código; el motor nuevo ([#31](http://localhost:3000/Gustagua/front-pileteria-pileteros-mobile/issues/31)) lo reemplaza.
+
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    CLASIFICACIÓN DE ERRORES DE IMÁGENES                  │
@@ -215,7 +217,7 @@ void _registerHiveAdapters() {
 │  ├── Mensaje contiene: "network", "connection", "timeout", "unavailable"│
 │  └── Errores desconocidos (por seguridad, preferimos reintentar)        │
 │                                                                          │
-│  DEFINITIVOS (omiten imagen, continúan con reporte):                    │
+│  DEFINITIVOS (hoy omiten imagen; regla superada, ver nota arriba):      │
 │  ├── Archivo no existe                                                   │
 │  ├── Archivo vacío                                                       │
 │  ├── HTTP 400/401/403 (permisos/config)                                 │
@@ -244,7 +246,8 @@ class ImageUploadTransientError extends ImageUploadResult {
   final String failedPath;
 }
 
-/// Algunas fallaron definitivamente → continuar sin ellas
+/// Algunas fallaron definitivamente → hoy se sigue sin ellas (regla superada:
+/// la foto debe quedar inválida y visible, ver la nota de la sección 4.1)
 class ImageUploadPartialSuccess extends ImageUploadResult {
   final List<String> urls;
   final List<SkippedImage> skippedImages;
@@ -266,7 +269,8 @@ for (final localPath in payload.fotosPaths) {
       return ImageUploadTransientError(reason: reason, failedPath: localPath);
       
     case _SinglePermanent(:final reason):
-      // OMITIR imagen, continuar con las demás
+      // HOY: se omite la imagen y se sigue con las demás. Regla superada
+      // (ver nota de 4.1): la foto debe pasar a inválida, visible, sin omitirse en silencio.
       skipped.add(SkippedImage(localPath: localPath, reason: reason));
   }
 }
@@ -523,4 +527,4 @@ Future<bool> _processDraftCleanupTask() async {
 | `report_upload_success_total` | Uploads exitosos |
 | `report_upload_retry_total{reason}` | Reintentos por motivo |
 | `report_upload_failed_total{reason}` | Fallos permanentes por motivo |
-| `image_upload_skipped_total{reason}` | Imágenes omitidas por motivo |
+| `image_upload_skipped_total{reason}` | Imágenes omitidas por motivo (hoy; con la regla nueva pasan a inválidas y visibles) |

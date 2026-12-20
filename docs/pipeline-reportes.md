@@ -242,16 +242,19 @@ const timeout = Duration(minutes: 5);
 
 ### Errores de Imágenes (ImageUploader)
 
+> **Regla superada (20/12/2026)**: «error permanente = saltar la imagen y seguir» ya no es la regla. Una foto nunca se omite en silencio: queda **inválida y visible**, con su reporte en «necesita atención», y el piletero puede volver a sacarla o **descartarla con constancia**. Ver `docs-organizacion` (`docs/decisiones/ADR-006` punto 6, `ADR-007` y `docs/contrato-sync.md`) y [upload-system.md](upload-system.md#41-clasificación-de-errores). La tabla describe lo que hace hoy el código; el motor nuevo ([#31](http://localhost:3000/Gustagua/front-pileteria-pileteros-mobile/issues/31)) lo reemplaza.
+
 | Error | Clasificación | Acción |
 |-------|---------------|--------|
-| Archivo no existe | `Permanent` | Skip imagen, continuar |
-| Archivo corrupto/vacío | `Permanent` | Skip imagen, continuar |
+| Archivo no existe | `Permanent` | Hoy: skip imagen, continuar (superado) |
+| Archivo corrupto/vacío | `Permanent` | Hoy: skip imagen, continuar (superado) |
 | Network timeout | `Transient` | Abort ALL, retry todo |
-| Storage permission | `Permanent` | Skip imagen, continuar |
+| Storage permission | `Permanent` | Hoy: skip imagen, continuar (superado) |
 | 5xx Server Error | `Transient` | Abort ALL, retry todo |
 
-> **Diferencia clave**: Errores transitorios en imágenes abortan TODAS las
-> imágenes y reintentan. Errores permanentes solo saltan ESA imagen.
+> **Diferencia clave (hoy)**: Errores transitorios en imágenes abortan TODAS las
+> imágenes y reintentan. Errores permanentes solo saltan ESA imagen (regla
+> superada: ver la nota de arriba).
 
 ---
 
