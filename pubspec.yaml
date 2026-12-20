@@ -19,6 +19,9 @@ dependencies:
     git:
       url: https://github.com/Gustagua/lib-ui.git
       ref: v0.1.0
+  # Motor de sincronización (Dart puro, vive en este repo; ver packages/sync_engine/README.md)
+  sync_engine:
+    path: packages/sync_engine
   # State management
   provider: ^6.1.2
   # Local storage
