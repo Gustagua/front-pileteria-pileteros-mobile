@@ -49,7 +49,8 @@ class SyncStatusController extends ChangeNotifier {
        _actions = actions,
        _ownerId = ownerId,
        _groupTitle = groupTitle,
-       _progress = progress.latest ?? const SyncProgress();
+       _progress = progress.latest ?? const SyncProgress(),
+       _hasProgress = progress.latest != null;
 
   final JobStore _store;
   final SyncProgressPort _progressPort;
@@ -59,6 +60,7 @@ class SyncStatusController extends ChangeNotifier {
 
   StreamSubscription<SyncProgress>? _sub;
   SyncProgress _progress;
+  bool _hasProgress;
   List<SyncJob> _jobs = const [];
   SyncOverview? _overview;
   SyncLoadStatus _status = SyncLoadStatus.loading;
@@ -93,6 +95,14 @@ class SyncStatusController extends ChangeNotifier {
     final overview = _overview;
     if (overview != null) return overview.indicator;
     if (_status == SyncLoadStatus.failed) {
+      // Sin la cola ni un aviso del motor no se sabe qué hay pendiente: no se
+      // puede decir «Todo enviado».
+      if (!_hasProgress) {
+        return const SyncIndicatorState(
+          kind: SyncIndicatorKind.unknown,
+          label: kSyncLoadErrorTitle,
+        );
+      }
       return computeSyncIndicator(_progress, const []);
     }
     return const SyncIndicatorState(
@@ -112,6 +122,7 @@ class SyncStatusController extends ChangeNotifier {
   void _onProgress(SyncProgress progress) {
     if (_disposed) return;
     _progress = progress;
+    _hasProgress = true;
     _rebuild();
     notifyListeners();
     unawaited(refresh());

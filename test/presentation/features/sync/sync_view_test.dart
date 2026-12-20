@@ -638,6 +638,30 @@ void main() {
       expect(find.textContaining('Reporte del'), findsOneWidget);
     });
 
+    testWidgets('si no se puede leer y el motor no avisó, no dice «Todo enviado»', (
+      tester,
+    ) async {
+      await rig.enqueueReport('r1', photos: 2);
+      phone(tester);
+      final store = FlakyJobStore(rig.store)..failList = true;
+      controller = rig.controller(store: store);
+      await tester.pumpWidget(
+        app(Scaffold(body: SyncIndicator(controller: controller))),
+      );
+      unawaited(controller.start());
+      await settle(tester);
+
+      expect(controller.status, SyncLoadStatus.failed);
+      expect(controller.indicator.kind, SyncIndicatorKind.unknown);
+      expect(find.text('Todo enviado'), findsNothing);
+      expect(find.text(kSyncLoadErrorTitle), findsOneWidget);
+
+      // Con un aviso del motor que dice que no hay nada, sí se sabe.
+      rig.publish(const SyncProgress());
+      await settle(tester);
+      expect(find.text('Todo enviado'), findsOneWidget);
+    });
+
     testWidgets('si una lectura posterior falla, sigue mostrando lo último', (
       tester,
     ) async {

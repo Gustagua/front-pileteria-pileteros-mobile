@@ -52,7 +52,8 @@ class SyncIndicatorBar extends StatelessWidget {
     final counter =
         state.count > 0 &&
             state.kind != SyncIndicatorKind.allSent &&
-            state.kind != SyncIndicatorKind.loading
+            state.kind != SyncIndicatorKind.loading &&
+            state.kind != SyncIndicatorKind.unknown
         ? state.count
         : null;
 
@@ -130,6 +131,7 @@ class _IndicatorIcon extends StatelessWidget {
       SyncIndicatorKind.waiting => Icons.hourglass_empty,
       SyncIndicatorKind.pending => Icons.cloud_queue,
       SyncIndicatorKind.loading => Icons.cloud_queue,
+      SyncIndicatorKind.unknown => Icons.sync_problem,
     }, color: color);
   }
 }

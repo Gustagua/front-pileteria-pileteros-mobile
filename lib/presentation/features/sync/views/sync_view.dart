@@ -132,7 +132,8 @@ class _SyncViewState extends State<SyncView> {
       if (_c.status == SyncLoadStatus.failed) {
         return Column(
           children: [
-            SyncIndicatorBar(state: _c.indicator),
+            if (_c.indicator.kind != SyncIndicatorKind.unknown)
+              SyncIndicatorBar(state: _c.indicator),
             Expanded(
               child: SingleChildScrollView(
                 child: EmptyState(

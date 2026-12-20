@@ -94,6 +94,10 @@ extension on List<SyncJob> {
 /// Qué muestra el indicador global.
 enum SyncIndicatorKind {
   loading,
+
+  /// La cola no se pudo leer y el motor todavía no avisó nada: no se sabe si
+  /// hay algo pendiente, así que no se dice «Todo enviado».
+  unknown,
   allSent,
   sending,
   offline,
