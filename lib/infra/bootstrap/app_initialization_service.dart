@@ -14,6 +14,7 @@ import '../../infra/notifications/notification_service.dart';
 import '../../infra/notifications/push_notification_service.dart';
 import '../../infra/notifications/worker_notification_service.dart';
 import '../auth/lus_key_service.dart';
+import '../sync/foreground/app_upload_foreground_service.dart';
 import '../storage/encrypted_hive_service.dart';
 
 /// Servicio de inicialización de la app.
@@ -148,6 +149,11 @@ class AppInitializationService {
   Future<void> _initNotifications() async {
     try {
       await NotificationService.instance.initialize();
+      // Una corrida anterior pudo dejar el servicio de envío vivo: sin motor
+      // detrás, su notificación diría «Enviando» sin enviar nada.
+      await AppUploadForegroundService.instance(
+        logger: sl.logger,
+      ).stopLeftover();
       // También inicializar servicio de notificaciones de cola.
       // El retry handler se registra más tarde, en _startBackgroundServices,
       // cuando sl.backgroundSync ya está vivo (el handler también cubre el

@@ -76,6 +76,18 @@
             android:foregroundServiceType="dataSync"
             android:exported="false" />
 
+        <!-- Servicio en primer plano del envío de reportes (tipo dataSync, Android 14+).
+             Es el servicio de flutter_local_notifications: solo mantiene vivo el proceso
+             mientras el motor de subida sigue corriendo. `stopWithTask` evita que la
+             notificación quede colgada si el piletero cierra la app desde el selector.
+             El lado nativo (MainActivity/UploadServiceCleaner) lo detiene si el motor de
+             Flutter se destruye. Ver docs/servicio-primer-plano-android.md. -->
+        <service
+            android:name="com.dexterous.flutterlocalnotifications.ForegroundService"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="true"
+            android:exported="false" />
+
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

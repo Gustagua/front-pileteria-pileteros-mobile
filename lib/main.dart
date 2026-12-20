@@ -9,10 +9,13 @@ import 'core/service_locator.dart';
 import 'domain/repositories/auth_repository.dart';
 import 'domain/repositories/queue_repository.dart';
 import 'infra/notifications/active_visits_tracker.dart';
+import 'infra/notifications/notification_permission_adapters.dart';
+import 'infra/notifications/notification_permission_prompt.dart';
 import 'infra/notifications/push_notification_service.dart';
 import 'infra/notifications/worker_notification_service.dart';
 import 'presentation/features/features.dart';
 import 'presentation/features/notifications/viewmodels/supervisor_visits_viewmodel.dart';
+import 'presentation/widgets/notification_permission_dialog.dart';
 import 'presentation/widgets/persistent_sync_banner.dart';
 
 void main() {
@@ -191,8 +194,26 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
       if (isAuthenticated) {
         _startAuthStateListener();
         _requestUploadOnColdStart();
+        _askNotificationPermissionOnce();
       }
     }
+  }
+
+  /// Permiso de notificaciones: una sola vez, después del login, con una
+  /// explicación antes del diálogo del sistema. Sin él la app funciona igual.
+  void _askNotificationPermissionOnce() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        NotificationPermissionPrompt(
+          gateway: const PermissionHandlerNotificationGateway(),
+          memory: const SharedPrefsNotificationPermissionMemory(),
+        ).ensureAsked(
+          explain: () async =>
+              mounted && await showNotificationPermissionExplanation(context),
+        ),
+      );
+    });
   }
 
   void _handleLoginSuccess() {
@@ -200,6 +221,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     _startAuthStateListener();
     // Sincronizar token FCM con servidor después del login
     PushNotificationService.instance.syncTokenWithServer();
+    _askNotificationPermissionOnce();
   }
 
   void _handleSignOut() {
