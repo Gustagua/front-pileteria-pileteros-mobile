@@ -114,25 +114,40 @@ class _ArchivedPhotoBox extends StatelessWidget {
       );
     }
 
+    // En la imagen principal, los botones ‹ › (8 px de borde + 36 de ancho)
+    // quedan sobre los costados: el contenido deja 52 px libres a cada lado.
+    final isMain = variant == ReportPhotoVariant.main;
+    final padding = isMain
+        ? const EdgeInsets.symmetric(horizontal: 52, vertical: 4)
+        : const EdgeInsets.all(16);
+
     return Semantics(
       label: kArchivedPhotoLabel,
       excludeSemantics: true,
       child: ColoredBox(
         color: background,
         child: Center(
-          // Con el texto al 200 % el cuadro puede quedar chico: que scrollee en
-          // vez de desbordar.
+          // Con el texto muy ampliado el cuadro puede quedar chico: que scrollee
+          // en vez de desbordar.
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: padding,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.inventory_2_outlined, size: 48, color: color),
-                const SizedBox(height: 12),
+                Icon(
+                  Icons.inventory_2_outlined,
+                  size: isMain ? 32 : 48,
+                  color: color,
+                ),
+                SizedBox(height: isMain ? 6 : 12),
                 Text(
                   kArchivedPhotoLabel,
                   textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyLarge?.copyWith(color: color),
+                  style:
+                      (isMain
+                              ? theme.textTheme.bodyMedium
+                              : theme.textTheme.bodyLarge)
+                          ?.copyWith(color: color),
                 ),
               ],
             ),

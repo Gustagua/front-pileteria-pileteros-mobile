@@ -133,13 +133,7 @@ Color _componer(Color primerPlano, Color fondo) =>
 
 /// (ancho, escala de texto) en los que el rótulo de la foto archivada queda
 /// bajo los botones ‹ › del detalle. Se saca la combinación al corregirlo.
-final _combinacionesConSolape = <(double, double)>{
-  (320.0, 2.0),
-  (360.0, 1.3),
-  (360.0, 1.5),
-  (360.0, 2.0),
-  (411.0, 1.5),
-};
+final _combinacionesConSolape = <(double, double)>{};
 
 void main() {
   setUpAll(_cargarFuentes);
@@ -273,8 +267,7 @@ void main() {
           reason: 'el rótulo del cuadro no entra y queda cortado',
         );
       },
-      skip: true,
-    ); // QA #74: con texto al 200 % el cuadro de 16:10 scrollea
+    );
   });
 
   group('accesibilidad de la galería', () {
