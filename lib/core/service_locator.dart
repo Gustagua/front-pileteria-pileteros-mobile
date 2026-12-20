@@ -32,6 +32,7 @@ import '../infra/sync/queue/models/visita_queue_item.dart';
 import '../infra/sync/queue/queue_status.dart';
 import '../infra/sync/sync_engine.dart';
 import '../infra/sync/background_sync_service.dart';
+import '../infra/sync/sync_trigger.dart';
 
 /// Contenedor de servicios y dependencias.
 ///
@@ -125,6 +126,7 @@ class ServiceLocator {
 
   late final SyncEngine _syncEngine;
   late final BackgroundSyncService _backgroundSyncService;
+  late final SyncTrigger _syncTrigger;
 
   // ══════════════════════════════════════════════════════════════════════════
   // GETTERS
@@ -160,6 +162,9 @@ class ServiceLocator {
 
   SyncEngine get syncEngine => _syncEngine;
   BackgroundSyncService get backgroundSync => _backgroundSyncService;
+
+  /// Pide la subida de lo pendiente al abrir la app y al volver a primer plano.
+  SyncTrigger get syncTrigger => _syncTrigger;
 
   // ══════════════════════════════════════════════════════════════════════════
   // INITIALIZATION
@@ -634,6 +639,30 @@ class ServiceLocator {
       ensureSession: () => _authRepository.ensureValidSdkSession(),
     );
     // BackgroundSyncService ya fue creado en _createDeferredRepositories
+
+    _syncTrigger = SyncTrigger(
+      hasPendingWork: () async =>
+          _queueRepository.hasUnfinishedItems ||
+          anyQueueItemOutstanding(_addProductQueueBox.values) ||
+          anyQueueItemOutstanding(_visitaQueueBox.values),
+      hasLiveSession: _handOffSessionToWorker,
+      scheduleImmediateSync: _backgroundSyncService.scheduleImmediateSync,
+      logger: _logger,
+    );
+  }
+
+  /// Deja en el storage del worker el token de acceso vigente de la sesión del
+  /// SDK (el worker no renueva nada). `false` si no hay sesión o ya venció.
+  Future<bool> _handOffSessionToWorker() {
+    final session = Supabase.instance.client.auth.currentSession;
+    final expiresAtSeconds = session?.expiresAt;
+    return handOffSessionToWorker(
+      accessToken: session?.accessToken,
+      refreshToken: session?.refreshToken,
+      expiresAt: expiresAtSeconds == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(expiresAtSeconds * 1000),
+    );
   }
 
   /// Factory method para crear el repositorio de imágenes.
