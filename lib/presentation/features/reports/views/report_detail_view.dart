@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../core/service_locator.dart';
 import '../../../../domain/repositories/report_repository.dart';
 import '../../../../infra/logging/console_logger.dart';
 import '../../../widgets/product_selector.dart';
+import '../widgets/report_image_gallery.dart';
 
 /// Vista de detalle de un reporte existente (solo lectura).
 /// 
@@ -35,7 +35,6 @@ class _ReportDetailViewState extends State<ReportDetailView> {
   bool _isLoading = true;
   String? _error;
   late Reporte _reporte;
-  int _selectedImageIndex = 0;
   
   // Catálogos locales para resolver nombres
   Map<int, Item> _itemsMap = {};
@@ -230,7 +229,7 @@ class _ReportDetailViewState extends State<ReportDetailView> {
             flex: 5,
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
-              child: _buildImageSection(theme),
+              child: ReportImageGallery(imagenes: _reporte.imagenes ?? const []),
             ),
           ),
           // Detalles a la derecha
@@ -249,208 +248,10 @@ class _ReportDetailViewState extends State<ReportDetailView> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        _buildImageSection(theme),
+        ReportImageGallery(imagenes: _reporte.imagenes ?? const []),
         const SizedBox(height: 16),
         _buildDetailsSection(theme),
       ],
-    );
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // SECCIÓN DE IMÁGENES
-  // ══════════════════════════════════════════════════════════════════════════
-
-  Widget _buildImageSection(ThemeData theme) {
-    final imagenes = _reporte.imagenes ?? [];
-
-    if (imagenes.isEmpty) {
-      return Card(
-        child: Container(
-          height: 200,
-          alignment: Alignment.center,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.image_not_supported,
-                  size: 48, color: theme.colorScheme.onSurface.withValues(alpha: 0.4)),
-              const SizedBox(height: 12),
-              Text(
-                'Sin imágenes',
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          // Imagen principal con navegación
-          Stack(
-            children: [
-              GestureDetector(
-                onTap: () => _showImageZoom(imagenes),
-                child: AspectRatio(
-                  aspectRatio: 16 / 10,
-                  child: CachedNetworkImage(
-                    imageUrl: imagenes[_selectedImageIndex].url,
-                    fit: BoxFit.cover,
-                    placeholder: (_, __) => Container(
-                      color: theme.colorScheme.surfaceContainerHighest,
-                      child: const Center(child: CircularProgressIndicator()),
-                    ),
-                    errorWidget: (_, __, ___) => Container(
-                      color: theme.colorScheme.surface,
-                      child: Icon(Icons.broken_image,
-                          size: 48, color: theme.colorScheme.onSurface.withValues(alpha: 0.4)),
-                    ),
-                  ),
-                ),
-              ),
-              // Indicador de zoom
-              Positioned(
-                top: 8,
-                right: 8,
-                child: Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: Colors.black54,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Icon(Icons.zoom_in, color: Colors.white, size: 18),
-                ),
-              ),
-              // Contador
-              Positioned(
-                top: 8,
-                left: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.black54,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${_selectedImageIndex + 1} / ${imagenes.length}',
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
-                  ),
-                ),
-              ),
-              // Botones prev/next
-              if (imagenes.length > 1) ...[
-                Positioned(
-                  left: 8,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: _buildNavButton(
-                      icon: Icons.chevron_left,
-                      onTap: _selectedImageIndex > 0
-                          ? () => setState(() => _selectedImageIndex--)
-                          : null,
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: 8,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: _buildNavButton(
-                      icon: Icons.chevron_right,
-                      onTap: _selectedImageIndex < imagenes.length - 1
-                          ? () => setState(() => _selectedImageIndex++)
-                          : null,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          // Thumbnails
-          if (imagenes.length > 1)
-            Container(
-              padding: const EdgeInsets.all(8),
-              child: SizedBox(
-                height: 50,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: imagenes.length,
-                  itemBuilder: (context, index) {
-                    final isSelected = index == _selectedImageIndex;
-                    return GestureDetector(
-                      onTap: () => setState(() => _selectedImageIndex = index),
-                      child: Container(
-                        width: 50,
-                        margin: const EdgeInsets.only(right: 6),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: isSelected
-                                ? theme.colorScheme.primary
-                                : Colors.transparent,
-                            width: 2,
-                          ),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: Opacity(
-                            opacity: isSelected ? 1.0 : 0.6,
-                            child: CachedNetworkImage(
-                              imageUrl: imagenes[index].url,
-                              fit: BoxFit.cover,
-                              placeholder: (_, __) =>
-                                  Container(color: theme.colorScheme.surfaceContainerHighest),
-                              errorWidget: (_, __, ___) =>
-                                  const Icon(Icons.broken_image, size: 16),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNavButton({required IconData icon, VoidCallback? onTap}) {
-    final isEnabled = onTap != null;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: isEnabled ? Colors.black54 : Colors.black26,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, color: isEnabled ? Colors.white : Colors.white38, size: 24),
-        ),
-      ),
-    );
-  }
-
-  void _showImageZoom(List<ReporteImagen> imagenes) {
-    showDialog(
-      context: context,
-      barrierColor: Colors.black87,
-      builder: (context) => _ImageZoomDialog(
-        imagenes: imagenes,
-        initialIndex: _selectedImageIndex,
-        onIndexChanged: (index) => setState(() => _selectedImageIndex = index),
-      ),
     );
   }
 
@@ -1129,145 +930,5 @@ class _ReportDetailViewState extends State<ReportDetailView> {
   String _formatTime(DateTime fecha) {
     return '${fecha.hour.toString().padLeft(2, '0')}:'
         '${fecha.minute.toString().padLeft(2, '0')}';
-  }
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-// DIALOG DE ZOOM DE IMÁGENES
-// ══════════════════════════════════════════════════════════════════════════════
-
-class _ImageZoomDialog extends StatefulWidget {
-  const _ImageZoomDialog({
-    required this.imagenes,
-    required this.initialIndex,
-    required this.onIndexChanged,
-  });
-
-  final List<ReporteImagen> imagenes;
-  final int initialIndex;
-  final ValueChanged<int> onIndexChanged;
-
-  @override
-  State<_ImageZoomDialog> createState() => _ImageZoomDialogState();
-}
-
-class _ImageZoomDialogState extends State<_ImageZoomDialog> {
-  late int _currentIndex;
-  late PageController _pageController;
-
-  @override
-  void initState() {
-    super.initState();
-    _currentIndex = widget.initialIndex;
-    _pageController = PageController(initialPage: _currentIndex);
-  }
-
-  @override
-  void dispose() {
-    _pageController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog.fullscreen(
-      backgroundColor: Colors.black,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // PageView con imágenes
-          PageView.builder(
-            controller: _pageController,
-            itemCount: widget.imagenes.length,
-            onPageChanged: (index) {
-              setState(() => _currentIndex = index);
-              widget.onIndexChanged(index);
-            },
-            itemBuilder: (context, index) {
-              return InteractiveViewer(
-                minScale: 0.5,
-                maxScale: 4.0,
-                child: Center(
-                  child: CachedNetworkImage(
-                    imageUrl: widget.imagenes[index].url,
-                    fit: BoxFit.contain,
-                    placeholder: (_, __) => const Center(child: CircularProgressIndicator()),
-                    errorWidget: (_, __, ___) => const Icon(Icons.broken_image, size: 64, color: Colors.white54),
-                  ),
-                ),
-              );
-            },
-          ),
-
-          // Botón cerrar
-          Positioned(
-            top: 16,
-            right: 16,
-            child: IconButton(
-              onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(Icons.close, color: Colors.white, size: 28),
-              style: IconButton.styleFrom(backgroundColor: Colors.black54),
-            ),
-          ),
-
-          // Contador
-          Positioned(
-            top: 16,
-            left: 16,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.black54,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Text(
-                '${_currentIndex + 1} / ${widget.imagenes.length}',
-                style: const TextStyle(color: Colors.white, fontSize: 14),
-              ),
-            ),
-          ),
-
-          // Navegación
-          if (widget.imagenes.length > 1) ...[
-            Positioned(
-              left: 16,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: IconButton(
-                  onPressed: _currentIndex > 0
-                      ? () => _pageController.previousPage(
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeInOut,
-                          )
-                      : null,
-                  icon: const Icon(Icons.chevron_left, size: 36),
-                  color: Colors.white,
-                  disabledColor: Colors.white38,
-                ),
-              ),
-            ),
-            Positioned(
-              right: 16,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: IconButton(
-                  onPressed: _currentIndex < widget.imagenes.length - 1
-                      ? () => _pageController.nextPage(
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeInOut,
-                          )
-                      : null,
-                  icon: const Icon(Icons.chevron_right, size: 36),
-                  color: Colors.white,
-                  disabledColor: Colors.white38,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
   }
 }

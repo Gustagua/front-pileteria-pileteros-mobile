@@ -14,6 +14,9 @@ export 'catalog_sync_info.dart';
 /// Fotos con referencia a File local (solo mobile)
 export 'photo_item.dart';
 
+/// Foto de reporte del servidor con su ciclo de archivo (estado_archivo)
+export 'report_photo.dart';
+
 /// Reporte draft con estado local (draft/pending/uploading)
 export 'report.dart';
 
