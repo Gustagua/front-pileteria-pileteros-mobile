@@ -161,12 +161,14 @@ void _registerHiveAdapters() {
 │     └──────────────────────────────────────────────────────┘            │
 │                          │                                               │
 │                          ▼                                               │
-│  3. AUTENTICAR SUPABASE (WorkerSupabaseClient)                          │
+│  3. CLIENTE SUPABASE (WorkerSupabaseClient)                             │
 │     ┌──────────────────────────────────────────────────────┐            │
-│     │  → Leer refresh_token de secure storage              │            │
-│     │  → Inicializar Supabase en isolate                   │            │
-│     │  → setSession() con refresh token                    │            │
-│     │  Si falla → return true (no es error, solo no hay auth)│           │
+│     │  → Leer el access token que la app dejó al renovar   │            │
+│     │  → Armar el cliente con ese token (sin red, sin auth)│            │
+│     │  → NUNCA setSession() ni refreshSession(): la app es │            │
+│     │    la única dueña de la sesión                       │            │
+│     │  Token vencido → return true y NO sube: lo pendiente │            │
+│     │  espera a que se abra la app (que pide la subida)    │            │
 │     └──────────────────────────────────────────────────────┘            │
 │                          │                                               │
 │                          ▼                                               │

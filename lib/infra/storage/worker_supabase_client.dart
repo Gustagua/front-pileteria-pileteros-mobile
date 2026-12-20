@@ -25,217 +25,108 @@ enum WorkerInitFailureReason {
   /// No tiene sentido reintentar: hay que esperar a que el usuario abra la app.
   noCredentials,
 
-  /// Fallo transitorio (red, refresh token expirado temporalmente, etc.).
+  /// El token de acceso que dejó la app venció (dura una hora). El worker no
+  /// lo renueva: lo pendiente espera a que se abra la app, que es la única
+  /// dueña de la sesión.
+  accessTokenExpired,
+
+  /// No se pudieron leer las credenciales (fallo local de disco o de Hive).
   /// Vale la pena reintentar con backoff.
-  transientFailure,
+  credentialsUnreadable,
 }
 
-/// Inicialización fallida — indica la razón para que el llamador decida si
-/// reintentar o abortar el retry de Workmanager.
+/// Inicialización fallida — indica la razón para que el llamador decida qué
+/// devolver a Workmanager.
 final class WorkerInitFailure extends WorkerInitResult {
   WorkerInitFailure(this.reason);
   final WorkerInitFailureReason reason;
 }
 
+/// Construye el cliente de Supabase del worker a partir de un token fijo.
+typedef WorkerClientFactory =
+    SupabaseClient Function(
+      String url,
+      String anonKey,
+      Future<String?> Function() accessToken,
+    );
+
 /// Cliente de Supabase para uso en workers de background.
 ///
-/// Estrategia de auth (en orden):
-///   1. **Worker token dedicado** (camino principal): canjeado por edge
-///      function `exchange-worker-token`. No compite con el refresh token
-///      del main app, eliminando race conditions.
-///   2. **Refresh token compartido** (fallback legacy): para builds anteriores
-///      que aún no emitieron worker token. Se mantiene durante la transición.
+/// **El worker no es dueño de la sesión.** Usa el token de acceso vigente que
+/// la app deja en [WorkerAuthStorage] en cada renovación y nunca renueva ni
+/// restaura la sesión (ni `setSession` ni `refreshSession`): el token de
+/// renovación de Supabase se usa una sola vez, y si el worker lo rotara la app
+/// quedaría con uno viejo y el servidor revocaría la sesión (D-11).
 ///
-/// El worker NUNCA debe modificar el refresh token compartido — ese flujo
-/// es exclusivo del main app vía el listener de onAuthStateChange.
+/// El cliente se arma con la opción `accessToken` del SDK, que lo deja sin
+/// cliente de auth (`client.auth` falla): no hay forma de que haga una llamada
+/// de autenticación. Armarlo no usa la red, así que una corrida sin pendientes
+/// no toca la autenticación.
+///
+/// Si el token venció, [initialize] devuelve
+/// [WorkerInitFailureReason.accessTokenExpired] y el worker termina sin subir.
 class WorkerSupabaseClient {
   WorkerSupabaseClient._();
 
   static SupabaseClient? _client;
-  static WorkerAuthCredentials? _credentials;
-  static WorkerAccessToken? _workerAccessToken;
 
-  /// Inicializa el cliente con las credenciales guardadas.
+  /// Margen antes del vencimiento con el que un token ya no se usa: el worker
+  /// necesita tiempo para subir.
+  static const Duration expiryMargin = Duration(minutes: 5);
+
+  /// Arma el cliente con las credenciales guardadas.
   ///
-  /// Retorna [WorkerInitSuccess] con el cliente listo, o [WorkerInitFailure]
-  /// indicando si el fallo se debe a credenciales ausentes o transitorio.
-  static Future<WorkerInitResult> initialize() async {
+  /// [readCredentials], [clientFactory] y [now] existen para los tests.
+  static Future<WorkerInitResult> initialize({
+    Future<WorkerAuthCredentials?> Function()? readCredentials,
+    WorkerClientFactory? clientFactory,
+    DateTime Function()? now,
+  }) async {
     try {
-      _credentials = await WorkerAuthStorage.getCredentials();
-      if (_credentials == null) {
+      final credentials =
+          await (readCredentials ?? WorkerAuthStorage.getCredentials)();
+      if (credentials == null) {
         _logger.info('No saved credentials found - user needs to log in');
         return WorkerInitFailure(WorkerInitFailureReason.noCredentials);
       }
 
-      // Determinar URL y anonKey efectivos. Preferimos build-time si están
-      // disponibles (puede haber cambiado el formato de key entre versiones
-      // de la app — ej. JWT → sb_publishable_*).
-      final effectiveUrl = _currentBuildUrl() ?? _credentials!.supabaseUrl;
-      final effectiveAnonKey =
-          _currentBuildAnonKey() ?? _credentials!.supabaseAnonKey;
+      final token = credentials.accessToken;
+      final expiresAt = credentials.expiresAt;
+      final clock = now ?? DateTime.now;
+      if (token == null ||
+          token.isEmpty ||
+          expiresAt == null ||
+          !clock().isBefore(expiresAt.subtract(expiryMargin))) {
+        _logger.info(
+          'Access token expired - pending items wait for the app to open',
+        );
+        return WorkerInitFailure(WorkerInitFailureReason.accessTokenExpired);
+      }
 
-      _client = SupabaseClient(
+      // Preferimos build-time si están disponibles (puede haber cambiado el
+      // formato de key entre versiones de la app — ej. JWT → sb_publishable_*).
+      final effectiveUrl = _currentBuildUrl() ?? credentials.supabaseUrl;
+      final effectiveAnonKey =
+          _currentBuildAnonKey() ?? credentials.supabaseAnonKey;
+
+      final client = (clientFactory ?? _defaultFactory)(
         effectiveUrl,
         effectiveAnonKey,
-        authOptions: const AuthClientOptions(
-          autoRefreshToken: false, // Manejo manual.
-        ),
+        () async => token,
       );
-
-      // 1. Camino principal: worker token dedicado.
-      final workerTokenStored = await WorkerAuthStorage.getWorkerToken();
-      if (workerTokenStored != null && !workerTokenStored.isExpired) {
-        final ok = await _initWithWorkerToken(
-          workerTokenStored,
-          effectiveUrl,
-          effectiveAnonKey,
-        );
-        if (ok) {
-          return WorkerInitSuccess(_client!);
-        }
-        _logger.warn(
-          'Worker token failed (revoked/invalid). Falling back to refresh token',
-        );
-      }
-
-      // 2. Fallback legacy: refresh token compartido.
-      final ok = await _initWithRefreshToken();
-      if (ok) {
-        return WorkerInitSuccess(_client!);
-      }
-
-      _logger.error(
-        'Could not authenticate worker via worker_token nor refresh token',
-      );
-      return WorkerInitFailure(WorkerInitFailureReason.transientFailure);
+      _client = client;
+      return WorkerInitSuccess(client);
     } catch (e) {
       _logger.error('Error initializing', exception: e);
-      return WorkerInitFailure(WorkerInitFailureReason.transientFailure);
+      return WorkerInitFailure(WorkerInitFailureReason.credentialsUnreadable);
     }
   }
 
-  /// Camino principal: canjea el worker_token por un access token corto.
-  static Future<bool> _initWithWorkerToken(
-    WorkerTokenStored stored,
-    String supabaseUrl,
+  static SupabaseClient _defaultFactory(
+    String url,
     String anonKey,
-  ) async {
-    if (_client == null) return false;
-
-    final tokenClient = WorkerTokenClient(
-      supabaseUrl: supabaseUrl,
-      anonKey: anonKey,
-    );
-
-    try {
-      final accessToken = await tokenClient.exchangeWorkerToken(
-        workerToken: stored.token,
-      );
-      _workerAccessToken = accessToken;
-
-      // Inyectar el access token directamente en el cliente HTTP del SDK.
-      // No usamos setSession() porque eso requiere refresh token; tenemos
-      // solo un access token corto. Sobrescribimos el header global.
-      _client!.headers['Authorization'] = 'Bearer ${accessToken.accessToken}';
-
-      _logger.info('Worker authenticated via worker_token', ctx: {
-        'user_id': accessToken.userId,
-        'expires_at': accessToken.expiresAt.toIso8601String(),
-      });
-      return true;
-    } on WorkerTokenException catch (e) {
-      _logger.warn('exchange-worker-token failed', ctx: {
-        'status': e.statusCode,
-        'message': e.message,
-        'permanent': e.isPermanent,
-      });
-
-      if (e.isPermanent) {
-        // Token revocado/inválido — limpiamos para que el próximo run no
-        // vuelva a intentarlo. Caemos a refresh token fallback.
-        await WorkerAuthStorage.clearWorkerToken();
-      }
-      return false;
-    } catch (e) {
-      _logger.warn('exchange-worker-token threw', ctx: {'error': e.toString()});
-      return false;
-    } finally {
-      tokenClient.dispose();
-    }
-  }
-
-  /// Fallback: restaura sesión con el refresh token compartido (legacy).
-  static Future<bool> _initWithRefreshToken() async {
-    if (_client == null || _credentials == null) return false;
-
-    try {
-      final response =
-          await _client!.auth.setSession(_credentials!.refreshToken);
-
-      if (response.session != null) {
-        await _saveSessionTokens(response.session!);
-        _logger.info('Worker authenticated via refresh token (legacy fallback)');
-        return true;
-      }
-
-      _logger.warn('setSession returned null session');
-    } catch (e) {
-      _logger.warn('setSession failed', ctx: {'error': e.toString()});
-    }
-
-    return false;
-  }
-
-  /// Guarda los tokens de sesión actualizados en WorkerAuthStorage.
-  /// Solo se usa en el fallback de refresh token (legacy).
-  static Future<void> _saveSessionTokens(Session session) async {
-    final newRefreshToken = session.refreshToken;
-    if (newRefreshToken == null || newRefreshToken.isEmpty) {
-      _logger.warn(
-        'Session sin refreshToken, preservando el anterior',
-      );
-      await WorkerAuthStorage.updateTokens(
-        accessToken: session.accessToken,
-        refreshToken: _credentials!.refreshToken,
-        expiresAt: DateTime.fromMillisecondsSinceEpoch(
-          (session.expiresAt ?? 0) * 1000,
-        ),
-      );
-      return;
-    }
-
-    await WorkerAuthStorage.updateTokens(
-      accessToken: session.accessToken,
-      refreshToken: newRefreshToken,
-      expiresAt: DateTime.fromMillisecondsSinceEpoch(
-        (session.expiresAt ?? 0) * 1000,
-      ),
-    );
-  }
-
-  /// Refresca la sesión.
-  ///
-  /// Si tenemos worker token: re-canjea (transparente, no consume nada
-  /// permanente).
-  /// Sino: usa el refresh token compartido como fallback.
-  static Future<bool> refreshSession() async {
-    if (_client == null) return false;
-
-    // Camino principal: re-canjear worker token si está disponible.
-    final stored = await WorkerAuthStorage.getWorkerToken();
-    if (stored != null && !stored.isExpired) {
-      final url = _currentBuildUrl() ?? _credentials?.supabaseUrl;
-      final key = _currentBuildAnonKey() ?? _credentials?.supabaseAnonKey;
-      if (url != null && key != null) {
-        final ok = await _initWithWorkerToken(stored, url, key);
-        if (ok) return true;
-      }
-    }
-
-    // Fallback legacy.
-    if (_credentials == null) return false;
-    return _initWithRefreshToken();
-  }
+    Future<String?> Function() accessToken,
+  ) => SupabaseClient(url, anonKey, accessToken: accessToken);
 
   /// Lee el anonKey compilado en el build actual (dart-define).
   static String? _currentBuildAnonKey() {
@@ -259,24 +150,10 @@ class WorkerSupabaseClient {
     }
   }
 
-  /// Obtiene el cliente actual (debe llamar initialize primero).
-  static SupabaseClient? get client => _client;
-
-  /// Verifica si el cliente está autenticado.
-  static bool get isAuthenticated {
-    if (_client == null) return false;
-    if (_workerAccessToken != null) {
-      return DateTime.now().isBefore(_workerAccessToken!.expiresAt);
-    }
-    return _client!.auth.currentSession != null;
-  }
-
   /// Cierra el cliente.
   static Future<void> close() async {
     _client?.dispose();
     _client = null;
-    _credentials = null;
-    _workerAccessToken = null;
     await WorkerAuthStorage.close();
   }
 }

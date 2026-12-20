@@ -319,22 +319,33 @@ Future<bool> _processReportUploadTask(
   try {
     logger.info('Processing report upload task');
 
-    // 1. Inicializar Supabase (necesario para todos los processors)
+    // 1. Armar el cliente de Supabase (necesario para todos los processors).
+    // No usa la red ni toca la autenticación: el worker usa el token de acceso
+    // vigente que la app dejó en su última renovación y nunca renueva la
+    // sesión (D-11).
     final initResult = await WorkerSupabaseClient.initialize();
     if (initResult is WorkerInitFailure) {
-      if (initResult.reason == WorkerInitFailureReason.noCredentials) {
-        // Sin credenciales: el usuario cerró sesión. Nada que reintentar.
-        logger.info(
-          'No credentials found - user must log in, skipping retry',
-        );
-        return true; // Cortar retry automático de Workmanager
+      switch (initResult.reason) {
+        case WorkerInitFailureReason.noCredentials:
+          // Sin credenciales: el usuario cerró sesión. Nada que reintentar.
+          logger.info(
+            'No credentials found - user must log in, skipping retry',
+          );
+          return true; // Cortar retry automático de Workmanager
+        case WorkerInitFailureReason.accessTokenExpired:
+          // Reintentar con el mismo token vencido no sirve: lo pendiente
+          // espera a que se abra la app, que lo renueva y pide la subida.
+          logger.info(
+            'Access token expired - not uploading, waiting for the app to open',
+          );
+          return true;
+        case WorkerInitFailureReason.credentialsUnreadable:
+          logger.warn('Could not read credentials - will retry later');
+          return false;
       }
-      // Fallo transitorio (red, refresh token caducado): reintentar con backoff
-      logger.warn('Could not authenticate - will retry later');
-      return false;
     }
     final supabase = (initResult as WorkerInitSuccess).client;
-    logger.info('Authenticated successfully');
+    logger.info('Worker client ready (app access token)');
 
     // 2. Crear orchestrator con todos los processors modulares
     final imageUploadRepository = SignedUploadImageRepository(

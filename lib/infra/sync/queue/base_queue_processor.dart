@@ -7,14 +7,10 @@
 import 'package:hive/hive.dart';
 
 import '../../logging/logger_port.dart';
-import '../../storage/worker_supabase_client.dart';
 import 'process_result.dart';
 import 'queue_processor.dart';
 import 'queue_retry_policy.dart';
 import 'queue_status.dart';
-
-/// Máximo de intentos de refresh de sesión antes de marcar como failed.
-const _maxSessionRefreshAttempts = 3;
 
 /// Item base de cola.
 ///
@@ -103,6 +99,10 @@ abstract class BaseQueueProcessor<T extends HiveObject>
   final LoggerPort _logger;
 
   Box<T>? _box;
+
+  /// True si en esta corrida el servidor rechazó el token de acceso (venció).
+  /// Corta [processAll]: seguir pegándole al servidor sin sesión no sirve.
+  bool _sessionExpired = false;
 
   /// Box Hive (disponible después de [initialize]).
   Box<T>? get box => _box;
@@ -244,6 +244,7 @@ abstract class BaseQueueProcessor<T extends HiveObject>
     var retryCount = 0;
     var failureCount = 0;
     final errors = <String>[];
+    _sessionExpired = false;
 
     while (true) {
       final result = await processNext();
@@ -270,6 +271,7 @@ abstract class BaseQueueProcessor<T extends HiveObject>
       }
 
       if (result is ProcessEmpty) break;
+      if (_sessionExpired) break;
     }
 
     stopwatch.stop();
@@ -400,68 +402,26 @@ abstract class BaseQueueProcessor<T extends HiveObject>
         return ProcessSuccess(alreadyExisted: true, remoteId: existingId);
 
       case QueueRefreshSession(:final reason):
-        // Contar intentos previos de refresh para este item
-        final refreshAttempts = mixin.attemptCount;
-
-        if (refreshAttempts >= _maxSessionRefreshAttempts) {
-          _logger.warn('Max session refresh attempts reached', ctx: {
-            'processor': id,
-            'attempts': refreshAttempts,
-          });
-          await updateItemStatus(
-            item,
-            QueueStatus.failed,
-            error: 'Auth session irrecuperable después de '
-                '$_maxSessionRefreshAttempts intentos: $reason',
-            attemptCount: refreshAttempts,
-          );
-          return ProcessFailure(
-            reason: 'Auth session irrecuperable: $reason',
-            shouldNotify: true,
-          );
-        }
-
-        // Intentar refresh real de la sesión
-        final refreshed = await WorkerSupabaseClient.refreshSession();
-        if (refreshed) {
-          _logger.info('Session refreshed, retrying immediately', ctx: {
-            'processor': id,
-          });
-          await updateItemStatus(
-            item,
-            QueueStatus.retrying,
-            error: 'Session refreshed, retrying',
-            attemptCount: mixin.attemptCount + 1,
-            nextRetryAt: DateTime.now().add(const Duration(seconds: 2)),
-          );
-          return ProcessRetry(
-            reason: 'Session refreshed: $reason',
-            nextRetryAt: DateTime.now().add(const Duration(seconds: 2)),
-            attemptCount: mixin.attemptCount + 1,
-          );
-        }
-
-        // Refresh falló - backoff exponencial (30s, 60s, 120s)
-        final backoffSeconds = 30 * (1 << mixin.attemptCount);
-        final delay = Duration(
-          seconds: backoffSeconds.clamp(30, 120),
-        );
-        _logger.warn('Session refresh failed, backing off', ctx: {
+        // El worker nunca renueva la sesión (D-11): el token de renovación lo
+        // usa solo la app. El token de acceso venció a mitad de la corrida, así
+        // que el ítem vuelve a `pending` sin gastar un intento y la corrida
+        // corta: lo pendiente espera a que se abra la app, que renueva la
+        // sesión y vuelve a pedir la subida.
+        _logger.warn('Access token expired mid-run, stopping the queue', ctx: {
           'processor': id,
-          'backoffSeconds': delay.inSeconds,
-          'attempt': mixin.attemptCount + 1,
+          'reason': reason,
         });
         await updateItemStatus(
           item,
-          QueueStatus.retrying,
-          error: 'Session refresh failed: $reason',
-          attemptCount: mixin.attemptCount + 1,
-          nextRetryAt: DateTime.now().add(delay),
+          QueueStatus.pending,
+          error: 'Sesión vencida, espera a que se abra la app: $reason',
+          attemptCount: mixin.attemptCount,
         );
+        _sessionExpired = true;
         return ProcessRetry(
-          reason: 'Session refresh failed: $reason',
-          nextRetryAt: DateTime.now().add(delay),
-          attemptCount: mixin.attemptCount + 1,
+          reason: 'Session expired: $reason',
+          nextRetryAt: DateTime.now(),
+          attemptCount: mixin.attemptCount,
         );
     }
   }

@@ -15,6 +15,7 @@ import '../../infra/storage/adapters/report_draft_model.dart';
 import '../../infra/sync/background_sync_service.dart';
 import '../../infra/storage/hive_config.dart';
 import '../../infra/sync/queue/models/report_queue_item.dart';
+import '../../infra/sync/sync_trigger.dart';
 import '../../infra/sync/queue/queue_status.dart' as modular;
 
 /// Implementación de QueueRepository.
@@ -104,6 +105,20 @@ class QueueRepositoryImpl implements QueueRepository {
       return Result.success(stats);
     } catch (e) {
       return Result.failure(UnexpectedFailure(message: e.toString()));
+    }
+  }
+
+  /// True si hay reportes sin terminar (pendientes, reintentando o en proceso).
+  ///
+  /// Lo usa [SyncTrigger] para decidir si al abrir la app hay algo que subir.
+  /// La box puede estar un poco atrasada respecto del worker: a lo sumo se pide
+  /// una corrida de más, que sale sin hacer nada.
+  bool get hasUnfinishedItems {
+    try {
+      return anyQueueItemOutstanding(_reportQueueBox.values);
+    } catch (_) {
+      // Box cerrada o ilegible: ante la duda se pide la corrida (inocua).
+      return true;
     }
   }
 

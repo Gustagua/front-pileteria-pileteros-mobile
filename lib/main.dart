@@ -155,6 +155,15 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
 
   /// Cuando la app vuelve, pausar notificación de sync si no hay pendientes.
   Future<void> _onAppResumed() async {
+    // Si hay algo pendiente y la sesión vive, pedir la subida ahora (D-02).
+    // Va primero y aparte: que falle el refresco de notificaciones no debe
+    // dejar lo pendiente sin pedir.
+    try {
+      unawaited(
+        ServiceLocator.instance.syncTrigger.requestIfPending('app_resumed'),
+      );
+    } catch (_) {}
+
     try {
       final sl = ServiceLocator.instance;
       
@@ -163,10 +172,26 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  /// Apertura en frío con sesión: pide la subida de lo que quedó pendiente.
+  /// Antes solo se registraba la tarea de fondo al ingresar con contraseña.
+  void _requestUploadOnColdStart() {
+    try {
+      unawaited(
+        ServiceLocator.instance.syncTrigger.requestIfPending('cold_start'),
+      );
+    } catch (_) {
+      // El locator todavía no armó los servicios de sync: la próxima apertura
+      // o el próximo regreso a primer plano lo piden.
+    }
+  }
+
   void _handleInitComplete(bool isAuthenticated) {
     if (mounted) {
       setState(() => _isAuthenticated = isAuthenticated);
-      if (isAuthenticated) _startAuthStateListener();
+      if (isAuthenticated) {
+        _startAuthStateListener();
+        _requestUploadOnColdStart();
+      }
     }
   }
 
