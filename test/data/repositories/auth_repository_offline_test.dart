@@ -18,6 +18,7 @@ import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/worker_auth_storage.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive/hive.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 class FakeAuthService extends Fake implements AuthService {
@@ -109,7 +110,7 @@ void main() {
   AuthRepositoryImpl repo({
     required FakeLocal local,
     FakeRemote? remote,
-    FakeAuthService? authService,
+    AuthService? authService,
   }) {
     return AuthRepositoryImpl(
       localDataSource: local,
@@ -317,4 +318,98 @@ void main() {
       },
     );
   });
+
+  // Arranque en frío sin señal, pasada la hora de vida del token: la
+  // renovación inicial del SDK falla y el SDK queda SIN sesión en memoria. Un
+  // `refreshSession()` posterior lanza `AuthSessionMissingException`, no un
+  // error de red. Se usa un `GoTrueClient` real para no inyectar la excepción
+  // ya armada (ver la revisión del PR).
+  group('Arranque en frío sin señal: el SDK sin sesión en memoria', () {
+    late sb.GoTrueClient sdk;
+
+    setUp(() {
+      sdk = sb.GoTrueClient(
+        url: 'http://localhost:1',
+        autoRefreshToken: false,
+        httpClient: _NoNetworkClient(),
+      );
+    });
+
+    tearDown(() => sdk.dispose());
+
+    test('el SDK real sin sesión lanza AuthSessionMissingException', () {
+      expect(sdk.currentSession, isNull);
+      expect(
+        sdk.refreshSession(),
+        throwsA(isA<sb.AuthSessionMissingException>()),
+      );
+    });
+
+    test('«Reintentar» (refreshSilently) no cierra la sesión', () async {
+      final local = FakeLocal(session: _expiredSession(), profile: _profile());
+      final repository = repo(
+        local: local,
+        authService: _RealSdkAuthService(sdk),
+      );
+      final states = <AuthState>[];
+      repository.watchSyncState().listen(states.add);
+
+      final ok = await repository.refreshSilently();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(ok, isFalse);
+      expect(repository.syncState, AuthState.unsynced);
+      expect(states, isNot(contains(AuthState.signedOut)));
+      expect(local.cleared, isFalse);
+      expect(local.session, isNotNull);
+      expect(local.profile, isNotNull);
+    });
+
+    test('abrir la app (getCurrentUser) no vuelve al login (T-24)', () async {
+      final local = FakeLocal(session: _expiredSession(), profile: _profile());
+      final remote = FakeRemote(() async {
+        final response = await sdk.refreshSession();
+        throw StateError('no debería renovar: ${response.session}');
+      });
+      final repository = repo(local: local, remote: remote);
+      final authEvents = <AuthUser?>[];
+      repository.watchAuthState().listen(authEvents.add);
+
+      final result = await repository.getCurrentUser();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(remote.calls, 1);
+      expect(result.isSuccess, isTrue);
+      expect(result.value, isNotNull);
+      expect(result.value!.id, 'user-00000001');
+      expect(local.cleared, isFalse);
+      expect(local.session, isNotNull);
+      expect(local.profile, isNotNull);
+      expect(authEvents, isEmpty);
+    });
+  });
+}
+
+/// `AuthService` cuyo refresco pasa por un `GoTrueClient` real (sin red).
+///
+/// Se salta el mutex de lib-core (`whenComplete` sin esperar), que deja un
+/// error asíncrono sin capturar en el test; la excepción que importa la lanza
+/// el SDK real y lib-core solo la relanza.
+class _RealSdkAuthService extends AuthService {
+  _RealSdkAuthService(this._sdk) : super(auth: _sdk);
+  final sb.GoTrueClient _sdk;
+
+  @override
+  Future<AuthSession?> refreshSilently() async {
+    await _sdk.refreshSession();
+    return null;
+  }
+}
+
+/// Cliente HTTP que falla como un teléfono sin señal.
+class _NoNetworkClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    throw const SocketException('Failed host lookup');
+  }
 }

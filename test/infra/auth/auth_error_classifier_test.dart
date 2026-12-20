@@ -43,8 +43,28 @@ void main() {
         isFalse,
       );
       expect(isNetworkAuthFailure(const AuthException('JWT expired')), isFalse);
-      expect(isNetworkAuthFailure(AuthSessionMissingException()), isFalse);
     });
+
+    test(
+      'isExplicitAuthRejection: solo un AuthApiException cierra la sesión',
+      () {
+        expect(
+          isExplicitAuthRejection(
+            const AuthApiException('Invalid Refresh Token', statusCode: '400'),
+          ),
+          isTrue,
+        );
+        // El SDK sin sesión en memoria (arranque en frío sin señal) no es un
+        // rechazo: no se pudo preguntar.
+        expect(isExplicitAuthRejection(AuthSessionMissingException()), isFalse);
+        expect(isExplicitAuthRejection(AuthRetryableFetchException()), isFalse);
+        expect(
+          isExplicitAuthRejection(const AuthException('Session expired.')),
+          isFalse,
+        );
+        expect(isExplicitAuthRejection(const SocketException('x')), isFalse);
+      },
+    );
 
     test('un error que no es de red ni de auth no se toma por red', () {
       expect(isNetworkAuthFailure(StateError('x')), isFalse);

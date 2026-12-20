@@ -754,11 +754,13 @@ class AuthRepositoryImpl implements AuthRepository {
         });
         return Result.failure(NetworkFailure(message: e.toString()));
       }
-      if (e is AuthException) {
+      // Solo un rechazo explícito del servidor es un `AuthFailure` (el único
+      // que cierra la sesión). `AuthSessionMissingException` (el SDK sin
+      // sesión tras un arranque en frío sin red) y cualquier otro error no lo
+      // son: no se pudo preguntar.
+      if (isExplicitAuthRejection(e)) {
         return Result.failure(AuthFailure(message: e.toString()));
       }
-      // Cualquier otro error (respuesta inesperada del SDK): no es un rechazo
-      // del servidor, así que no cierra la sesión.
       return Result.failure(UnexpectedFailure(message: e.toString()));
     }
   }
@@ -792,16 +794,18 @@ class AuthRepositoryImpl implements AuthRepository {
       );
       return false;
     } on AuthException catch (e) {
-      // Sin red (o servidor caído) no es un rechazo: modo offline, sin cerrar
-      // la sesión ni borrar nada (D-30).
-      if (isNetworkAuthFailure(e)) {
+      // Solo un rechazo explícito del servidor cierra la sesión. Sin red, con
+      // el servidor caído o con el SDK sin sesión en memoria (arranque en
+      // frío sin señal: `AuthSessionMissingException`) no se pudo preguntar:
+      // modo offline, sin cerrar la sesión ni borrar nada (D-30).
+      if (!isExplicitAuthRejection(e)) {
         _emitSyncState(
           AuthState.unsynced,
           AuthStateReason.refreshTransientFailure,
         );
         return false;
       }
-      // Rechazo explícito del servidor → token inválido: re-login.
+      // Rechazo explícito del servidor (`AuthApiException`) → re-login.
       _emitSyncState(AuthState.signedOut, AuthStateReason.refreshRejected);
       await _hardSignOut();
       return false;
