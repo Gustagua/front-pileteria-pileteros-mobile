@@ -18,6 +18,8 @@ Reemplaza a `SignedUploadImageRepository` y a `image_uploader.dart` (las borra #
 
 `payload` (JSON, los nombres no cambian): `fotoId` (UUID, el `foto_id` de `sign-upload`), `reporteLocalId` (el `client_local_id` del reporte), `ruta` (**relativa** a la carpeta de documentos, con `/`), `bytes` (tamaño al capturar) y `tipo` (MIME). Quien encola arma el trabajo con `PhotoJobPayload.forCapturedFile(...)` y la ruta con `PhotoPaths.toRelative(rutaAbsoluta)`. `group` = reporte al que pertenece (para la pantalla).
 
+**Dos convenciones de payload** (decisión del orquestador, 20/12/2026, por el mapa de decisiones): el payload de un trabajo de **datos** (reporte, producto, visita; `SupabaseJobTransport`, #63) lleva los parámetros de la RPC con sus mismos nombres (`p_*`) y viaja tal cual. El payload de una **foto** es estado del teléfono (`fotoId`, `reporteLocalId`, `ruta`, `bytes`, `tipo`) que el subidor traduce al pedido de `sign-upload`; por eso no copia sus nombres. Un estado del `PUT` que el contrato no lista se reintenta con el código `subida_http_<estado>` (misma regla que #63). «Se repite» `tamano_no_coincide` significa que el último error del trabajo ya era ese; no hay contador nuevo.
+
 ## Los tres pasos
 
 1. **Firmar** (`accion: "subir"`). Con los datos del trabajo, sin necesidad del archivo. Si el archivo está, se declara su tamaño de hoy (si cambió desde la captura); si no, el de la captura.
