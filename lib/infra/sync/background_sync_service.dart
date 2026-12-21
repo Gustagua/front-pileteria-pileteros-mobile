@@ -33,6 +33,7 @@ import 'queue/processors/report_processor.dart';
 import 'queue/processors/visita_processor.dart';
 import 'queue/processors/stock_usage_processor.dart';
 import 'queue/processors/notification_processor.dart';
+import 'immediate_sync_scheduler.dart';
 import 'queue_worker/connectivity_waiter.dart';
 
 /// Configuración de sincronización en background.
@@ -56,7 +57,7 @@ class BackgroundSyncConfig {
 ///
 /// Este es el ÚNICO procesador de la cola de uploads.
 /// Funciona tanto con la app abierta como cerrada.
-class BackgroundSyncService {
+class BackgroundSyncService implements ImmediateSyncScheduler {
   BackgroundSyncService({
     required LoggerPort logger,
     required ConnectivityService connectivityService,
@@ -137,6 +138,7 @@ class BackgroundSyncService {
   /// Llamar después de encolar un reporte para que se procese pronto.
   /// Usa nombre fijo + ExistingWorkPolicy.replace para que múltiples llamadas
   /// consecutivas no acumulen decenas de tasks en WorkManager.
+  @override
   Future<void> scheduleImmediateSync() async {
     if (!_isInitialized) {
       await initialize();
