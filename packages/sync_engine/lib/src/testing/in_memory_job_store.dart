@@ -219,6 +219,23 @@ final class InMemoryJobStore implements JobStore {
   }
 
   @override
+  Future<int> clampWaits({
+    required DateTime now,
+    required Duration atMost,
+  }) async {
+    final limit = now.add(atMost);
+    var count = 0;
+    for (final job in _sorted()) {
+      final next = job.nextAttemptAt;
+      if (job.state != JobState.pending || next == null) continue;
+      if (!next.isAfter(limit)) continue;
+      _jobs[job.id] = job.copyWith(nextAttemptAt: limit);
+      count++;
+    }
+    return count;
+  }
+
+  @override
   Future<int> purgeDone({required DateTime before}) async {
     final awaited = {
       for (final job in _jobs.values)

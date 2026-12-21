@@ -8,6 +8,14 @@ import 'package:test/test.dart';
 
 import 'rig.dart';
 
+/// Deja pasar [total] minuto a minuto, como el tiempo real: lo que arma un
+/// ciclo (el próximo temporizador) se arma entre un minuto y el siguiente.
+Future<void> _pass(EngineRig rig, Duration total) async {
+  for (var i = 0; i < total.inMinutes; i++) {
+    await rig.advance(const Duration(minutes: 1));
+  }
+}
+
 void main() {
   late EngineRig rig;
 
@@ -59,13 +67,46 @@ void main() {
       await rig.engine.syncNow();
 
       rig.clock.rewind(const Duration(days: 2));
-      await rig.advance(const Duration(minutes: 6));
+      await _pass(rig, const Duration(minutes: 6));
 
       expect(await rig.stateOf('r1'), JobState.done);
     },
-    skip:
-        'Pendiente de decisión (pendientes/'
-        'front-pileteria-pileteros-mobile-29-impl-261221-1300.md#P1): hoy la '
-        'espera es una hora absoluta en el almacén y nada la acorta.',
   );
+
+  test('al empezar el ciclo, ninguna espera guardada pasa del tope', () async {
+    await rig.enqueue('r1');
+    rig.transport.script('r1', [
+      const JobRetry(error: JobError(code: 'http_503')),
+    ]);
+    await rig.engine.syncNow();
+    final saved = (await rig.store.get('r1'))!.nextAttemptAt!;
+
+    rig.clock.rewind(const Duration(days: 3));
+    await rig.engine.syncNow();
+
+    final clamped = (await rig.store.get('r1'))!;
+    expect(clamped.state, JobState.pending);
+    expect(clamped.nextAttemptAt, isNot(saved));
+    expect(
+      clamped.nextAttemptAt!.difference(rig.clock.now()),
+      lessThanOrEqualTo(rig.engine.retryBackoff.max),
+    );
+    expect(clamped.attempts, 1, reason: 'acortar no suma ni resta intentos');
+  });
+
+  test('un retroceso de días con varios esperando: todos salen dentro del '
+      'tope', () async {
+    for (final id in ['a', 'b', 'c']) {
+      await rig.enqueue(id);
+      rig.transport.script(id, [
+        const JobRetry(error: JobError(code: 'http_503')),
+      ]);
+    }
+    await rig.engine.syncNow();
+
+    rig.clock.rewind(const Duration(days: 4));
+    await _pass(rig, const Duration(minutes: 6));
+
+    expect(await rig.withState(JobState.done), hasLength(3));
+  });
 }

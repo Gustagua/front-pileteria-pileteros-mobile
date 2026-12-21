@@ -49,9 +49,14 @@ Future<SafeBoxOpenResult<T>> openBoxPreservingCorrupt<T>(
   required String directoryPath,
   LoggerPort logger = const NullLogger(),
   DateTime? now,
+  HiveCipher? encryptionCipher,
 }) async {
   try {
-    final box = await openBoxGuarded<T>(name, crashRecovery: false);
+    final box = await openBoxGuarded<T>(
+      name,
+      crashRecovery: false,
+      encryptionCipher: encryptionCipher,
+    );
     return SafeBoxOpenResult<T>(box: box);
   } catch (error) {
     final base = p.join(directoryPath, '${name.toLowerCase()}.hive');
@@ -88,7 +93,10 @@ Future<SafeBoxOpenResult<T>> openBoxPreservingCorrupt<T>(
     // hace sobre una copia y el original apartado queda intacto.
     try {
       await File(aside).copy(base);
-      final rescued = await openBoxGuarded<T>(name);
+      final rescued = await openBoxGuarded<T>(
+        name,
+        encryptionCipher: encryptionCipher,
+      );
       return SafeBoxOpenResult<T>(
         box: rescued,
         quarantinedPath: aside,
@@ -99,7 +107,10 @@ Future<SafeBoxOpenResult<T>> openBoxPreservingCorrupt<T>(
       if (await partial.exists()) await partial.delete();
     }
 
-    final fresh = await openBoxGuarded<T>(name);
+    final fresh = await openBoxGuarded<T>(
+      name,
+      encryptionCipher: encryptionCipher,
+    );
     return SafeBoxOpenResult<T>(box: fresh, quarantinedPath: aside);
   }
 }
@@ -107,13 +118,21 @@ Future<SafeBoxOpenResult<T>> openBoxPreservingCorrupt<T>(
 /// Abre el box en una zona propia: ante un error, Hive completa con error un
 /// `Completer` que nadie escucha y el error se reporta además como no
 /// capturado. Acá ya se maneja por el `await`, así que se descarta el duplicado.
-Future<Box<T>> openBoxGuarded<T>(String name, {bool crashRecovery = true}) {
+Future<Box<T>> openBoxGuarded<T>(
+  String name, {
+  bool crashRecovery = true,
+  HiveCipher? encryptionCipher,
+}) {
   final completer = Completer<Box<T>>();
   runZonedGuarded(
     () async {
       try {
         completer.complete(
-          await Hive.openBox<T>(name, crashRecovery: crashRecovery),
+          await Hive.openBox<T>(
+            name,
+            crashRecovery: crashRecovery,
+            encryptionCipher: encryptionCipher,
+          ),
         );
       } catch (error, stackTrace) {
         if (!completer.isCompleted) completer.completeError(error, stackTrace);

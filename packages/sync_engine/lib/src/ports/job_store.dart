@@ -110,6 +110,17 @@ abstract interface class JobStore {
   /// lanza [SyncStoreError] y no borra nada.
   Future<List<String>> discard(String id);
 
+  /// Acorta toda espera guardada que sea mayor que `now + atMost` hasta ese
+  /// valor y devuelve cuántas acortó. Solo toca [SyncJob.nextAttemptAt] de los
+  /// `pending`: no cambia el estado, los intentos ni el error.
+  ///
+  /// La espera de un reintento se guarda como hora absoluta. Si el reloj del
+  /// teléfono retrocede (la hora automática, un cambio manual), una espera de
+  /// segundos puede quedar días más lejos: el motor llama a esto al empezar
+  /// cada ciclo, con la espera máxima de su política, para que ninguna espera
+  /// dure más que eso.
+  Future<int> clampWaits({required DateTime now, required Duration atMost});
+
   /// Rescata los `inFlight` → `pending` (sin sumar intentos) y devuelve cuántos.
   /// Con [olderThan] solo los que llevan en vuelo más que eso hasta [now]; sin
   /// él, todos (al arrancar la app, nada puede estar en vuelo de verdad).
