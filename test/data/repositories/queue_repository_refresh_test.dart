@@ -4,13 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/data/repositories/queue_repository_impl.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gpg/infra/storage/hive_config.dart';
-import 'package:gpg/infra/sync/background_sync_service.dart';
+import 'package:gpg/infra/sync/immediate_sync_scheduler.dart';
 import 'package:gpg/infra/sync/queue/models/report_queue_item.dart';
 import 'package:gpg/infra/sync/queue/queue_status.dart';
 import 'package:hive/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockBackgroundSyncService extends Mock implements BackgroundSyncService {}
+class MockBackgroundSyncService extends Mock implements ImmediateSyncScheduler {}
 
 void main() {
   late Directory tempDir;

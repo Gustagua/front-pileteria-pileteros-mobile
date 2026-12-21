@@ -12,7 +12,7 @@ import '../../domain/core/result.dart';
 import '../../domain/repositories/queue_repository.dart';
 import '../../infra/logging/logger_port.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
-import '../../infra/sync/background_sync_service.dart';
+import '../../infra/sync/immediate_sync_scheduler.dart';
 import '../../infra/storage/hive_config.dart';
 import '../../infra/sync/queue/models/report_queue_item.dart';
 import '../../infra/sync/sync_trigger.dart';
@@ -26,7 +26,7 @@ import 'report_queue_mapping.dart';
 class QueueRepositoryImpl implements QueueRepository {
   QueueRepositoryImpl({
     required Box<ReportDraftModel> draftsBox,
-    required BackgroundSyncService backgroundSyncService,
+    required ImmediateSyncScheduler backgroundSyncService,
     required Box<ReportQueueItem> reportQueueBox,
     LoggerPort? logger,
   })  : _draftsBox = draftsBox,
@@ -35,7 +35,7 @@ class QueueRepositoryImpl implements QueueRepository {
         _logger = logger ?? const NullLogger();
 
   final Box<ReportDraftModel> _draftsBox;
-  final BackgroundSyncService _backgroundSyncService;
+  final ImmediateSyncScheduler _backgroundSyncService;
   // No es final — refreshFromDisk() necesita reasignar tras cerrar y reabrir.
   Box<ReportQueueItem> _reportQueueBox;
   final LoggerPort _logger;

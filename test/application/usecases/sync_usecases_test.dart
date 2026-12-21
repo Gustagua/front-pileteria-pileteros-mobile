@@ -9,9 +9,7 @@ import 'package:gpg/application/usecases/sync/sync_usecases.dart';
 import 'package:gpg/domain/core/result.dart';
 import 'package:gpg/domain/repositories/queue_repository.dart';
 import 'package:gpg/domain/repositories/catalog_repository.dart';
-import 'package:gpg/infra/sync/background_sync_service.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
-import 'package:gpg/infra/network/connectivity_service.dart';
+import 'package:gpg/infra/sync/immediate_sync_scheduler.dart';
 
 // ════════════════════════════════════════════════════════════════════════════
 // Mock del QueueRepository
@@ -65,6 +63,10 @@ class _FakeQueueRepository implements QueueRepository {
   @override
   Future<Result<int, Failure>> clearCompleted() async =>
       const Result.success(0);
+
+  @override
+  Future<Result<void, Failure>> refreshFromDisk() async =>
+      const Result.success(null);
 
   @override
   Stream<List<QueueItem>> watchQueue() => const Stream.empty();
@@ -159,72 +161,21 @@ class _FakeCatalogRepository implements CatalogRepository {
 
   @override
   Future<DateTime?> getLastSyncDate(String catalogName) async => null;
+
+  @override
+  Future<bool> hasMinimalLocalData() async => true;
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// Mock del Logger y ConnectivityService para BackgroundSyncService
+// Spy del puerto de sincronización inmediata (sin Workmanager)
 // ════════════════════════════════════════════════════════════════════════════
 
-class _NoopLogger implements LoggerPort {
-  @override
-  void debug(String message, {Map<String, dynamic>? ctx}) {}
-  @override
-  void info(String message, {Map<String, dynamic>? ctx}) {}
-  @override
-  void warn(String message, {Map<String, dynamic>? ctx}) {}
-  @override
-  void error(String message,
-      {Object? exception,
-      StackTrace? stackTrace,
-      Map<String, dynamic>? ctx}) {}
-}
-
-class _FakeConnectivityService implements ConnectivityService {
-  @override
-  ConnectivityState get currentState => const ConnectivityState(
-        type: ConnectionType.wifi,
-        isOnline: true,
-      );
-
-  @override
-  bool get isOnline => true;
-
-  @override
-  bool get isWifi => true;
-
-  @override
-  Stream<ConnectivityState> get stateChanges => const Stream.empty();
-
-  @override
-  Future<ConnectivityState> checkConnectivity() async =>
-      const ConnectivityState(type: ConnectionType.wifi, isOnline: true);
-
-  @override
-  void dispose() {}
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-// Spy del BackgroundSyncService - intercepta scheduleImmediateSync
-// ════════════════════════════════════════════════════════════════════════════
-
-class _SpyBackgroundSyncService extends BackgroundSyncService {
-  _SpyBackgroundSyncService()
-      : super(
-          logger: _NoopLogger(),
-          connectivityService: _FakeConnectivityService(),
-        );
-
+class _SpyBackgroundSyncService implements ImmediateSyncScheduler {
   int scheduleImmediateSyncCallCount = 0;
 
   @override
   Future<void> scheduleImmediateSync() async {
     scheduleImmediateSyncCallCount++;
-    // No inicializa Workmanager real
-  }
-
-  @override
-  Future<void> initialize() async {
-    // No inicializa Workmanager real
   }
 }
 

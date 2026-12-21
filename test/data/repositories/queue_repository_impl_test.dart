@@ -4,7 +4,7 @@
 //
 // v2.0: El repositorio SOLO maneja encolar/consultar/gestionar.
 // El procesamiento real lo hace BackgroundSyncService (WorkManager).
-// Los tests de procesamiento están en background_sync_service_test.dart.
+// El procesamiento no se prueba acá: el repositorio solo pide el disparo.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/data/repositories/queue_repository_impl.dart';
@@ -12,7 +12,7 @@ import 'package:gpg/domain/core/result.dart';
 import 'package:gpg/domain/repositories/queue_repository.dart';
 import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
-import 'package:gpg/infra/sync/background_sync_service.dart';
+import 'package:gpg/infra/sync/immediate_sync_scheduler.dart';
 import 'package:gpg/infra/sync/queue/models/report_queue_item.dart';
 import 'package:gpg/infra/sync/queue/queue_status.dart' as modular;
 import 'package:hive/hive.dart';
@@ -26,7 +26,7 @@ class MockDraftsBox extends Mock implements Box<ReportDraftModel> {}
 
 class MockReportQueueBox extends Mock implements Box<ReportQueueItem> {}
 
-class MockBackgroundSyncService extends Mock implements BackgroundSyncService {}
+class MockBackgroundSyncService extends Mock implements ImmediateSyncScheduler {}
 
 class TestLogger implements LoggerPort {
   final List<String> debugLogs = [];

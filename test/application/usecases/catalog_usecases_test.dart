@@ -148,6 +148,9 @@ class _FakeCatalogRepository implements CatalogRepository {
 
   @override
   Future<DateTime?> getLastSyncDate(String catalogName) async => null;
+
+  @override
+  Future<bool> hasMinimalLocalData() async => true;
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -167,6 +170,7 @@ Item _buildItem() => Item(
       id: 1,
       categoriaId: 1,
       nombre: 'Cloro',
+      tipo: 'producto',
       activo: true,
       createdAt: DateTime(2026, 1, 1),
       updatedAt: DateTime(2026, 1, 1),

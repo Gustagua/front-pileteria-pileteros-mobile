@@ -318,7 +318,7 @@ void main() {
 
     test('dos reportes con mismo id pero distinto status no son iguales', () {
       final a = _buildReport(id: 'abc', status: ReportStatus.draft);
-      final b = _buildReport(id: 'abc', status: ReportStatus.synced);
+      final b = _buildReport(id: 'abc', status: ReportStatus.submitted);
       expect(a, isNot(equals(b)));
     });
   });
