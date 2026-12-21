@@ -45,6 +45,11 @@ Future<bool> confirmSignOutDialog(BuildContext context) async {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
+          // El color primario del tema claro da 3,68:1 sobre el diálogo (se
+          // pide 4,5:1): se usa el color del texto de la superficie.
+          style: TextButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.onSurface,
+          ),
           child: const Text('Cancelar'),
         ),
         FilledButton(

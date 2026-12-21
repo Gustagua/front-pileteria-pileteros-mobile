@@ -478,7 +478,7 @@ void main() {
 
       testWidgets(
         'confirmación (${entry.key}): contraste de «Cancelar» y del botón '
-        'rojo${entry.key == 'claro' ? ' [QA #35: «Cancelar» 3,68:1 en tema claro]' : ''}',
+        'rojo',
         (tester) async {
           final handle = tester.ensureSemantics();
           await pump(tester, theme: entry.value);
@@ -487,9 +487,6 @@ void main() {
           await expectLater(tester, meetsGuideline(textContrastGuideline));
           handle.dispose();
         },
-        // QA #35: «Cancelar» de la confirmación (TextButton: color primario
-        // sobre la superficie del diálogo) da 3,68:1 en tema claro; se pide 4,5:1.
-        skip: entry.key == 'claro',
       );
     }
   });
