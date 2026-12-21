@@ -98,11 +98,6 @@ class HomeViewModel extends ChangeNotifier {
     await _syncEngine.syncAll();
   }
 
-  /// Cierra sesión.
-  Future<void> signOut() async {
-    await _authRepository.signOut();
-  }
-
   @override
   void dispose() {
     _syncSubscription?.cancel();

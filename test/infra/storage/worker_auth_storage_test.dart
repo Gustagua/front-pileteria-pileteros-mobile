@@ -262,83 +262,73 @@ void main() {
     });
   });
 
-  group('[AUTH] Worker token (dedicated)', () {
-    test('saveWorkerToken / getWorkerToken roundtrip', () async {
-      final expiresAt = DateTime.now().add(const Duration(days: 90));
-
-      await WorkerAuthStorage.saveWorkerToken(
-        workerToken: 'wt_plaintext_abc',
-        expiresAt: expiresAt,
+  group('[AUTH] Worker token viejo (SYNC-27: el cliente ya no lo usa)', () {
+    // Lo que dejaba una versión anterior en el box. El código ya no lo escribe
+    // ni lo lee: estas claves solo existen para poder borrarlas.
+    Future<void> seedLegacyWorkerToken() async {
+      await WorkerAuthStorage.initialize();
+      final box = Hive.box<dynamic>('worker_auth');
+      await box.put('worker_token', 'wt_plaintext_abc');
+      await box.put(
+        'worker_token_expires_at',
+        DateTime.now().add(const Duration(days: 90)).toIso8601String(),
       );
+    }
 
-      final stored = await WorkerAuthStorage.getWorkerToken();
-      expect(stored, isNotNull);
-      expect(stored!.token, 'wt_plaintext_abc');
-      expect(
-        stored.expiresAt.toIso8601String(),
-        expiresAt.toIso8601String(),
-      );
-    });
+    bool hasLegacyKeys() {
+      final box = Hive.box<dynamic>('worker_auth');
+      return box.containsKey('worker_token') ||
+          box.containsKey('worker_token_expires_at');
+    }
 
-    test('getWorkerToken retorna null si no hay token guardado', () async {
-      final stored = await WorkerAuthStorage.getWorkerToken();
-      expect(stored, isNull);
-    });
+    Future<void> saveCreds() => WorkerAuthStorage.saveCredentials(
+          accessToken: 'a',
+          refreshToken: 'r',
+          userId: 'u',
+          expiresAt: DateTime.now().add(const Duration(hours: 1)),
+          supabaseUrl: 'http://x',
+          supabaseAnonKey: 'k',
+        );
 
-    test('isExpired considera margen de 1 día', () async {
-      // Token expira en 12 horas → ya considerado expirado (margen 1 día).
-      await WorkerAuthStorage.saveWorkerToken(
-        workerToken: 'wt',
-        expiresAt: DateTime.now().add(const Duration(hours: 12)),
-      );
-      final stored = await WorkerAuthStorage.getWorkerToken();
-      expect(stored!.isExpired, isTrue);
-    });
-
-    test('clearWorkerToken solo borra el worker token, preserva credentials',
+    test('purgeLegacyWorkerToken borra el token y preserva las credenciales',
         () async {
-      // Guardar credentials + worker token.
-      await WorkerAuthStorage.saveCredentials(
-        accessToken: 'a',
-        refreshToken: 'r',
-        userId: 'u',
-        expiresAt: DateTime.now().add(const Duration(hours: 1)),
-        supabaseUrl: 'http://x',
-        supabaseAnonKey: 'k',
-      );
-      await WorkerAuthStorage.saveWorkerToken(
-        workerToken: 'wt',
-        expiresAt: DateTime.now().add(const Duration(days: 90)),
-      );
+      await saveCreds();
+      await seedLegacyWorkerToken();
+      expect(hasLegacyKeys(), isTrue);
 
-      // Limpiar solo el worker token.
-      await WorkerAuthStorage.clearWorkerToken();
+      await WorkerAuthStorage.purgeLegacyWorkerToken();
 
-      expect(await WorkerAuthStorage.getWorkerToken(), isNull);
-      // Las credentials deben seguir presentes.
+      expect(hasLegacyKeys(), isFalse);
       final creds = await WorkerAuthStorage.getCredentials();
       expect(creds, isNotNull);
       expect(creds!.userId, 'u');
     });
 
-    test('clearCredentials borra TODO incluyendo worker token', () async {
-      await WorkerAuthStorage.saveCredentials(
-        accessToken: 'a',
-        refreshToken: 'r',
-        userId: 'u',
-        expiresAt: DateTime.now().add(const Duration(hours: 1)),
-        supabaseUrl: 'http://x',
-        supabaseAnonKey: 'k',
-      );
-      await WorkerAuthStorage.saveWorkerToken(
-        workerToken: 'wt',
-        expiresAt: DateTime.now().add(const Duration(days: 90)),
-      );
+    test('purgeLegacyWorkerToken sin nada guardado no hace nada', () async {
+      await saveCreds();
+
+      await WorkerAuthStorage.purgeLegacyWorkerToken();
+      await WorkerAuthStorage.purgeLegacyWorkerToken();
+
+      expect(await WorkerAuthStorage.getCredentials(), isNotNull);
+    });
+
+    test('un login nuevo (saveCredentials) no deja el token viejo', () async {
+      await seedLegacyWorkerToken();
+
+      await saveCreds();
+
+      expect(hasLegacyKeys(), isFalse);
+    });
+
+    test('clearCredentials también lo borra', () async {
+      await saveCreds();
+      await seedLegacyWorkerToken();
 
       await WorkerAuthStorage.clearCredentials();
 
       expect(await WorkerAuthStorage.getCredentials(), isNull);
-      expect(await WorkerAuthStorage.getWorkerToken(), isNull);
+      expect(hasLegacyKeys(), isFalse);
     });
   });
 }

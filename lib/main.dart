@@ -283,8 +283,8 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     _authStateSub = null;
     _syncStateSub?.cancel();
     _syncStateSub = null;
-    // Limpiar token FCM del servidor al cerrar sesión
-    PushNotificationService.instance.clearServerToken();
+    // El token FCM se da de baja ANTES de cerrar la sesión (RequestSignOutUseCase):
+    // acá ya no hay sesión y el servidor no sabría de quién es.
     // Limpiar el stack de navegación para volver a la raíz
     if (mounted) {
       Navigator.of(context).popUntil((route) => route.isFirst);
