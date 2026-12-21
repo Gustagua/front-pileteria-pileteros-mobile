@@ -111,6 +111,25 @@ void main() {
   });
 
   group('fotos', () {
+    test('removeFotosByPath quita solo las fotos pedidas y cuenta cuántas', () {
+      final dir = Directory.systemTemp.createTempSync('fotos_values_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final paths = [
+        for (final n in ['a', 'b', 'c'])
+          (File('${dir.path}/$n.jpg')..writeAsBytesSync([1])).path,
+      ];
+      final v = ReportFormValues()
+        ..restoreFromDraft(
+          _draft(fotosPaths: paths),
+          productos: const [],
+          marcas: const [],
+        );
+
+      expect(v.removeFotosByPath({paths[1], '/no/esta.jpg'}), 1);
+      expect(v.fotosPaths, [paths[0], paths[2]]);
+      expect(v.removeFotosByPath({}), 0);
+    });
+
     test('índices fuera de rango se ignoran', () {
       final v = ReportFormValues();
 

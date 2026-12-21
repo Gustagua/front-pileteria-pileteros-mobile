@@ -101,6 +101,11 @@ abstract interface class SignUploadApi {
   /// `accion: "confirmar"`. El servidor consulta el objeto: solo responde bien
   /// si existe y pesa lo declarado.
   Future<ConfirmedState> confirm({required String photoId});
+
+  /// `accion: "descartar"`. El servidor deja constancia (aunque la foto nunca se
+  /// haya firmado) y el reporte pasa a mostrar «1 foto no se pudo enviar». Es
+  /// idempotente; una foto ya vinculada no se descarta.
+  Future<void> discard({required String photoId});
 }
 
 /// Hace la llamada HTTP a la Edge Function y devuelve su cuerpo. Es lo único
@@ -199,6 +204,18 @@ final class SupabaseSignUploadApi implements SignUploadApi {
       if (body['estado'] == state.wireName) return state;
     }
     throw const SignUploadException(status: 200, code: 'respuesta_invalida');
+  }
+
+  @override
+  Future<void> discard({required String photoId}) async {
+    final body = _asMap(
+      await _invoke(functionName, {'accion': 'descartar', 'foto_id': photoId}),
+    );
+    // `descartada`, o `vinculada` si la foto ya había llegado: en los dos casos
+    // el servidor ya decidió y no hay nada más que hacer.
+    if (body['estado'] is! String) {
+      throw const SignUploadException(status: 200, code: 'respuesta_invalida');
+    }
   }
 
   static Map<Object?, Object?> _asMap(Object? data) {

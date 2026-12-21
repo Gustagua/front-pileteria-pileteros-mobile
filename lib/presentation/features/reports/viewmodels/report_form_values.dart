@@ -71,6 +71,13 @@ class ReportFormValues {
     return true;
   }
 
+  /// Quita las fotos cuya ruta está en [paths]. Devuelve cuántas quitó.
+  int removeFotosByPath(Set<String> paths) {
+    final before = fotos.length;
+    fotos.removeWhere((f) => paths.contains(f.path));
+    return before - fotos.length;
+  }
+
   /// Reemplaza el archivo de la foto de [index] (p. ej. al rotarla) y sube su
   /// versión. `false` si el índice no existe.
   bool replaceFoto(int index, File newFile) {

@@ -135,7 +135,10 @@ class JobQueueRepository implements QueueRepository {
   /// usuario de la sesión. **No marca el borrador**: eso lo hace quien llama,
   /// después de que esto salió bien (`enqueueThenMarkComplete`, D-12).
   @override
-  Future<Result<QueueItem, Failure>> enqueue(String reporteId) async {
+  Future<Result<QueueItem, Failure>> enqueue(
+    String reporteId, {
+    Set<String> withoutPhotos = const {},
+  }) async {
     try {
       final owner = _currentUserId();
       if (owner == null || owner.isEmpty) {
@@ -153,7 +156,11 @@ class JobQueueRepository implements QueueRepository {
         );
       }
 
-      final result = await _enqueuer.enqueue(draft, ownerId: owner);
+      final result = await _enqueuer.enqueue(
+        draft,
+        ownerId: owner,
+        withoutPhotos: withoutPhotos,
+      );
       if (result.isFailure) return Result.failure(result.error);
 
       // La marca va DESPUÉS de guardar los trabajos. Si falla, el reporte ya

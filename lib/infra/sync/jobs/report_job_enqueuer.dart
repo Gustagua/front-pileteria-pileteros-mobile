@@ -19,6 +19,7 @@ import 'dart:io';
 import 'package:sync_engine/sync_engine.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../domain/core/missing_photos_failure.dart';
 import '../../../domain/core/result.dart';
 import '../../logging/logger_port.dart';
 import '../../storage/adapters/report_draft_model.dart';
@@ -32,10 +33,11 @@ const String reportNotQueuedMessage =
 
 /// Aviso cuando una foto del borrador ya no tiene su archivo en el teléfono (o
 /// está vacío). Dice qué pasó y qué hacer: no se envía un reporte sin una foto
-/// que el piletero sacó, y quitarla es una decisión suya, nunca nuestra.
+/// que el piletero sacó, y qué hacer con ella lo elige él. La pantalla le
+/// ofrece «Volver a sacarla» o «Enviar sin esa foto» (`MissingPhotosFailure`).
 const String reportPhotoMissingMessage =
     'Una de las fotos del reporte ya no está en el teléfono, así que no se '
-    'pudo preparar el envío. Quitá esa foto del reporte y volvé a enviarlo. '
+    'pudo preparar el envío. Volvé a sacarla o enviá el reporte sin esa foto. '
     'Tu borrador sigue guardado.';
 
 /// Aviso cuando no hay sesión para firmar el trabajo.
@@ -69,11 +71,17 @@ String photoJobId(String reportLocalId, String relativePath) =>
 /// reconciliación) deja los mismos trabajos.
 ///
 /// **Foto sin archivo.** Al enviar un reporte nuevo, una foto cuyo archivo ya no
-/// está (o está vacío) frena el envío con [reportPhotoMissingMessage]: nunca se
-/// omite en silencio ni se manda el reporte como si estuviera completo. Quitar la
-/// foto lo decide el piletero (pendiente P1 de #42). Al **reparar** un envío
-/// perdido (`requireFiles: false`) la foto se encola igual con 0 bytes: el
-/// servidor la rechaza y queda inválida y visible, y el reporte sale.
+/// está (o está vacío) frena el envío con un [MissingPhotosFailure]: nunca se
+/// omite en silencio ni se manda el reporte como si estuviera completo. El
+/// piletero elige (decisión del orquestador, 21/12/2026): volver a sacarla, o
+/// reenviar con [withoutPhotos] = esas rutas, y entonces la foto va declarada en
+/// el reporte y un trabajo la **descarta con constancia** en el servidor («1 foto
+/// no se pudo enviar»). Al **reparar** un envío perdido (`requireFiles: false`)
+/// la foto se encola igual con 0 bytes: el servidor la rechaza y queda inválida
+/// y visible, y el reporte sale.
+///
+/// El archivo se mide en la carpeta de documentos **de hoy** (la ruta relativa
+/// resuelta), no en la ruta absoluta vieja del borrador (D-27).
 final class ReportJobEnqueuer {
   ReportJobEnqueuer({
     required JobStore? Function() jobStore,
@@ -109,6 +117,7 @@ final class ReportJobEnqueuer {
     ReportDraftModel draft, {
     required String ownerId,
     bool requireFiles = true,
+    Set<String> withoutPhotos = const {},
   }) async {
     final store = _jobStore();
     if (store == null) {
@@ -122,7 +131,7 @@ final class ReportJobEnqueuer {
     }
 
     try {
-      final jobs = await _buildJobs(draft, ownerId, requireFiles);
+      final jobs = await _buildJobs(draft, ownerId, requireFiles, withoutPhotos);
       await store.enqueueAll(jobs);
       _logger.info(
         'Reporte encolado',
@@ -133,17 +142,20 @@ final class ReportJobEnqueuer {
         },
       );
       return const Result.success(null);
-    } on _PhotoFileMissing catch (missing) {
+    } on _PhotoFilesMissing catch (missing) {
       _logger.warn(
         'Reporte no encolado: falta el archivo de una foto',
         ctx: {
           'event': 'report_enqueue_photo_missing',
           'reporteId': draft.localId,
-          'foto': missing.path,
+          'fotos': missing.paths.length,
         },
       );
-      return const Result.failure(
-        UnexpectedFailure(message: reportPhotoMissingMessage),
+      return Result.failure(
+        MissingPhotosFailure(
+          message: reportPhotoMissingMessage,
+          paths: missing.paths,
+        ),
       );
     } on Object catch (error, stackTrace) {
       _logger.error(
@@ -162,27 +174,34 @@ final class ReportJobEnqueuer {
     ReportDraftModel draft,
     String ownerId,
     bool requireFiles,
+    Set<String> withoutPhotos,
   ) async {
     final createdAt = _now();
     final reportId = draft.localId;
 
     // Las fotos, sin repetidos y en el orden en que las sacó el piletero.
-    final photos = <({String id, String relativePath, int bytes})>[];
+    final photos =
+        <({String id, String relativePath, int bytes, bool discard})>[];
+    final missing = <String>[];
     final seen = <String>{};
     for (final absolute in draft.fotosPaths) {
       if (!seen.add(absolute)) continue;
       final relative = await _relativePath(absolute);
-      final length = await _fileLength(absolute);
-      if (requireFiles && (length == null || length <= 0)) {
-        throw _PhotoFileMissing(absolute);
-      }
-      final bytes = length ?? 0;
+      // En la carpeta de hoy: la ruta absoluta del borrador puede ser de otro
+      // contenedor de iOS.
+      final length = await _fileLength(await _paths.resolve(relative));
+      final gone = length == null || length <= 0;
+      // El piletero eligió enviar sin esta foto: va declarada y se descarta.
+      final discard = gone && withoutPhotos.contains(absolute);
+      if (requireFiles && gone && !discard) missing.add(absolute);
       photos.add((
         id: photoJobId(reportId, relative),
         relativePath: relative,
-        bytes: bytes,
+        bytes: length ?? 0,
+        discard: discard,
       ));
     }
+    if (missing.isNotEmpty) throw _PhotoFilesMissing(missing);
 
     return [
       NewJob(
@@ -201,12 +220,19 @@ final class ReportJobEnqueuer {
           createdAt: createdAt,
           dependsOn: [reportId],
           group: reportId,
-          payload: PhotoJobPayload.forCapturedFile(
-            photoId: photo.id,
-            reportLocalId: reportId,
-            relativePath: photo.relativePath,
-            bytes: photo.bytes,
-          ).toJson(),
+          payload: (photo.discard
+                  ? PhotoJobPayload.discarded(
+                      photoId: photo.id,
+                      reportLocalId: reportId,
+                      relativePath: photo.relativePath,
+                    )
+                  : PhotoJobPayload.forCapturedFile(
+                      photoId: photo.id,
+                      reportLocalId: reportId,
+                      relativePath: photo.relativePath,
+                      bytes: photo.bytes,
+                    ))
+              .toJson(),
         ),
     ];
   }
@@ -277,9 +303,9 @@ final class ReportJobEnqueuer {
   }
 }
 
-/// El archivo de una foto del borrador no está o está vacío.
-final class _PhotoFileMissing implements Exception {
-  const _PhotoFileMissing(this.path);
+/// Los archivos de una o más fotos del borrador no están o están vacíos.
+final class _PhotoFilesMissing implements Exception {
+  const _PhotoFilesMissing(this.paths);
 
-  final String path;
+  final List<String> paths;
 }

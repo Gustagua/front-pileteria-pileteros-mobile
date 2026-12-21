@@ -9,6 +9,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gpg/domain/core/missing_photos_failure.dart';
 import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gpg/infra/sync/adapters/photo_job_payload.dart';
@@ -204,7 +205,9 @@ void main() {
     test('D-27: si el contenedor de iOS cambió de lugar, la ruta sigue siendo '
         'report_photos/<archivo>', () async {
       const old = '/var/mobile/Containers/Data/OLD-UUID/Documents/report_photos/x.jpg';
-      lengths[old] = 5;
+      // El archivo existe HOY en la carpeta de documentos actual (no en la ruta
+      // vieja del borrador).
+      lengths[photoPath('x.jpg')] = 5;
       final draft = testDraft(photos: [old]);
 
       final result = await build().enqueue(draft, ownerId: _user);
@@ -223,9 +226,77 @@ void main() {
       final result = await build().enqueue(draft, ownerId: _user);
 
       expect(result.isFailure, isTrue);
+      expect(result.error, isA<MissingPhotosFailure>());
+      expect((result.error as MissingPhotosFailure).paths, [
+        photoPath('perdida.jpg'),
+      ]);
       expect(result.error.message, reportPhotoMissingMessage);
-      expect(result.error.message, contains('Quitá esa foto'));
+      expect(result.error.message, contains('Volvé a sacarla'));
+      expect(result.error.message, contains('enviá el reporte sin esa foto'));
       expect(result.error.message, contains('Tu borrador sigue guardado'));
+      expect(await store.list(), isEmpty);
+    });
+
+    test('con varias fotos sin archivo las informa todas', () async {
+      final draft = testDraft(
+        photos: [photoPath('a.jpg'), photoPath('b.jpg'), photoPath('c.jpg')],
+      );
+      lengths[photoPath('b.jpg')] = 3;
+
+      final result = await build().enqueue(draft, ownerId: _user);
+
+      expect((result.error as MissingPhotosFailure).paths, [
+        photoPath('a.jpg'),
+        photoPath('c.jpg'),
+      ]);
+    });
+
+    test('«Enviar sin esa foto»: el reporte la declara y un trabajo la '
+        'descarta con constancia; las demás suben normal', () async {
+      final draft = testDraft(
+        photos: [photoPath('ok.jpg'), photoPath('perdida.jpg')],
+      );
+      lengths[photoPath('ok.jpg')] = 10;
+
+      final result = await build().enqueue(
+        draft,
+        ownerId: _user,
+        withoutPhotos: {photoPath('perdida.jpg')},
+      );
+
+      expect(result.isSuccess, isTrue);
+      final jobs = await store.list();
+      final report = jobs.firstWhere((j) => j.type == JobType.report);
+      final photos = {
+        for (final j in jobs.where((j) => j.type == JobType.photo))
+          PhotoJobPayload.fromJson(j.payload).relativePath:
+              PhotoJobPayload.fromJson(j.payload),
+      };
+      // Las dos fotos están declaradas en el reporte: el servidor las cuenta.
+      expect(report.payload['p_fotos'], hasLength(2));
+      expect(photos['report_photos/ok.jpg']!.discard, isFalse);
+      expect(photos['report_photos/ok.jpg']!.bytes, 10);
+      final lost = photos['report_photos/perdida.jpg']!;
+      expect(lost.discard, isTrue);
+      expect(lost.bytes, 0);
+      expect(report.payload['p_fotos'], contains(lost.photoId));
+    });
+
+    test('«Enviar sin esa foto» solo vale para las fotos que se eligieron: otra '
+        'foto sin archivo sigue frenando', () async {
+      final draft = testDraft(
+        photos: [photoPath('a.jpg'), photoPath('b.jpg')],
+      );
+
+      final result = await build().enqueue(
+        draft,
+        ownerId: _user,
+        withoutPhotos: {photoPath('a.jpg')},
+      );
+
+      expect((result.error as MissingPhotosFailure).paths, [
+        photoPath('b.jpg'),
+      ]);
       expect(await store.list(), isEmpty);
     });
 
@@ -238,7 +309,7 @@ void main() {
       );
 
       expect(result.isFailure, isTrue);
-      expect(result.error.message, reportPhotoMissingMessage);
+      expect(result.error, isA<MissingPhotosFailure>());
     });
 
     test('al reparar un envío perdido la foto sin archivo se encola igual (0 '
@@ -478,6 +549,25 @@ void main() {
 
       expect(calls, isEmpty);
       expect(photos.sent, isEmpty);
+    });
+
+    test('una foto descartada con constancia sale después del reporte y deja el '
+        'trabajo hecho', () async {
+      final draft = testDraft(photos: [photoPath('perdida.jpg')]);
+      await build().enqueue(
+        draft,
+        ownerId: _user,
+        withoutPhotos: {photoPath('perdida.jpg')},
+      );
+
+      await engine.syncNow();
+
+      expect(calls, hasLength(1));
+      expect(calls.single['p_fotos'], hasLength(1));
+      final sent = photos.sent.single;
+      expect(PhotoJobPayload.fromJson(sent.payload).discard, isTrue);
+      expect((await store.list()).map((j) => j.state),
+          everyElement(JobState.done));
     });
 
     test('una foto rechazada no frena al reporte ni a las otras fotos', () async {

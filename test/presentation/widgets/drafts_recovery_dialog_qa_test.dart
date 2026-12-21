@@ -99,9 +99,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(kDraftsRecoveryTitle), findsNothing);
     },
-    // QA #23: a 320 dp de ancho con texto al 200 %, título y botones no
-    // scrollean y el cuerpo se recorta (RenderFlex desborda 168 px).
-    skip: true,
   );
 
   testWidgets('en 360x640 y texto al 200 % se llega al botón sin overflow', (

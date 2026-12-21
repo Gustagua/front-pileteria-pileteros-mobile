@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
 import '../../../../data/services/report_draft_service.dart';
+import '../../../../domain/core/missing_photos_failure.dart';
 import '../../../../domain/entities/photo_item.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
@@ -512,13 +513,21 @@ class ReportFormViewModel extends ChangeNotifier {
     }
   }
 
-  /// Envía el reporte para upload.
-  Future<bool> submit() async {
-    _logger.debug('submit() called', ctx: {
-      'canSubmit': canSubmit,
-      'medicionValues': _values.medicionValues.toString(),
-    });
+  /// Fotos sin archivo que frenaron el último envío (la pantalla pregunta).
+  List<String> get missingPhotos => _missingPhotos;
+  List<String> _missingPhotos = const [];
 
+  /// «Volver a sacarla»: quita del reporte las fotos sin archivo.
+  void removeMissingPhotos() {
+    if (_values.removeFotosByPath(_missingPhotos.toSet()) > 0) _markChanged();
+    _missingPhotos = const [];
+  }
+
+  /// Envía el reporte. Con [withoutPhotos] (rutas de [missingPhotos]) va sin
+  /// esas fotos, con constancia. Fotos sin archivo y sin elección: `false`, con
+  /// [missingPhotos] y sin error.
+  Future<bool> submit({Set<String> withoutPhotos = const {}}) async {
+    _missingPhotos = const [];
     if (!canSubmit) {
       final faltantes = _getMissingRequiredMedicionTipos();
       if (faltantes.isNotEmpty) {
@@ -528,36 +537,33 @@ class ReportFormViewModel extends ChangeNotifier {
       return _fail('El reporte debe tener al menos una medición, tarea o foto');
     }
 
-    // Primero guardar
-    _logger.debug('submit: calling saveDraft');
-    final saved = await saveDraft();
-    _logger.debug('submit: saveDraft completed', ctx: {'saved': saved});
-    if (!saved) return false;
+    if (!await saveDraft()) return false; // primero guardar
 
     _state = ReportFormState.submitting;
     notifyListeners();
 
     try {
-      // Usar el key del draft actual (piscinaId_YYYYMMDD) como ID
-      // El draft ya está guardado en el mismo box que usa ReportLocalDataSource
+      // El borrador ya está guardado: su clave es el id del reporte.
       final targetId = _currentDraftKey;
-      _logger
-          .debug('submit: determined target ID', ctx: {'targetId': targetId});
       if (targetId == null) {
         return _fail('Error: no se pudo determinar el ID del reporte');
       }
 
-      // Usar submitReporte que marca como enviado y encola
-      _logger
-          .debug('submit: calling submitReporte', ctx: {'targetId': targetId});
-      final result = await _reportRepository.submitReporte(targetId);
+      final result = await _reportRepository.submitReporte(
+        targetId,
+        withoutPhotos: withoutPhotos,
+      );
 
-      if (result.isFailure) return _fail(result.error.message);
+      if (result.isFailure) {
+        final error = result.error;
+        if (error is! MissingPhotosFailure) return _fail(error.message);
+        _missingPhotos = error.paths;
+        _state = ReportFormState.ready;
+        notifyListeners();
+        return false;
+      }
 
-      // NOTA: NO llamar markCompleted aquí - submitReporte ya marca como 'submitted'
-      // y ese status es necesario para que clearCuentaDrafts no lo elimine
-      // mientras está en cola de subida.
-
+      // No llamar markCompleted: submitReporte ya marca el borrador.
       _state = ReportFormState.submitted;
       notifyListeners();
       return true;

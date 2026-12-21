@@ -22,8 +22,11 @@ Future<bool> showSyncStoreNoticeDialog(BuildContext context) async {
   final acknowledged = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
+      // Con texto grande o pantalla chica todo el diálogo (título, cuerpo y
+      // botón) scrollea: el botón siempre se alcanza.
+      scrollable: true,
       title: const Text(kSyncStoreNoticeTitle),
-      content: const SingleChildScrollView(child: Text(kSyncStoreNoticeMessage)),
+      content: const Text(kSyncStoreNoticeMessage),
       actions: [
         TextButton(
           // El color primario sobre la superficie del diálogo no llega a 4,5:1

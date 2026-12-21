@@ -3,6 +3,7 @@
 // Paso de borrador a cola (D-12). Vive aparte del repositorio para poder
 // probarse sin las dependencias de Workmanager.
 
+import '../../domain/core/missing_photos_failure.dart';
 import '../../domain/core/result.dart';
 import '../../domain/repositories/queue_repository.dart';
 import '../../infra/logging/logger_port.dart';
@@ -24,10 +25,17 @@ Future<Result<void, Failure>> enqueueThenMarkComplete({
   required QueueRepository queueRepository,
   required ReportLocalDataSource localDataSource,
   required String id,
+  Set<String> withoutPhotos = const {},
   LoggerPort logger = const NullLogger(),
 }) async {
   try {
-    final enqueueResult = await queueRepository.enqueue(id);
+    final enqueueResult = withoutPhotos.isEmpty
+        ? await queueRepository.enqueue(id)
+        : await queueRepository.enqueue(id, withoutPhotos: withoutPhotos);
+    // Fotos sin archivo: no es una falla del envío, es una pregunta al piletero.
+    if (enqueueResult.isFailure && enqueueResult.error is MissingPhotosFailure) {
+      return Result.failure(enqueueResult.error);
+    }
     if (enqueueResult.isFailure) {
       logger.error(
         'Error enqueuing report on submit',

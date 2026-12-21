@@ -133,7 +133,10 @@ class QueueRepositoryImpl implements QueueRepository {
   // ══════════════════════════════════════════════════════════════════════════
 
   @override
-  Future<Result<QueueItem, Failure>> enqueue(String reporteId) async {
+  Future<Result<QueueItem, Failure>> enqueue(
+    String reporteId, {
+    Set<String> withoutPhotos = const {},
+  }) async {
     try {
       // Verificar si ya está en cola (modular)
       for (final item in _reportQueueBox.values) {

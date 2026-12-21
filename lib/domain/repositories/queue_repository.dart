@@ -232,7 +232,14 @@ abstract interface class QueueRepository {
   /// Agrega un reporte (y sus fotos) a la cola de upload.
   ///
   /// El motor se despierta solo y lo envía.
-  Future<Result<QueueItem, Failure>> enqueue(String reporteId);
+  ///
+  /// Si una foto del borrador ya no tiene su archivo, devuelve un
+  /// `MissingPhotosFailure` con sus rutas. Con esas rutas en [withoutPhotos] el
+  /// reporte se encola igual y esas fotos se descartan con constancia.
+  Future<Result<QueueItem, Failure>> enqueue(
+    String reporteId, {
+    Set<String> withoutPhotos = const {},
+  });
 
   /// Reintenta un item específico que falló.
   /// 

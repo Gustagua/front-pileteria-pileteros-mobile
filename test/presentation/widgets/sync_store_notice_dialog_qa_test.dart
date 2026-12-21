@@ -154,9 +154,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(kSyncStoreNoticeTitle), findsNothing);
     },
-    // QA #42: a 320x568 con texto al 200 % el aviso desborda 232 px por abajo
-    // (título y botón no scrollean; solo el cuerpo). Igual que #23.
-    skip: true,
   );
 
   testWidgets('el botón atrás del sistema cierra el aviso pero la marca '

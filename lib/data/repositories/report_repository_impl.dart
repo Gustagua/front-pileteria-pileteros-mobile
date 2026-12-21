@@ -639,7 +639,10 @@ class ReportRepositoryImpl implements ReportRepository {
   // ══════════════════════════════════════════════════════════════════════════
 
   @override
-  Future<Result<void, Failure>> submitReporte(String id) async {
+  Future<Result<void, Failure>> submitReporte(
+    String id, {
+    Set<String> withoutPhotos = const {},
+  }) async {
     try {
       final reporte = await _localDataSource.getReporteById(id);
       if (reporte == null) {
@@ -665,6 +668,7 @@ class ReportRepositoryImpl implements ReportRepository {
         queueRepository: _queueRepository,
         localDataSource: _localDataSource,
         id: id,
+        withoutPhotos: withoutPhotos,
         logger: _logger,
       );
     } catch (e, st) {

@@ -53,7 +53,10 @@ class _FakeQueueRepository implements QueueRepository {
       const Result.success(null);
 
   @override
-  Future<Result<QueueItem, Failure>> enqueue(String reporteId) async =>
+  Future<Result<QueueItem, Failure>> enqueue(
+    String reporteId, {
+    Set<String> withoutPhotos = const {},
+  }) async =>
       const Result.failure(UnexpectedFailure());
 
   @override

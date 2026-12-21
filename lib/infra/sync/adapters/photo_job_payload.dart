@@ -18,6 +18,7 @@ final class PhotoJobPayload {
     required this.relativePath,
     required this.bytes,
     required this.mimeType,
+    this.discard = false,
   }) {
     if (photoId.isEmpty) {
       throw const FormatException('foto sin id');
@@ -41,6 +42,22 @@ final class PhotoJobPayload {
   /// `application/octet-stream` y el servidor la rechaza con
   /// `tipo_no_permitido` (inválido, visible): el teléfono no decide qué se
   /// acepta.
+  /// Arma el payload de una foto que el piletero **eligió enviar sin ella**: no
+  /// hay nada que subir. El trabajo avisa al servidor que la descarta
+  /// (`accion: "descartar"`), así la web muestra «1 foto no se pudo enviar».
+  factory PhotoJobPayload.discarded({
+    required String photoId,
+    required String reportLocalId,
+    required String relativePath,
+  }) => PhotoJobPayload(
+    photoId: photoId,
+    reportLocalId: reportLocalId,
+    relativePath: relativePath,
+    bytes: 0,
+    mimeType: mimeTypeForPath(relativePath),
+    discard: true,
+  );
+
   factory PhotoJobPayload.forCapturedFile({
     required String photoId,
     required String reportLocalId,
@@ -73,6 +90,7 @@ final class PhotoJobPayload {
       relativePath: text(pathKey),
       bytes: bytes,
       mimeType: text(mimeTypeKey),
+      discard: json[discardKey] == true,
     );
   }
 
@@ -81,6 +99,7 @@ final class PhotoJobPayload {
   static const String pathKey = 'ruta';
   static const String bytesKey = 'bytes';
   static const String mimeTypeKey = 'tipo';
+  static const String discardKey = 'descartar';
 
   /// UUID de la foto (el `foto_id` de `sign-upload`). Lo genera el teléfono al
   /// capturar y es la clave de idempotencia del servidor.
@@ -99,12 +118,17 @@ final class PhotoJobPayload {
   /// Tipo MIME (`image/jpeg`, …).
   final String mimeType;
 
+  /// El piletero eligió enviar el reporte sin esta foto: el trabajo solo la
+  /// descarta en el servidor, no sube nada.
+  final bool discard;
+
   Map<String, Object?> toJson() => {
     photoIdKey: photoId,
     reportLocalIdKey: reportLocalId,
     pathKey: relativePath,
     bytesKey: bytes,
     mimeTypeKey: mimeType,
+    if (discard) discardKey: true,
   };
 
   /// Extensiones que el servidor acepta (`image/jpeg`, `png`, `webp`, `heic` y

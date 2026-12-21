@@ -117,7 +117,14 @@ abstract interface class ReportRepository {
   /// Marca el reporte como enviado y lo encola para upload.
   ///
   /// Cambia estado a 'enviado' y agrega a la cola de upload.
-  Future<Result<void, Failure>> submitReporte(String id);
+  ///
+  /// Si una foto ya no tiene su archivo devuelve un `MissingPhotosFailure`; con
+  /// sus rutas en [withoutPhotos] el reporte se envía sin esas fotos y el
+  /// servidor deja constancia («1 foto no se pudo enviar»).
+  Future<Result<void, Failure>> submitReporte(
+    String id, {
+    Set<String> withoutPhotos = const {},
+  });
 
   /// Verifica si el reporte puede ser enviado (validaciones).
   Future<Result<bool, Failure>> canSubmit(String id);

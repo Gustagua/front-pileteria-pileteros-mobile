@@ -6,6 +6,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/data/datasources/report_datasource.dart';
 import 'package:gpg/data/services/report_submission.dart';
+import 'package:gpg/domain/core/missing_photos_failure.dart';
 import 'package:gpg/domain/core/result.dart';
 import 'package:gpg/domain/repositories/queue_repository.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
@@ -45,6 +46,39 @@ void main() {
     localDataSource: local,
     id: 'r1',
   );
+
+  test('fotos sin archivo: pasa la pregunta al piletero, sin marcar el borrador '
+      'ni cambiar el aviso', () async {
+    const failure = MissingPhotosFailure(
+      message: 'falta',
+      paths: ['/docs/report_photos/a.jpg'],
+    );
+    when(() => queue.enqueue('r1')).thenAnswer(
+      (_) async => const Result.failure(failure),
+    );
+
+    final result = await submit();
+
+    expect(result.isFailure, isTrue);
+    expect(result.error, same(failure));
+    verifyNever(() => local.updateDraftStatus(any(), any()));
+  });
+
+  test('«Enviar sin esa foto»: las rutas elegidas viajan a la cola', () async {
+    when(
+      () => queue.enqueue('r1', withoutPhotos: {'/docs/report_photos/a.jpg'}),
+    ).thenAnswer((_) async => Result.success(queued()));
+
+    final result = await enqueueThenMarkComplete(
+      queueRepository: queue,
+      localDataSource: local,
+      id: 'r1',
+      withoutPhotos: {'/docs/report_photos/a.jpg'},
+    );
+
+    expect(result.isSuccess, isTrue);
+    expect(calls, ['markComplete']);
+  });
 
   test('T-09: si encolar falla, el borrador no pasa a complete', () async {
     when(() => queue.enqueue('r1')).thenAnswer(
