@@ -1011,32 +1011,47 @@ class SessionModel extends HiveObject {
 
 ---
 
-### UserPreferencesModel (typeId: 32)
+### UserPreferencesModel (typeId: 34)
 
-Preferencias de usuario.
+Preferencias de usuario. No hay preferencia de calidad ni de compresión de fotos: las fotos se guardan a calidad plena, sin recodificar (ADR-006 y ADR-009 de `docs-organizacion`).
 
 ```dart
-@HiveType(typeId: 32)
+@HiveType(typeId: 34)
 class UserPreferencesModel extends HiveObject {
   @HiveField(0)
-  final String themeMode;         // 'system', 'light', 'dark', 'highContrastLight', 'highContrastDark'
-  
+  final String id;
+
   @HiveField(1)
-  final bool autoThemeEnabled;    // Tema automático por luz ambiente
-  
+  final AppThemeMode themeMode;   // system, light, dark, highContrastLight, highContrastDark
+
   @HiveField(2)
-  final bool dataSaverMode;
-  
-  @HiveField(3)
-  final int imageQuality;         // 0-100
-  
-  @HiveField(4)
   final bool notificationsEnabled;
-  
+
+  @HiveField(3)
+  final bool autoSyncEnabled;
+
+  @HiveField(4)
+  final int autoSyncIntervalMinutes;
+
   @HiveField(5)
-  final int? defaultCuentaId;     // Cuenta preferida del piletero
-  
+  final bool wifiOnlySync;
+
   @HiveField(6)
+  final String? defaultCuentaId;  // Cuenta preferida del piletero
+
+  @HiveField(7)
+  final bool showCompletedTasks;
+
+  @HiveField(8)
+  final bool vibrationEnabled;
+
+  @HiveField(9)
+  final String locale;
+
+  @HiveField(10)
+  final DateTime updatedAt;
+
+  @HiveField(11)
   final int schemaVersion;
 }
 ```
