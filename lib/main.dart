@@ -15,6 +15,7 @@ import 'infra/notifications/notification_permission_adapters.dart';
 import 'infra/notifications/notification_permission_prompt.dart';
 import 'infra/notifications/push_notification_service.dart';
 import 'infra/notifications/worker_notification_service.dart';
+import 'infra/sync/runtime/sync_runtime.dart';
 import 'presentation/features/features.dart';
 import 'presentation/features/notifications/viewmodels/supervisor_visits_viewmodel.dart';
 import 'presentation/widgets/notification_permission_dialog.dart';
@@ -131,9 +132,24 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
         state == AppLifecycleState.inactive) {
       _showPendingReportsNotification();
     }
-    // Cuando la app vuelve (solo cancelar si no hay pendientes)
-    else if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.paused) {
+      // Lo que esperaba para agruparse sale ya: después de irse, la app puede
+      // no volver a tener turno.
+      _notifySyncRuntime((runtime) => unawaited(runtime.appPaused()));
+    } else if (state == AppLifecycleState.resumed) {
+      // Cuando la app vuelve (solo cancelar si no hay pendientes)
       _onAppResumed();
+    }
+  }
+
+  /// Avisa al motor nuevo (mobile#65). Sin motor (todavía no arrancó o no pudo
+  /// arrancar) no hace nada, y un fallo nunca rompe el ciclo de vida de la app.
+  void _notifySyncRuntime(void Function(SyncRuntime runtime) notify) {
+    try {
+      final runtime = ServiceLocator.instance.syncRuntime;
+      if (runtime != null) notify(runtime);
+    } catch (e) {
+      ServiceLocator.instance.logIgnored('sync_runtime_notify', e);
     }
   }
 
@@ -172,6 +188,9 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
 
   /// Cuando la app vuelve, pausar notificación de sync si no hay pendientes.
   Future<void> _onAppResumed() async {
+    // El motor nuevo (mobile#65). Va primero y aparte, como el pedido viejo.
+    _notifySyncRuntime((runtime) => runtime.appResumed());
+
     // Si hay algo pendiente y la sesión vive, pedir la subida ahora (D-02).
     // Va primero y aparte: que falle el refresco de notificaciones no debe
     // dejar lo pendiente sin pedir.
@@ -224,6 +243,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
         _identifyForCrashReports();
         _startAuthStateListener();
         _requestUploadOnColdStart();
+        _notifySyncRuntime((runtime) => runtime.appStarted());
         _askNotificationPermissionOnce();
       }
     }
@@ -250,6 +270,8 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     setState(() => _isAuthenticated = true);
     _identifyForCrashReports();
     _startAuthStateListener();
+    // El piletero acaba de iniciar sesión: lo pendiente de su usuario sale ya.
+    _notifySyncRuntime((runtime) => runtime.sessionStarted());
     // Sincronizar token FCM con servidor después del login
     PushNotificationService.instance.syncTokenWithServer();
     _askNotificationPermissionOnce();

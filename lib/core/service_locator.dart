@@ -31,9 +31,20 @@ import '../infra/storage/adapters/adapters.dart';
 import '../infra/storage/drafts_recovery_notice.dart';
 import '../infra/storage/hive_config.dart';
 import '../infra/storage/safe_box_opener.dart';
+import '../infra/sync/adapters/photo_job_payload.dart';
+import '../infra/sync/adapters/object_put_client.dart';
+import '../infra/sync/adapters/photo_upload_transport.dart';
+import '../infra/sync/adapters/plugin_connectivity_port.dart';
+import '../infra/sync/adapters/routing_job_transport.dart';
+import '../infra/sync/adapters/sign_upload_client.dart';
+import '../infra/sync/adapters/supabase_job_transport.dart';
+import '../infra/sync/adapters/supabase_session_port.dart';
 import '../infra/sync/queue/models/add_product_queue_item.dart';
 import '../infra/sync/queue/models/report_queue_item.dart';
 import '../infra/sync/queue/models/visita_queue_item.dart';
+import '../infra/sync/runtime/broadcast_sync_triggers.dart';
+import '../infra/sync/runtime/sync_runtime.dart';
+import '../infra/sync/store/hive_job_store.dart';
 import '../infra/sync/sync_engine.dart';
 import '../infra/sync/background_sync_service.dart';
 import '../infra/sync/sync_trigger.dart';
@@ -136,6 +147,13 @@ class ServiceLocator {
   late final BackgroundSyncService _backgroundSyncService;
   late final SyncTrigger _syncTrigger;
 
+  /// Motor nuevo (SYNC-22, mobile#65). `null` hasta que se arman los servicios
+  /// diferidos, o si no pudo arrancar: la app sigue con la cola vieja.
+  SyncRuntime? _syncRuntime;
+  HiveJobStoreOpening? _syncStoreOpening;
+  SupabaseSessionPort? _syncSessionPort;
+  PluginConnectivityPort? _syncConnectivityPort;
+
   // ══════════════════════════════════════════════════════════════════════════
   // GETTERS
   // ══════════════════════════════════════════════════════════════════════════
@@ -173,6 +191,14 @@ class ServiceLocator {
 
   /// Pide la subida de lo pendiente al abrir la app y al volver a primer plano.
   SyncTrigger get syncTrigger => _syncTrigger;
+
+  /// El motor nuevo con sus disparadores conectados, o `null` si todavía no
+  /// arrancó (o no pudo arrancar). La app le avisa de su ciclo de vida.
+  SyncRuntime? get syncRuntime => _syncRuntime;
+
+  /// Cómo abrió el almacén de trabajos del motor nuevo (si se apartó un box
+  /// dañado o hay entradas ilegibles, `needsNotice`). `null` si no arrancó.
+  HiveJobStoreOpening? get syncStoreOpening => _syncStoreOpening;
 
   // ══════════════════════════════════════════════════════════════════════════
   // INITIALIZATION
@@ -240,6 +266,9 @@ class ServiceLocator {
 
     // Crear sync services
     _createSyncServices();
+
+    // Motor nuevo (sin tipos de trabajo hasta los cambios de vía)
+    await _startSyncRuntime();
 
     _deferredInitialized = true;
     
@@ -531,6 +560,69 @@ class ServiceLocator {
     );
   }
 
+  /// Arma y arranca el motor nuevo (SYNC-22, mobile#65): almacén sobre Hive,
+  /// transporte (datos y fotos), sesión y conectividad. Nadie encola todavía:
+  /// el tráfico sigue por la cola vieja hasta #33, #34 y #42.
+  ///
+  /// Si algo falla, la app sigue con la cola vieja y no se detiene el arranque:
+  /// el motor nuevo todavía no lleva ningún trabajo del piletero.
+  Future<void> _startSyncRuntime() async {
+    if (_syncRuntime != null) return;
+    try {
+      final client = Supabase.instance.client;
+      final dir = await getApplicationDocumentsDirectory();
+      final opening = await HiveJobStore.open(
+        directoryPath: dir.path,
+        logger: _logger,
+      );
+      final triggers = BroadcastSyncTriggers();
+      final session = SupabaseSessionPort(
+        auth: client.auth,
+        triggers: triggers,
+      );
+      final connectivity = PluginConnectivityPort.fromPlugin();
+      final store = opening.store;
+      final runtime = SyncRuntime(
+        store: store,
+        transport: RoutingJobTransport(
+          data: SupabaseJobTransport.fromClient(
+            client,
+            session: session,
+            lookup: store.get,
+          ),
+          photos: PhotoUploadTransport(
+            api: SupabaseSignUploadApi.fromClient(client),
+            putClient: HttpObjectPutClient(),
+            paths: PhotoPaths(
+              documentsDirectory: () async =>
+                  (await getApplicationDocumentsDirectory()).path,
+            ),
+            session: session,
+          ),
+        ),
+        session: session,
+        connectivity: connectivity,
+        triggers: triggers,
+        logger: _logger,
+      );
+      _syncStoreOpening = opening;
+      _syncSessionPort = session;
+      _syncConnectivityPort = connectivity;
+      _syncRuntime = runtime;
+      await runtime.start();
+      _logger.info('Motor de sincronización nuevo arrancado', ctx: {
+        'event': 'sync_runtime_started',
+        'store_needs_notice': opening.needsNotice,
+      });
+    } catch (e, st) {
+      _logger.error('El motor de sincronización nuevo no arrancó', ctx: {
+        'event': 'sync_runtime_start_failed',
+        'error': e.toString(),
+        'stack': st.toString(),
+      });
+    }
+  }
+
   /// Deja en el storage del worker el token de acceso vigente de la sesión del
   /// SDK (el worker no renueva nada). `false` si no hay sesión o ya venció.
   Future<bool> _handOffSessionToWorker() {
@@ -574,6 +666,9 @@ class ServiceLocator {
     _authRepository.dispose();
     _connectivityService.dispose();
     unawaited(_notificationSyncService.dispose());
+    await _syncRuntime?.dispose();
+    await _syncSessionPort?.dispose();
+    await _syncConnectivityPort?.dispose();
 
     await Hive.close();
   }
