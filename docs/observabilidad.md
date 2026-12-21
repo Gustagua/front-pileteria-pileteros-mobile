@@ -302,7 +302,8 @@ Regla para quien escribe un `logger.error`: no armes el mensaje con datos del cl
 
 - El DSN va solo por `--dart-define=SENTRY_DSN=...` (Codemagic: variable `SENTRY_DSN` del grupo `Supabase`, opcional). **Nunca** en el repo, un issue ni un comentario.
 - **Sin DSN la app no reporta y no falla** (`NoopCrashReporter`). Si el SDK falla al iniciar, la app se abre igual.
-- Crear el proyecto de Sentry (nube o propio), cargar el DSN en Codemagic y, si hace falta, subir los símbolos de depuración son tareas de Cristian/infra (ver `PENDIENTES` del PR de G-19).
+- **Un proyecto de Sentry propio del mobile**, en la misma organización que el de la web (Decisión del orquestador, por el mapa de decisiones, 21/12/2026: Sentry en sentry.io gratis y un proyecto por app). Crear el proyecto y cargar `SENTRY_DSN` como variable secreta de Codemagic lo hace Cristian (o un agente con Chrome con su OK).
+- **Símbolos de depuración**: los workflows de release de Codemagic suben los dSYM de iOS y el `mapping.txt` de Android con `@sentry/cli`, igual que la web sube sus source maps. Usan un token propio de permiso mínimo (`SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`, variables secretas); sin ellos se salta la subida, y si falla avisa sin tirar el release. Límite conocido: Sentry asocia el `mapping.txt` a la app por un UUID que hoy no se inyecta en el manifiesto (hace falta el plugin de Gradle de Sentry); los errores de Dart no se ofuscan, así que no lo necesitan.
 - No cubre el isolate de Workmanager (`WorkerLogger`): la cola corre en el proceso principal con la app abierta.
 
 ### Cómo probarlo (un error forzado)

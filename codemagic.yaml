@@ -134,6 +134,27 @@ workflows:
           cp "$IPA_PATH" "$CM_BUILD_DIR/build_artifacts/gpg-mobile.ipa"
           ls -la "$CM_BUILD_DIR/build_artifacts"
 
+      - name: Subir símbolos de depuración a Sentry (dSYM)
+        script: |
+          set -uo pipefail
+          # Token propio de permiso mínimo (solo subir símbolos del proyecto del
+          # mobile), como variable secreta de Codemagic. Sin token, organización o
+          # proyecto se salta la subida; si la subida falla, avisa pero no tira el
+          # release a la tienda.
+          if [ -z "${SENTRY_AUTH_TOKEN:-}" ] || [ -z "${SENTRY_ORG:-}" ] || [ -z "${SENTRY_PROJECT:-}" ]; then
+            echo "Sentry sin token, organización o proyecto: se salta la subida de símbolos."
+            exit 0
+          fi
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+          DSYMS="build/ios/archive/Runner.xcarchive/dSYMs"
+          if [ ! -d "$DSYMS" ]; then
+            echo "AVISO: no hay $DSYMS; no se suben los dSYM."
+            exit 0
+          fi
+          npx --yes @sentry/cli@2 debug-files upload "$DSYMS" \
+            || echo "AVISO: falló la subida de los dSYM a Sentry; el release sigue."
+
+
     artifacts:
       - build_artifacts/*.ipa
       - /tmp/xcodebuild_logs/*.log
@@ -362,6 +383,27 @@ workflows:
             cp build/app/outputs/mapping/release/mapping.txt "$CM_BUILD_DIR/build_artifacts/mapping.txt"
           fi
           ls -la "$CM_BUILD_DIR/build_artifacts"
+
+      - name: Subir símbolos de depuración a Sentry (mapping de Android)
+        script: |
+          set -uo pipefail
+          # Token propio de permiso mínimo (solo subir símbolos del proyecto del
+          # mobile), como variable secreta de Codemagic. Sin token, organización o
+          # proyecto se salta la subida; si la subida falla, avisa pero no tira el
+          # release a la tienda.
+          if [ -z "${SENTRY_AUTH_TOKEN:-}" ] || [ -z "${SENTRY_ORG:-}" ] || [ -z "${SENTRY_PROJECT:-}" ]; then
+            echo "Sentry sin token, organización o proyecto: se salta la subida de símbolos."
+            exit 0
+          fi
+          cd "$CM_BUILD_DIR/$GPG_APP_PATH"
+          MAPPING="build/app/outputs/mapping/release/mapping.txt"
+          if [ ! -f "$MAPPING" ]; then
+            echo "AVISO: no hay $MAPPING; no se sube el mapping."
+            exit 0
+          fi
+          npx --yes @sentry/cli@2 upload-proguard "$MAPPING" \
+            || echo "AVISO: falló la subida del mapping a Sentry; el release sigue."
+
 
     artifacts:
       - build_artifacts/*.aab

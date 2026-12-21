@@ -59,6 +59,18 @@ void main() {
       expect(out, isNot(contains('firma_123')));
     });
 
+    test('reemplaza correos con letras fuera de ASCII', () {
+      for (final email in [
+        'josé@gmail.com',
+        'ana@ñandú.com.ar',
+        'andrés.pérez@gmail.com',
+        'müller-núñez@correo.de',
+      ]) {
+        final out = CrashScrubber.scrubText('Falló $email al enviar');
+        expect(out, 'Falló <email> al enviar', reason: email);
+      }
+    });
+
     test('no toca un texto sin datos personales', () {
       expect(
         CrashScrubber.scrubText('Bad state: la cola está vacía'),

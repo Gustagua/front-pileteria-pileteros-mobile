@@ -49,7 +49,11 @@ class CrashScrubber {
   /// como `relation` o `platform`).
   static const Set<String> _sensitiveExact = {'lat', 'lng', 'lon', 'long'};
 
-  static final RegExp _email = RegExp(r'[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+');
+  // Unicode: `\w` solo cubre ASCII y dejaba pasar «josé@…» o «ana@ñandú.com».
+  static final RegExp _email = RegExp(
+    r'[\p{L}\p{M}\p{N}_.+\-]+@[\p{L}\p{M}\p{N}\-]+(?:\.[\p{L}\p{M}\p{N}\-]+)+',
+    unicode: true,
+  );
   static final RegExp _jwt = RegExp(
     r'eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*',
   );
