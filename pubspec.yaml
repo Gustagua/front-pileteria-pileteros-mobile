@@ -58,6 +58,8 @@ dependencies:
   # Device & app metadata (diagnostics)
   device_info_plus: ^11.5.0
   package_info_plus: ^8.3.0
+  # Reporte de errores y caídas (G-19; decisión de Cristian 18/12/2026: Sentry)
+  sentry_flutter: ^8.14.2
 
 dev_dependencies:
   flutter_test:

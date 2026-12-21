@@ -78,6 +78,8 @@ Variables (Secret text):
 - SUPABASE_URL_PROD
 - SUPABASE_ANON_KEY_PROD
 - SUPABASE_PUBLISHABLE_KEY_PROD
+- SENTRY_DSN (opcional: DSN del proyecto de Sentry del mobile; si falta, la app compila y corre sin reportar errores)
+- SENTRY_AUTH_TOKEN, SENTRY_ORG y SENTRY_PROJECT (opcionales: token propio de permiso mínimo, solo para subir símbolos de depuración; si falta alguno, el workflow salta la subida)
 
 Notas:
 

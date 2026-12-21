@@ -272,3 +272,45 @@ dart run tools/static_arch_scan.dart
 dart run tools/count_prints.dart
 dart run tools/coverage_gate.dart --threshold=40
 ```
+
+---
+
+## 8. Reporte de errores y caídas (Sentry, G-19)
+
+**Decisión de Cristian (18/12/2026):** Sentry para mobile y web, un solo centro de información de errores (reemplaza la elección anterior de Crashlytics). Las alertas de las Edge Functions y de los cron van al mismo Sentry (issues de backend).
+
+### Qué hace la app
+
+- `lib/infra/crash_reporting/`: puerto `CrashReporter` (el resto de la app no conoce Sentry), `SentryCrashReporter` (SDK `sentry_flutter`), `CrashReportingConfig` (DSN y entorno) y `CrashScrubber` (limpieza de datos personales).
+- `lib/infra/logging/crash_reporting_logger.dart`: decorador de `LoggerPort`. **Cada `logger.error(...)` sale a Sentry**, con su contexto estructurado (`ctx`). Los demás niveles solo se delegan. Se arma en `ServiceLocator` envolviendo al `PersistentLogger`. (`logging/logger.dart`, con `DevelopmentLogger`, no lo usa nadie: el puerto vivo es `logger_port.dart`.)
+- Errores no capturados de Flutter (`FlutterError.onError`), de la zona y de `PlatformDispatcher.onError`, y caídas nativas (Android e iOS): los engancha el SDK en `main()`.
+- Cada evento lleva **entorno** (`local`/`staging`/`production`, el de `GUSTAGUA_ENV`), **versión de la app** (`gpg@x.y.z+build`, la arma el SDK desde el paquete instalado) y **sistema operativo y modelo**.
+- **Usuario**: solo el ID real de la cuenta (`identifyUser` al ingresar o abrir con sesión; `clearUser` al cerrar sesión).
+
+### Qué datos salen (Decisión de Cristian, 18/12/2026)
+
+Sale: ID de usuario, versión de la app y del sistema, entorno, el error, su traza y el contexto del log. **No sale**: correo, nombre ni ubicación. Lo asegura `CrashScrubber` en `beforeSend` y `beforeBreadcrumb`:
+
+- el usuario del evento se reduce al ID (se descartan correo, nombre, IP y geolocalización);
+- las claves del contexto que parecen correo, nombre, teléfono, dirección, ubicación, coordenadas, token o contraseña pierden su valor (`<redacted>`);
+- en mensajes y excepciones, los correos, JWT y `Bearer …` se reemplazan por `<email>`, `<jwt>` y `Bearer <token>`;
+- `sendDefaultPii = false`, sin capturas de pantalla ni jerarquía de vistas, sin breadcrumbs de toques en la UI (traen el texto de los botones) y sin trazas de rendimiento.
+
+Regla para quien escribe un `logger.error`: no armes el mensaje con datos del cliente o del piletero; ponelos en `ctx` con una clave neutra (`report_id`, no `nombre`).
+
+### DSN y entornos
+
+- El DSN va solo por `--dart-define=SENTRY_DSN=...` (Codemagic: variable `SENTRY_DSN` del grupo `Supabase`, opcional). **Nunca** en el repo, un issue ni un comentario.
+- **Sin DSN la app no reporta y no falla** (`NoopCrashReporter`). Si el SDK falla al iniciar, la app se abre igual.
+- **Un proyecto de Sentry propio del mobile**, en la misma organización que el de la web (Decisión del orquestador, por el mapa de decisiones, 21/12/2026: Sentry en sentry.io gratis y un proyecto por app). Crear el proyecto y cargar `SENTRY_DSN` como variable secreta de Codemagic lo hace Cristian (o un agente con Chrome con su OK).
+- **Símbolos de depuración**: los workflows de release de Codemagic suben los dSYM de iOS y el `mapping.txt` de Android con `@sentry/cli`, igual que la web sube sus source maps. Usan un token propio de permiso mínimo (`SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`, variables secretas); sin ellos se salta la subida, y si falla avisa sin tirar el release. Límite conocido: Sentry asocia el `mapping.txt` a la app por un UUID que hoy no se inyecta en el manifiesto (hace falta el plugin de Gradle de Sentry); los errores de Dart no se ofuscan, así que no lo necesitan.
+- No cubre el isolate de Workmanager (`WorkerLogger`): la cola corre en el proceso principal con la app abierta.
+
+### Cómo probarlo (un error forzado)
+
+```bash
+flutter run -t lib/dev/crash_reporting_probe.dart \
+  --dart-define=SENTRY_DSN=<dsn del proyecto> --dart-define=GUSTAGUA_ENV=staging
+```
+
+La pantalla tiene tres botones: error logueado por `LoggerPort.error`, error no capturado y caída nativa. En el panel de Sentry el evento tiene que mostrar el entorno, la versión de la app y el usuario `probe-crash-reporting`, sin correo, nombre ni IP.
