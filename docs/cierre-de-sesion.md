@@ -1,6 +1,6 @@
 # Cierre de sesión y sesión única (SYNC-27, mobile#35)
 
-Cubre D-11 (worker token), D-13 (cerrar sesión no limpia nada) y D-30 (sesión sin red) de `sync-mobile.md` (§5.9, §6.7). Decisión de Cristian (18/12/2026, «Cerrar ses.»): **no se puede cerrar sesión mientras haya reportes o fotos sin enviar**.
+Cubre D-11 (worker token), D-13 (cerrar sesión no limpia nada) y D-30 (sesión sin red) de `sync-mobile.md` (§5.9, §6.7). Decisión de Cristian (18/12/2026, «Cerrar ses.»): **no se puede cerrar sesión mientras haya reportes o fotos sin enviar** (los productos agregados cuentan desde que salen por el motor nuevo).
 
 ## Qué hace «Cerrar Sesión» (Configuración)
 
@@ -8,8 +8,8 @@ Cubre D-11 (worker token), D-13 (cerrar sesión no limpia nada) y D-30 (sesión 
 
 1. **Mira lo pendiente** (`PendingUploadsReader`, implementado por `StoragePendingUploadsReader`):
    - cola vieja de reportes, leída **desde disco** (`refreshFromDisk`, porque la tarea de fondo escribe en otro proceso): cuenta lo que no está `completed` y las fotos que faltan subir;
-   - almacén del motor nuevo: trabajos `pending`, `inFlight` e `invalid` del usuario actual (reportes y fotos);
-   - visitas y productos agregados **no** se cuentan (ver pendiente P2 del PR).
+   - almacén del motor nuevo: trabajos `pending`, `inFlight` e `invalid` del usuario actual (reportes, fotos y **productos agregados**, desde #33);
+   - las visitas **no** se cuentan todavía: cuentan cuando pasen al motor (#34). Decisión del orquestador, 21/12/2026 (P2).
 2. Si queda algo: avisa («Tenés 2 reportes y 5 fotos sin enviar. Conectate a internet para que se envíen y después cerrá sesión.») y no hace nada más. Un solo botón, sin forma de seguir. Los rechazados agregan «tocá «Reintentar» en «Cola de Envío»».
 3. Si no se pudo leer alguna cola: también bloquea («ante la duda se bloquea»).
 4. Sin nada pendiente: confirma, **da de baja el token de notificaciones** (`public.unregister_push_token`, con la sesión todavía viva) y recién ahí cierra la sesión. Sin red, la baja falla, se deja en el log y el cierre sigue (pendiente P1).

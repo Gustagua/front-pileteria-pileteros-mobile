@@ -41,7 +41,7 @@ import '../infra/sync/adapters/routing_job_transport.dart';
 import '../infra/sync/adapters/sign_upload_client.dart';
 import '../infra/sync/adapters/supabase_job_transport.dart';
 import '../infra/sync/adapters/supabase_session_port.dart';
-import '../infra/sync/queue/models/add_product_queue_item.dart';
+import '../infra/sync/jobs/product_job_enqueuer.dart';
 import '../infra/sync/queue/models/report_queue_item.dart';
 import '../infra/sync/pending_uploads/storage_pending_uploads_reader.dart';
 import '../infra/sync/queue/models/visita_queue_item.dart';
@@ -100,7 +100,6 @@ class ServiceLocator {
   late final Box<dynamic> _configBox;
   late final Box<ReportDraftModel> _draftsBox;
   late final Box<QueueItemModel> _queueBox;
-  late final Box<AddProductQueueItem> _addProductQueueBox;
   late final Box<ReportQueueItem> _reportQueueBox;
   late final Box<SessionModel> _sessionBox;
   late final Box<WorkerProfileModel> _profileBox;
@@ -293,7 +292,7 @@ class ServiceLocator {
     // Crear sync services
     _createSyncServices();
 
-    // Motor nuevo (sin tipos de trabajo hasta los cambios de vía)
+    // Motor nuevo (lleva los productos agregados; el resto, hasta #34 y #42)
     await _startSyncRuntime();
 
     _deferredInitialized = true;
@@ -359,7 +358,6 @@ class ServiceLocator {
       Hive.openBox<QueueItemModel>(HiveBoxes.queue), // report_queue_box
       Hive.openBox<dynamic>(HiveBoxes.mappings),
       _openDraftsBoxSafe(),
-      Hive.openBox<AddProductQueueItem>(HiveBoxes.addProductQueue),
       Hive.openBox<VisitaQueueItem>(HiveBoxes.visitaQueue),
       Hive.openBox<VisitaActiva>(HiveBoxes.visitaState),
       Hive.openBox<ReportQueueItem>(HiveBoxes.reportQueue),
@@ -381,10 +379,9 @@ class ServiceLocator {
     _queueBox = results[13] as Box<QueueItemModel>;
     _mappingsBox = results[14];
     _draftsBox = results[15] as Box<ReportDraftModel>;
-    _addProductQueueBox = results[16] as Box<AddProductQueueItem>;
-    _visitaQueueBox = results[17] as Box<VisitaQueueItem>;
-    _visitaStateBox = results[18] as Box<VisitaActiva>;
-    _reportQueueBox = results[19] as Box<ReportQueueItem>;
+    _visitaQueueBox = results[16] as Box<VisitaQueueItem>;
+    _visitaStateBox = results[17] as Box<VisitaActiva>;
+    _reportQueueBox = results[18] as Box<ReportQueueItem>;
   }
 
   /// Abre el box de drafts sin borrarlo nunca ante un error (D-20).
@@ -521,8 +518,10 @@ class ServiceLocator {
       queueRepository: _queueRepository,
       remoteDataSource: _reportRemoteDataSource,
       catalogLocalDataSource: _catalogLocalDataSource,
-      addProductQueueBox: _addProductQueueBox,
-      backgroundSyncService: _backgroundSyncService,
+      productEnqueuer: ProductJobEnqueuer(
+        jobStore: () => _syncRuntime?.jobStore,
+        logger: _logger,
+      ),
       getUserId: () => _authRepository.currentUserId ?? '',
     );
 
@@ -578,7 +577,6 @@ class ServiceLocator {
     _syncTrigger = SyncTrigger(
       hasPendingWork: () async =>
           _queueRepository.hasUnfinishedItems ||
-          anyQueueItemOutstanding(_addProductQueueBox.values) ||
           anyQueueItemOutstanding(_visitaQueueBox.values),
       hasLiveSession: _handOffSessionToWorker,
       scheduleImmediateSync: _backgroundSyncService.scheduleImmediateSync,
@@ -587,11 +585,13 @@ class ServiceLocator {
   }
 
   /// Arma y arranca el motor nuevo (SYNC-22, mobile#65): almacén sobre Hive,
-  /// transporte (datos y fotos), sesión y conectividad. Nadie encola todavía:
-  /// el tráfico sigue por la cola vieja hasta #33, #34 y #42.
+  /// transporte (datos y fotos), sesión y conectividad. Hoy encolan los
+  /// productos agregados a un reporte (#33); visitas y reportes siguen por la
+  /// cola vieja hasta #34 y #42.
   ///
-  /// Si algo falla, la app sigue con la cola vieja y no se detiene el arranque:
-  /// el motor nuevo todavía no lleva ningún trabajo del piletero.
+  /// Si algo falla, no se detiene el arranque: la app sigue con la cola vieja
+  /// para reportes y visitas, y agregar un producto avisa que no se pudo
+  /// guardar (nada se pierde en silencio).
   Future<void> _startSyncRuntime() async {
     if (_syncRuntime != null) return;
     try {

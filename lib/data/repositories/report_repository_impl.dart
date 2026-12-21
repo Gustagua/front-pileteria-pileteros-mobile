@@ -1,13 +1,11 @@
 import 'package:gustagua_core/gustagua_core.dart';
-import 'package:hive/hive.dart';
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/report_repository.dart';
 import '../../domain/repositories/queue_repository.dart';
 import '../../infra/logging/console_logger.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
-import '../../infra/sync/background_sync_service.dart';
-import '../../infra/sync/queue/models/add_product_queue_item.dart';
+import '../../infra/sync/jobs/product_job_enqueuer.dart';
 import '../datasources/catalog_datasource.dart';
 import '../datasources/report_datasource.dart';
 import '../services/report_submission.dart';
@@ -24,16 +22,14 @@ class ReportRepositoryImpl implements ReportRepository {
     required ReportLocalDataSource localDataSource,
     required QueueRepository queueRepository,
     required CatalogLocalDataSource catalogLocalDataSource,
-    required Box<AddProductQueueItem> addProductQueueBox,
-    required BackgroundSyncService backgroundSyncService,
+    required ProductJobEnqueuer productEnqueuer,
     required String Function() getUserId,
     ReportRemoteDataSource? remoteDataSource,
   })  : _localDataSource = localDataSource,
         _remoteDataSource = remoteDataSource,
         _queueRepository = queueRepository,
         _catalogLocalDataSource = catalogLocalDataSource,
-        _addProductQueueBox = addProductQueueBox,
-        _backgroundSyncService = backgroundSyncService,
+        _productEnqueuer = productEnqueuer,
         _getUserId = getUserId;
 
   final _logger = ConsoleLogger(tag: 'ReportRepo');
@@ -41,8 +37,7 @@ class ReportRepositoryImpl implements ReportRepository {
   final ReportRemoteDataSource? _remoteDataSource;
   final QueueRepository _queueRepository;
   final CatalogLocalDataSource _catalogLocalDataSource;
-  final Box<AddProductQueueItem> _addProductQueueBox;
-  final BackgroundSyncService _backgroundSyncService;
+  final ProductJobEnqueuer _productEnqueuer;
   final String Function() _getUserId;
 
   // Cache de catálogos para resolver nombres (lazy load)
@@ -796,30 +791,9 @@ class ReportRepositoryImpl implements ReportRepository {
         );
       }
 
-      // Crear item de cola
-      final queueItem = AddProductQueueItem.create(
-        reporteId: data.reporteId,
-        itemId: data.itemId,
-        cantidadUsada: data.cantidadUsada,
-        nombreSnapshot: data.nombreSnapshot,
-        marcaSnapshot: data.marcaSnapshot,
-        pileteroId: userId,
-      );
-
-      // Guardar en la cola
-      await _addProductQueueBox.put(queueItem.clientLocalId, queueItem);
-
-      _logger.info('Producto encolado para agregar a reporte', ctx: {
-        'clientLocalId': queueItem.clientLocalId,
-        'reporteId': data.reporteId,
-        'itemId': data.itemId,
-      });
-
-      // Programar sincronización inmediata
-      await _backgroundSyncService.scheduleImmediateSync();
-      _logger.debug('Scheduled immediate sync for add_product queue');
-
-      return const Result.success(null);
+      // Cola nueva: el motor lo envía con su reintento y su clave de
+      // idempotencia (SYNC-25). La cola vieja de productos ya no se escribe.
+      return _productEnqueuer.enqueue(data, ownerId: userId);
     } catch (e, st) {
       _logger.error('Error in addProductToReport',
           exception: e, stackTrace: st);

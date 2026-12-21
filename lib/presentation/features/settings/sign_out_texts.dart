@@ -16,26 +16,29 @@ const String signOutConfirmBody = '¿Estás seguro de cerrar sesión?';
 
 /// Cuando no se pudo saber si queda algo sin enviar.
 const String signOutUnknownBody =
-    'No pudimos revisar si te quedan reportes o fotos sin enviar. '
+    'No pudimos revisar si te quedan reportes, fotos o productos sin enviar. '
     'Probá de nuevo en un momento.';
 
 /// Cuando la sesión no se pudo cerrar y sigue abierta.
 const String signOutFailedBody =
     'No se pudo cerrar la sesión. Probá de nuevo.';
 
-/// Cuántos hay, en lenguaje llano: «2 reportes y 5 fotos».
+/// Cuántos hay, en lenguaje llano: «2 reportes y 5 fotos» o «2 reportes, 5
+/// fotos y 1 producto».
 String describePending(PendingUploads pending) {
   final parts = <String>[
     if (pending.reports > 0)
       pending.reports == 1 ? '1 reporte' : '${pending.reports} reportes',
     if (pending.photos > 0)
       pending.photos == 1 ? '1 foto' : '${pending.photos} fotos',
+    if (pending.products > 0)
+      pending.products == 1 ? '1 producto' : '${pending.products} productos',
   ];
   if (parts.length < 2) return parts.join();
-  return '${parts.first} y ${parts.last}';
+  return '${parts.take(parts.length - 1).join(', ')} y ${parts.last}';
 }
 
-/// Texto del aviso cuando quedan reportes o fotos sin enviar: cuántos son y qué
+/// Texto del aviso cuando quedan reportes, fotos o productos sin enviar: cuántos son y qué
 /// hacer. No dice que se pierdan: no se pierden, quedan esperando.
 String signOutBlockedBody(PendingUploads pending) {
   final buffer = StringBuffer(

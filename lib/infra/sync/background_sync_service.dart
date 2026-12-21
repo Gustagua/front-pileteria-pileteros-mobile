@@ -28,7 +28,6 @@ import 'queue/models/stock_usage_queue_item.dart';
 import 'queue/models/notification_retry_item.dart';
 import 'queue/queue_orchestrator.dart';
 import 'queue/queue_status.dart';
-import 'queue/processors/add_product_processor.dart';
 import 'queue/processors/report_processor.dart';
 import 'queue/processors/visita_processor.dart';
 import 'queue/processors/stock_usage_processor.dart';
@@ -361,7 +360,9 @@ Future<bool> _processReportUploadTask(
         imageUploadRepository: imageUploadRepository,
         logger: logger,
       ),
-      AddProductProcessor(supabase: supabase, logger: logger),
+      // Los productos agregados ya no se registran acá: salen por el motor
+      // nuevo (SYNC-25, mobile#33), en la misma versión que dejó de escribirse
+      // su cola vieja. Registrarlo otra vez los enviaría por dos vías.
       VisitaProcessor(supabase: supabase, logger: logger),
       StockUsageProcessor(supabase: supabase, logger: logger),
       NotificationProcessor(supabase: supabase, logger: logger),
