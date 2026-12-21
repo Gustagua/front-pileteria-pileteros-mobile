@@ -39,7 +39,20 @@ Además, `warningLeadSeconds` (5 s) antes del vencimiento, el nativo manda `endi
 - **`release` es idempotente**: sin prórroga en curso, o ya vencida, no hace nada.
 - El pedido hay que hacerlo con la app ya en segundo plano (`AppLifecycleState.paused`): en pantalla iOS no corre la cuenta regresiva.
 
-Lo que queda para M-38b: pedir la prórroga al salir (con el estado del motor), enviar primero los datos pendientes y después la foto, dejar el trabajo `pendiente` al recibir `ending`, y soltar al volver a la app.
+## Al salir con el motor (M-38b)
+
+`SyncRuntime(backgroundGrace:)` (solo iOS: `ServiceLocator._startSyncRuntime`) crea un `SyncExitGrace` (`lib/infra/sync/runtime/sync_exit_grace.dart`) que coordina el motor con la prórroga:
+
+1. **Salir** (`AppLifecycleState.paused` → `SyncRuntime.appPaused()`): cuenta lo pendiente del usuario; si hay algo, `BackgroundGrace.request(remainingPhotos:)`. Después dispara un ciclo y espera a que no quede nada corriendo. Con una foto ya en el aire, un dato nuevo sale antes que la foto siguiente (el motor mira el carril de datos en cada vuelta; ver `carriles_test` y `corte_limpio_test` del paquete). Cada vez que baja lo que falta, el aviso nativo recibe la cuenta nueva (`updateRemaining`). Al terminar, `release(remainingPhotos:)` con las fotos que quedaron.
+2. **«Ya casi» (`ending`) o «venció» (`expired`)**: `SyncEngine.interrupt()`. El trabajo que viaja vuelve a `pendiente` sin gastar un intento (nunca queda `en vuelo`), no sale ningún trabajo más y los disparos no arrancan ciclos hasta volver. El envío cortado no se espera: si el transporte todavía lo estaba subiendo, su resultado se ignora; si llegó a terminar en el servidor, el próximo envío recibe «ya estaba» (lo peor es repetir una foto). Cuando el aviso llega `expired` sin `ending` (Dart ocupado), el corte es el mismo.
+3. **Volver** (`SyncRuntime.appResumed()`): `SyncEngine.resume()` antes del disparo «volvió a primer plano», y se suelta la prórroga sin aviso. Un `ending` que llegue después de volver no corta nada.
+4. **Si el sistema no da la prórroga** (o no es iOS): salir es lo de siempre, sin corte.
+
+Tests: `test/infra/sync/runtime/sync_exit_grace_test.dart` (motor real con dobles) y `packages/sync_engine/test/engine/corte_limpio_test.dart` (el corte del motor).
+
+## Pantalla encendida en «Sincronización»
+
+`SyncView` va envuelta en `KeepScreenOn` (`lib/presentation/widgets/keep_screen_on.dart`), que pide la pantalla encendida a `ScreenAwake` (`lib/infra/screen/screen_awake.dart`, cuenta de pedidos: dos pantallas no se pisan) mientras está abierta. Son unas líneas nativas, sin plugin (sync-mobile.md §5.14): Android `FLAG_KEEP_SCREEN_ON` en `MainActivity.kt` e iOS `isIdleTimerDisabled` en `AppDelegate.swift`, canal `com.gustagua.gpg/keep_screen_on` (`enable`/`disable`). Si la plataforma falla, la pantalla se apaga sola como siempre y queda en el log.
 
 ## Prueba en un teléfono (pendiente)
 
@@ -49,4 +62,6 @@ El código nativo no se puede compilar ni probar desde el entorno de desarrollo 
 2. Soltar con fotos pendientes estando en segundo plano: ¿aparece la notificación? Volver a la app: ¿se quita?
 3. Salir y volver varias veces: ¿nunca hay más de una notificación?
 4. Sin permiso de notificaciones: la app no falla.
-5. Medir cuánto dura la prórroga en la práctica (dato para decidir la fase 2, SYNC-34).
+5. Con la pantalla «Sincronización» abierta, ¿el teléfono deja de bloquearse solo? Al salir de ella, ¿vuelve a bloquearse?
+6. Con una foto grande en el aire, salir y esperar el vencimiento: ¿la foto queda `pendiente` y sube completa al volver? ¿Aparece **una** notificación «Quedan N fotos»?
+7. Medir cuánto dura la prórroga en la práctica (dato para decidir la fase 2, SYNC-34).

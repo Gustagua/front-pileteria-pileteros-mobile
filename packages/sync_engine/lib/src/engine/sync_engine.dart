@@ -64,6 +64,10 @@ import 'sync_outcome.dart';
 /// - **Una sesión que se abre despierta al motor**: el cambio de usuario
 ///   (`SessionPort.changes`) a un usuario con sesión dispara un ciclo.
 ///
+/// - **Se puede cortar limpio** ([interrupt]): lo que viaja en ese momento
+///   vuelve a `pending` sin gastar intento y no sale nada más hasta [resume].
+///   Es lo que hace la app cuando vence la prórroga de iOS al salir.
+///
 /// El motor no es dueño de los puertos que recibe: no los cierra al hacer
 /// [dispose].
 final class SyncEngine {
@@ -131,6 +135,12 @@ final class SyncEngine {
   SyncTriggerReason? _pending;
   bool _disposed = false;
   bool _recoveredAll = false;
+
+  /// Cortado por [interrupt]: no arranca ni sigue ningún ciclo hasta [resume].
+  bool _interrupted = false;
+
+  /// Se completa cuando [interrupt] corta el envío que está en el aire.
+  Completer<void>? _abortSend;
 
   DateTime? _throttledUntil;
   DateTime? _unauthorizedSince;
@@ -203,6 +213,32 @@ final class SyncEngine {
     }
     await settled;
   }
+
+  /// Corta limpio lo que está haciendo el motor, porque la app está por perder
+  /// el turno (venció la prórroga de iOS al salir).
+  ///
+  /// - El trabajo que viaja en este momento vuelve a `pending`, **sin gastar un
+  ///   intento**: no falló, lo cortamos nosotros. Nunca queda `inFlight`.
+  /// - No se toma ningún trabajo más, y los disparos que lleguen no arrancan
+  ///   ciclos, hasta que se llame a [resume].
+  /// - El envío cortado no se espera: si el transporte todavía lo estaba
+  ///   subiendo, su resultado se ignora. Si llegó a terminar en el servidor, el
+  ///   próximo envío del mismo trabajo recibe «ya estaba» (los envíos son
+  ///   idempotentes), así que lo peor que puede pasar es repetir una foto.
+  ///
+  /// Es síncrono; quien necesite saber cuándo terminó el corte espera
+  /// [settled]. Llamarlo dos veces no hace nada más.
+  void interrupt() {
+    if (_disposed) return;
+    _interrupted = true;
+    final abort = _abortSend;
+    if (abort != null && !abort.isCompleted) abort.complete();
+  }
+
+  /// La app volvió: el motor deja de estar cortado. No dispara un ciclo por sí
+  /// mismo: lo que estaba pendiente sale con el próximo disparo (volver a
+  /// primer plano lo es).
+  void resume() => _interrupted = false;
 
   /// Lo que la cola tiene ahora, para pintar la pantalla antes de que llegue
   /// el primer aviso.
@@ -331,7 +367,9 @@ final class SyncEngine {
   }
 
   Future<SyncOutcome> _start(SyncTriggerReason reason) async {
-    if (_disposed) return SyncOutcome(reason: reason, skipped: true);
+    if (_disposed || _interrupted) {
+      return SyncOutcome(reason: reason, skipped: true);
+    }
 
     // Un solo ciclo por vez: dos en paralelo se pisarían los trabajos en vuelo
     // y mandarían el mismo dos veces.
@@ -400,7 +438,7 @@ final class SyncEngine {
     DateTime? networkProbeAt;
     JobResult? failure;
     try {
-      while (!_disposed) {
+      while (!_disposed && !_interrupted) {
         // El dueño se lee en cada vuelta: si la sesión se cierra o cambia de
         // usuario a mitad del ciclo, no sale nada más con la sesión de otro.
         final owner = _session.currentUserId;
@@ -410,22 +448,45 @@ final class SyncEngine {
         }
         final job = await _claimNext(owner);
         if (job == null) break;
+        if (_interrupted) {
+          // Lo cortaron mientras se tomaba el trabajo: no llegó a salir.
+          await _store.markPending(job.id, countAttempt: false);
+          break;
+        }
 
-        final JobResult result;
+        final JobResult? sentResult;
+        final abort = _abortSend = Completer<void>();
         try {
           _startTransfer(job);
-          result = await _transport.send(
+          final sending = _transport.send(
             job,
             onProgress: (sent, total) => _advanceTransfer(job, sent, total),
           );
+          sentResult = await Future.any<JobResult?>([
+            sending,
+            abort.future.then<JobResult?>((_) => null),
+          ]);
+          if (sentResult == null) {
+            // Cortado: el envío sigue por su cuenta y su resultado ya no
+            // importa (ver [interrupt]); que reviente tampoco.
+            unawaited(sending.then<void>((_) {}, onError: (_) {}));
+          }
         } on Object {
           // Un adaptador que explota (un bug, un OOM) no deja el trabajo en
           // vuelo: un trabajo colgado es un reporte que no sube nunca más.
           _active = null;
           await _store.markPending(job.id, countAttempt: false);
           rethrow;
+        } finally {
+          if (identical(_abortSend, abort)) _abortSend = null;
         }
         _active = null;
+        if (sentResult == null) {
+          // El trabajo queda `pending`, no `inFlight`, y sin gastar intento.
+          await _store.markPending(job.id, countAttempt: false);
+          break;
+        }
+        final result = sentResult;
 
         switch (result) {
           case final JobDone done:

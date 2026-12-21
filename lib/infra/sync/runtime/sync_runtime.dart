@@ -13,7 +13,9 @@ import 'dart:async';
 import 'package:sync_engine/sync_engine.dart';
 
 import '../../logging/logger_port.dart';
+import '../background_grace/background_grace.dart';
 import 'enqueue_notifying_job_store.dart';
+import 'sync_exit_grace.dart';
 
 /// El motor armado, con sus disparadores conectados.
 ///
@@ -29,6 +31,11 @@ import 'enqueue_notifying_job_store.dart';
 /// almacén) y de [triggers]; los adaptadores de sesión y de conectividad los
 /// cierra quien los creó.
 ///
+/// El [BackgroundGrace] (opcional, solo iOS) es la prórroga al salir de la app:
+/// con él, [appPaused] pide la prórroga, manda primero los datos y, si está por
+/// vencer, corta limpio y deja el trabajo `pendiente` (M-38b). Sin él, salir es
+/// solo mandar ya lo que esperaba.
+///
 /// Garantías que vienen del motor y que acá solo se conservan: **un ciclo a la
 /// vez** aunque lleguen varios disparos juntos (el que llega durante un ciclo
 /// se anota y corre uno más al terminar), y un disparo sin trabajo pendiente
@@ -41,10 +48,12 @@ final class SyncRuntime {
     required ConnectivityPort connectivity,
     required SyncTriggerPort triggers,
     SyncProgressPort? progress,
+    BackgroundGrace? backgroundGrace,
     SyncClock clock = const SystemClock(),
     LoggerPort logger = const NullLogger(),
     Duration enqueueDebounce = const Duration(seconds: 2),
   }) : _triggers = triggers,
+       _session = session,
        _logger = logger,
        jobStore = EnqueueNotifyingJobStore(inner: store, triggers: triggers),
        _network = NetworkTriggerBridge(
@@ -61,9 +70,20 @@ final class SyncRuntime {
       enqueueDebounce: enqueueDebounce,
       onError: _onEngineError,
     );
+    if (backgroundGrace != null) {
+      _exit = SyncExitGrace(
+        engine: engine,
+        grace: backgroundGrace,
+        pendingWork: _pendingWork,
+        progress: progress,
+        logger: logger,
+      )..start();
+    }
   }
 
   final SyncTriggerPort _triggers;
+  final SessionPort _session;
+  SyncExitGrace? _exit;
   final LoggerPort _logger;
   final NetworkTriggerBridge _network;
   bool _started = false;
@@ -101,8 +121,12 @@ final class SyncRuntime {
   /// La app arrancó con sesión (también en frío, sin pasar por el login).
   void appStarted() => _triggers.fire(SyncTriggerReason.appStarted);
 
-  /// La app volvió a primer plano.
-  void appResumed() => _triggers.fire(SyncTriggerReason.appResumed);
+  /// La app volvió a primer plano. Si había salido con la prórroga de iOS, el
+  /// motor deja de estar cortado antes de que llegue el disparo.
+  void appResumed() {
+    _exit?.comeBack();
+    _triggers.fire(SyncTriggerReason.appResumed);
+  }
 
   /// El piletero inició sesión: lo pendiente de ese usuario sale ya.
   void sessionStarted() => _triggers.fire(SyncTriggerReason.sessionChanged);
@@ -110,13 +134,38 @@ final class SyncRuntime {
   /// La app pasa a segundo plano: lo que esperaba la ventana de 2 s para
   /// agruparse sale ya, porque después de irse la app puede no volver a tener
   /// turno. Devuelve cuando no queda ningún ciclo corriendo. Nunca lanza.
+  ///
+  /// En iOS, además, pide la prórroga: salen primero los datos pendientes, la
+  /// foto en curso sigue mientras alcance y, antes de que venza, el motor corta
+  /// y la foto queda `pendiente` (ver [SyncExitGrace]).
   Future<void> appPaused() async {
     if (_disposed) return;
     try {
-      await engine.flush();
+      final exit = _exit;
+      if (exit != null) {
+        await exit.leave();
+      } else {
+        await engine.flush();
+      }
     } on Object catch (error, stackTrace) {
       _onEngineError(error, stackTrace);
     }
+  }
+
+  /// Lo que falta enviar del usuario actual (para la prórroga al salir).
+  Future<PendingWork> _pendingWork() async {
+    final owner = _session.currentUserId;
+    if (owner == null) return const PendingWork();
+    var jobs = 0;
+    var photos = 0;
+    for (final job in await jobStore.list(ownerId: owner)) {
+      if (job.state != JobState.pending && job.state != JobState.inFlight) {
+        continue;
+      }
+      jobs++;
+      if (job.lane == JobLane.photos) photos++;
+    }
+    return PendingWork(jobs: jobs, photos: photos);
   }
 
   void _onEngineError(Object error, StackTrace stackTrace) {
@@ -133,6 +182,7 @@ final class SyncRuntime {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    await _exit?.dispose();
     await _network.dispose();
     await engine.dispose();
     _triggers.dispose();

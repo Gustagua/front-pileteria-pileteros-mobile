@@ -32,6 +32,26 @@ import FirebaseMessaging
       backgroundGrace = BackgroundGrace(messenger: registrar.messenger())
     }
 
+    // Pantalla «Sincronización»: sin bloqueo automático mientras se mira. Mismo
+    // canal que `MethodChannelScreenAwakeGateway` en Dart.
+    if let registrar = registrar(forPlugin: "KeepScreenOn") {
+      FlutterMethodChannel(
+        name: "com.gustagua.gpg/keep_screen_on",
+        binaryMessenger: registrar.messenger()
+      ).setMethodCallHandler { call, result in
+        switch call.method {
+        case "enable":
+          UIApplication.shared.isIdleTimerDisabled = true
+          result(nil)
+        case "disable":
+          UIApplication.shared.isIdleTimerDisabled = false
+          result(nil)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
+    }
+
     // Registrar callback de plugins para los isolates del worker.
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)

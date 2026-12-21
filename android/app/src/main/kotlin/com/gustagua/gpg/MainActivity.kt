@@ -1,6 +1,7 @@
 package com.gustagua.gpg
 
 import android.os.Bundle
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -14,6 +15,22 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "moveToBackground" -> result.success(moveTaskToBack(true))
+                    else -> result.notImplemented()
+                }
+            }
+
+        // Pantalla «Sincronización»: la pantalla no se apaga mientras se mira.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, KEEP_SCREEN_ON_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "enable" -> {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        result.success(null)
+                    }
+                    "disable" -> {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -38,5 +55,8 @@ class MainActivity : FlutterActivity() {
     companion object {
         /** Mismo valor que `PluginAppBackGateway.channel` en Dart. */
         const val CHANNEL = "com.gustagua.gpg/app_back"
+
+        /** Mismo valor que `MethodChannelScreenAwakeGateway.channelName` en Dart. */
+        const val KEEP_SCREEN_ON_CHANNEL = "com.gustagua.gpg/keep_screen_on"
     }
 }
