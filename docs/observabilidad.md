@@ -200,14 +200,13 @@ class ProcessUploadQueueUseCase {
 **Síntomas**: `report_upload_latency_ms` alto.
 
 **Diagnóstico**:
-1. Verificar tamaño de imágenes (compresión activa?)
+1. Verificar tamaño de imágenes (las fotos suben a calidad plena y sin tope de tamaño, ADR-006 y ADR-009)
 2. Revisar ancho de banda
 3. Verificar SignedUpload funcional
 
 **Mitigación**:
-1. Habilitar compresión de imágenes
-2. Reducir calidad si modo ahorro activo
-3. Verificar bucket de Cloudflare R2
+1. No recomprimir ni bajar la calidad en el teléfono (política de calidad plena); si el ancho de banda es el problema, esperar a una red mejor: la cola reintenta sola
+2. Verificar bucket de Cloudflare R2
 
 ### Problemas de Autenticación
 

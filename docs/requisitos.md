@@ -42,7 +42,7 @@
 | F10 | Cuenta del piletero primero | En listados, mostrar su cuenta asignada primero | Baja |
 | F11 | Precarga imágenes revisión | Worker prefetch para flujo de revisión | Media |
 | F12 | Filtros revisión | Mejoras en filtros de reportes | Baja |
-| F13 | Modo ahorro datos | Compresión, diferir cargas no críticas | Baja |
+| F13 | Modo ahorro datos | Diferir cargas no críticas (sin comprimir fotos: ver RNF12) | Baja |
 | F14 | Mejoras visuales | Hexa ID, fechas más grandes | Baja |
 | F15 | Visualizador fotos | Extensiones, capturador optimizado | Baja |
 | F18 | Refactor ReportForm | SRP + validaciones desacopladas | Media |
@@ -64,7 +64,7 @@
 | RNF9 | UX simple | Flujo lineal, pocos taps, validación amigable | < 5 taps nuevo reporte |
 | RNF10 | Multi-plataforma | Sin branch code divergente | Android + iOS |
 | RNF11 | Escalabilidad features | Añadir stock/notificaciones sin reescritura | Clean Architecture |
-| RNF12 | Consumo datos | Modo ahorro, compresión imágenes | Configurable |
+| RNF12 | Consumo datos | Modo ahorro (diferir cargas no críticas). Las fotos suben a calidad plena, sin recomprimir ni tope de tamaño en el teléfono (ADR-006 y ADR-009 de `docs-organizacion`); pasados 90 días el servidor conserva una foto por pileta y semana | Configurable (ahorro); fotos sin recomprimir |
 | RNF13 | Accesibilidad visual | Alto contraste adaptable | 4 temas |
 | RNF14 | Trazabilidad | Quién subió qué y cuándo, IDs determinísticos | `client_local_id` |
 
