@@ -301,8 +301,9 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
         const SizedBox(height: GustaguaSpacing.lg),
 
         // Error
-        if (viewModel.state == VisitaUiState.error &&
-            viewModel.errorMessage != null) ...[
+        if (viewModel.errorMessage != null &&
+            (viewModel.state == VisitaUiState.error ||
+                viewModel.hasVisitaActiva)) ...[
           Container(
             padding: const EdgeInsets.all(GustaguaSpacing.sm),
             decoration: BoxDecoration(

@@ -2,8 +2,9 @@
 //
 // Tests para QueuedVisitaRepository.
 //
-// Nota: Estos tests verifican el comportamiento del decorator offline,
-// que encola operaciones cuando el remoto falla y usa cache local.
+// Nota: Estos tests verifican el decorator de visitas (SYNC-24, mobile#34):
+// la entrada y la salida se encolan siempre en el motor nuevo, sin inserción
+// directa, y el cache local manda mientras el servidor no las confirme.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gustagua_core/gustagua_core.dart' show Ingreso, IngresoTipo, Visita;
@@ -14,8 +15,9 @@ import 'package:gpg/data/repositories/queued_visita_repository.dart';
 import 'package:gpg/domain/repositories/visita_repository.dart';
 import 'package:gpg/infra/cache/visita_state_cache.dart';
 import 'package:gpg/infra/logging/logger_port.dart';
-import 'package:gpg/infra/sync/queue/models/visita_queue_item.dart';
-import 'package:gpg/infra/sync/queue/queue_status.dart';
+import 'package:gpg/infra/sync/jobs/visita_job_enqueuer.dart';
+import 'package:sync_engine/sync_engine.dart';
+import 'package:sync_engine/testing.dart';
 
 // Mocks
 class MockVisitaRepository extends Mock implements VisitaRepository {}
@@ -67,22 +69,73 @@ class FakeBox<T> extends Fake implements Box<T> {
   }
 }
 
+/// Un almacén cuyo disco falla al guardar (`InMemoryJobStore` es `final`).
+final class _ThrowingStore implements JobStore {
+  @override
+  Future<SyncJob> enqueue(NewJob job) => throw StateError('disco lleno');
+
+  @override
+  Future<SyncJob?> get(String id) async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   group('[REPO] QueuedVisitaRepository', () {
     late MockVisitaRepository mockInner;
-    late FakeBox<VisitaQueueItem> fakeQueueBox;
+    late InMemoryJobStore store;
     late FakeBox<VisitaActiva> fakeCacheBox;
     late VisitaStateCache cache;
     late MockLoggerPort mockLogger;
     late QueuedVisitaRepository repository;
+    JobStore? Function() jobStore = () => null;
 
     const pileteroId = 'piletero-123';
     const cuentaId = 'cuenta-456';
     const cuentaNombre = 'Hotel Test';
 
+    QueuedVisitaRepository build({bool Function()? offline}) =>
+        QueuedVisitaRepository(
+          inner: mockInner,
+          enqueuer: VisitaJobEnqueuer(
+            jobStore: () => jobStore(),
+            isOffline: offline == null ? null : () async => offline(),
+            logger: mockLogger,
+          ),
+          localCache: cache,
+          logger: mockLogger,
+          getPileteroId: () => pileteroId,
+        );
+
+    Visita remota(String visitaId) => Visita(
+      id: visitaId,
+      entrada: Ingreso(
+        id: 'ingreso-$visitaId',
+        visitaId: visitaId,
+        pileteroId: pileteroId,
+        cuentaId: cuentaId,
+        tipo: IngresoTipo.entrada,
+        timestamp: DateTime(2025, 1, 20, 9, 0),
+      ),
+    );
+
+    Future<void> cachear(String visitaId) => cache.registrarEntrada(
+      visitaId: visitaId,
+      cuentaId: cuentaId,
+      cuentaNombre: cuentaNombre,
+      pileteroId: pileteroId,
+    );
+
+    Future<void> terminar(String jobId) async {
+      await store.claimReady(ownerId: pileteroId, now: DateTime.now());
+      await store.markDone(jobId, at: DateTime.now());
+    }
+
     setUp(() {
       mockInner = MockVisitaRepository();
-      fakeQueueBox = FakeBox<VisitaQueueItem>();
+      store = InMemoryJobStore();
+      jobStore = () => store;
       fakeCacheBox = FakeBox<VisitaActiva>();
       cache = VisitaStateCache(box: fakeCacheBox);
       mockLogger = MockLoggerPort();
@@ -91,200 +144,222 @@ void main() {
       when(() => mockLogger.debug(any(), ctx: any(named: 'ctx'))).thenReturn(null);
       when(() => mockLogger.info(any(), ctx: any(named: 'ctx'))).thenReturn(null);
       when(() => mockLogger.warn(any(), ctx: any(named: 'ctx'))).thenReturn(null);
-      when(() => mockLogger.error(any(), ctx: any(named: 'ctx'), exception: any(named: 'exception')))
-          .thenReturn(null);
+      when(() => mockLogger.error(
+            any(),
+            ctx: any(named: 'ctx'),
+            exception: any(named: 'exception'),
+            stackTrace: any(named: 'stackTrace'),
+          )).thenReturn(null);
 
-      repository = QueuedVisitaRepository(
-        inner: mockInner,
-        queueBox: fakeQueueBox,
-        localCache: cache,
-        logger: mockLogger,
-        getPileteroId: () => pileteroId,
-      );
+      repository = build();
     });
 
     group('getVisitaActiva', () {
       test('trust-but-verify: cache coincide con remoto → retorna remoto', () async {
-        // Arrange: cache local + remoto con mismo visitaId
-        await cache.registrarEntrada(
-          visitaId: 'visita-local',
-          cuentaId: cuentaId,
-          cuentaNombre: cuentaNombre,
-          pileteroId: pileteroId,
-        );
-        final remoteIngreso = Ingreso(
-          id: 'ingreso-1',
-          visitaId: 'visita-local',
-          pileteroId: pileteroId,
-          cuentaId: cuentaId,
-          tipo: IngresoTipo.entrada,
-          timestamp: DateTime(2025, 1, 20, 9, 0),
-        );
-        when(() => mockInner.getVisitaActiva(pileteroId)).thenAnswer(
-          (_) async => Visita(id: 'visita-local', entrada: remoteIngreso),
-        );
+        await cachear('visita-local');
+        when(() => mockInner.getVisitaActiva(pileteroId))
+            .thenAnswer((_) async => remota('visita-local'));
 
-        // Act
         final result = await repository.getVisitaActiva(pileteroId);
 
-        // Assert: usa el remoto y mantiene cache
         expect(result, isNotNull);
         expect(result!.id, equals('visita-local'));
         expect(cache.hasVisitaActiva, isTrue);
       });
 
       test('trust-but-verify: remoto no coincide → limpia cache fantasma', () async {
-        // Arrange: cache local pero remoto dice que ya no hay visita activa
-        await cache.registrarEntrada(
-          visitaId: 'visita-fantasma',
-          cuentaId: cuentaId,
-          cuentaNombre: cuentaNombre,
-          pileteroId: pileteroId,
-        );
+        await cachear('visita-fantasma');
         when(() => mockInner.getVisitaActiva(pileteroId))
             .thenAnswer((_) async => null);
 
-        // Act
         final result = await repository.getVisitaActiva(pileteroId);
 
-        // Assert
         expect(result, isNull);
         expect(cache.hasVisitaActiva, isFalse, reason: 'Cache debe limpiarse');
       });
 
-      test('cache fallback: remoto falla → usa cache (modo offline)', () async {
-        // Arrange
-        await cache.registrarEntrada(
-          visitaId: 'visita-offline',
+      test(
+          'la entrada todavía está en el motor: el servidor no la ve y el '
+          'cache NO es un fantasma', () async {
+        await repository.registrarEntrada(
+          visitaId: 'visita-nueva',
+          pileteroId: pileteroId,
           cuentaId: cuentaId,
           cuentaNombre: cuentaNombre,
-          pileteroId: pileteroId,
+          timestamp: DateTime(2025, 1, 20, 9, 0),
         );
+        when(() => mockInner.getVisitaActiva(pileteroId))
+            .thenAnswer((_) async => null);
+
+        final result = await repository.getVisitaActiva(pileteroId);
+
+        expect(result?.id, equals('visita-nueva'));
+        expect(cache.hasVisitaActiva, isTrue);
+      });
+
+      test('la entrada ya se confirmó y el servidor no la ve: sí es un '
+          'fantasma (la cerró un supervisor)', () async {
+        await repository.registrarEntrada(
+          visitaId: 'visita-nueva',
+          pileteroId: pileteroId,
+          cuentaId: cuentaId,
+          timestamp: DateTime(2025, 1, 20, 9, 0),
+        );
+        await terminar(visitEntryJobId('visita-nueva'));
+        when(() => mockInner.getVisitaActiva(pileteroId))
+            .thenAnswer((_) async => null);
+
+        final result = await repository.getVisitaActiva(pileteroId);
+
+        expect(result, isNull);
+        expect(cache.hasVisitaActiva, isFalse);
+      });
+
+      test('el servidor ve otra visita abierta y la entrada nueva sigue en el '
+          'motor: manda el cache', () async {
+        await repository.registrarEntrada(
+          visitaId: 'visita-nueva',
+          pileteroId: pileteroId,
+          cuentaId: cuentaId,
+          timestamp: DateTime(2025, 1, 20, 9, 0),
+        );
+        when(() => mockInner.getVisitaActiva(pileteroId))
+            .thenAnswer((_) async => remota('visita-vieja'));
+
+        final result = await repository.getVisitaActiva(pileteroId);
+
+        expect(result?.id, equals('visita-nueva'));
+        expect(cache.hasVisitaActiva, isTrue);
+      });
+
+      test('cache fallback: remoto falla → usa cache (modo offline)', () async {
+        await cachear('visita-offline');
         when(() => mockInner.getVisitaActiva(pileteroId))
             .thenThrow(Exception('Network error'));
 
-        // Act
         final result = await repository.getVisitaActiva(pileteroId);
 
-        // Assert: en offline, confiar en cache
         expect(result, isNotNull);
         expect(result!.id, equals('visita-offline'));
         expect(result.entrada.registradoOffline, isTrue);
       });
 
       test('consulta remoto si cache está vacío', () async {
-        // Arrange
         when(() => mockInner.getVisitaActiva(pileteroId))
             .thenAnswer((_) async => null);
 
-        // Act
         final result = await repository.getVisitaActiva(pileteroId);
 
-        // Assert
         expect(result, isNull);
         verify(() => mockInner.getVisitaActiva(pileteroId)).called(1);
       });
 
       test('retorna null si remoto falla y no hay cache', () async {
-        // Arrange
         when(() => mockInner.getVisitaActiva(pileteroId))
             .thenThrow(Exception('Network error'));
 
-        // Act
         final result = await repository.getVisitaActiva(pileteroId);
 
-        // Assert
         expect(result, isNull);
+      });
+
+      test('ya salió pero la salida todavía está en el motor: el servidor la '
+          've abierta y no se muestra otra vez como activa', () async {
+        await repository.registrarEntrada(
+          visitaId: 'visita-1',
+          pileteroId: pileteroId,
+          cuentaId: cuentaId,
+          timestamp: DateTime(2025, 1, 20, 9, 0),
+        );
+        await repository.registrarSalida(
+          visitaId: 'visita-1',
+          pileteroId: pileteroId,
+          timestamp: DateTime(2025, 1, 20, 10, 0),
+        );
+        when(() => mockInner.getVisitaActiva(pileteroId))
+            .thenAnswer((_) async => remota('visita-1'));
+
+        final result = await repository.getVisitaActiva(pileteroId);
+
+        expect(result, isNull);
+      });
+
+      test('la salida ya se confirmó: lo que diga el servidor se respeta',
+          () async {
+        await repository.registrarEntrada(
+          visitaId: 'visita-1',
+          pileteroId: pileteroId,
+          cuentaId: cuentaId,
+          timestamp: DateTime(2025, 1, 20, 9, 0),
+        );
+        await repository.registrarSalida(
+          visitaId: 'visita-1',
+          pileteroId: pileteroId,
+          timestamp: DateTime(2025, 1, 20, 10, 0),
+        );
+        await terminar(visitEntryJobId('visita-1'));
+        await terminar(visitExitJobId('visita-1'));
+        when(() => mockInner.getVisitaActiva(pileteroId))
+            .thenAnswer((_) async => remota('visita-1'));
+
+        final result = await repository.getVisitaActiva(pileteroId);
+
+        expect(result?.id, equals('visita-1'));
       });
     });
 
     group('registrarEntrada', () {
-      test('registra en remoto si está disponible y actualiza cache', () async {
-        // Arrange
-        final remoteIngreso = Ingreso(
-          id: 'ingreso-new',
-          visitaId: 'visita-new',
-          pileteroId: pileteroId,
-          cuentaId: cuentaId,
-          tipo: IngresoTipo.entrada,
-          timestamp: DateTime(2025, 1, 20, 9, 0),
-        );
-        
-        when(() => mockInner.registrarEntrada(
-          visitaId: any(named: 'visitaId'),
-          pileteroId: any(named: 'pileteroId'),
-          cuentaId: any(named: 'cuentaId'),
-          timestamp: any(named: 'timestamp'),
-          latitud: any(named: 'latitud'),
-          longitud: any(named: 'longitud'),
-        )).thenAnswer((_) async => remoteIngreso);
-
-        // Act
+      test('encola en el motor, actualiza el cache y NO inserta directo',
+          () async {
         final result = await repository.registrarEntrada(
           visitaId: 'visita-new',
           pileteroId: pileteroId,
           cuentaId: cuentaId,
-          timestamp: DateTime(2025, 1, 20, 9, 0),
+          cuentaNombre: cuentaNombre,
+          timestamp: DateTime.utc(2025, 1, 20, 9, 0),
         );
 
-        // Assert
-        expect(result.id, equals('ingreso-new'));
+        expect(result.tipo, equals(IngresoTipo.entrada));
+        expect(result.visitaId, equals('visita-new'));
         expect(result.registradoOffline, isFalse);
-        
-        // Cache debería tener la visita
         expect(cache.hasVisitaActiva, isTrue);
-        
-        // No debería haber encolado nada
-        expect(fakeQueueBox.isEmpty, isTrue);
+        expect(cache.visitaActivaId, equals('visita-new'));
+        final job = (await store.list()).single;
+        expect(job.type, JobType.visitEntry);
+        expect(job.payload['p_visita_id'], 'visita-new');
+        verifyNever(() => mockInner.registrarEntrada(
+              visitaId: any(named: 'visitaId'),
+              pileteroId: any(named: 'pileteroId'),
+              cuentaId: any(named: 'cuentaId'),
+              timestamp: any(named: 'timestamp'),
+              latitud: any(named: 'latitud'),
+              longitud: any(named: 'longitud'),
+            ));
       });
 
-      test('encola para sync si remoto falla y retorna ingreso offline', () async {
-        // Arrange
-        when(() => mockInner.registrarEntrada(
-          visitaId: any(named: 'visitaId'),
-          pileteroId: any(named: 'pileteroId'),
-          cuentaId: any(named: 'cuentaId'),
-          timestamp: any(named: 'timestamp'),
-          latitud: any(named: 'latitud'),
-          longitud: any(named: 'longitud'),
-        )).thenThrow(Exception('Network error'));
+      test('D-17: sin señal conserva el identificador y la hora de la pantalla',
+          () async {
+        repository = build(offline: () => true);
+        final hora = DateTime.utc(2025, 1, 20, 9, 0);
 
-        // Act
         final result = await repository.registrarEntrada(
           visitaId: 'visita-offline',
           pileteroId: pileteroId,
           cuentaId: cuentaId,
-          timestamp: DateTime(2025, 1, 20, 9, 0),
+          timestamp: hora,
         );
 
-        // Assert
         expect(result.registradoOffline, isTrue);
-        expect(result.tipo, equals(IngresoTipo.entrada));
-        
-        // Cache debería tener la visita
-        expect(cache.hasVisitaActiva, isTrue);
         expect(cache.visitaActivaId, equals('visita-offline'));
-        
-        // Debería estar en la cola
-        expect(fakeQueueBox.length, equals(1));
-        final queueItem = fakeQueueBox.values.first;
-        expect(queueItem.tipo, equals('entrada'));
-        expect(queueItem.status, equals(QueueStatus.pending));
-        // T-16: mismo identificador y misma hora que registró la pantalla
-        expect(queueItem.visitaId, equals('visita-offline'));
-        expect(queueItem.timestamp, equals(DateTime(2025, 1, 20, 9, 0)));
+        final job = (await store.list()).single;
+        expect(job.payload['p_visita_id'], 'visita-offline');
+        expect(DateTime.parse(job.payload['p_timestamp']! as String), hora);
+        expect(job.payload['p_registrado_offline'], isTrue);
       });
 
       test('falla si ya hay visita activa', () async {
-        // Arrange: Ya hay entrada activa
-        await cache.registrarEntrada(
-          visitaId: 'visita-existente',
-          cuentaId: cuentaId,
-          cuentaNombre: cuentaNombre,
-          pileteroId: pileteroId,
-        );
+        await cachear('visita-existente');
 
-        // Act & Assert
         expect(
           () => repository.registrarEntrada(
             visitaId: 'visita-nueva',
@@ -294,114 +369,115 @@ void main() {
           ),
           throwsA(isA<StateError>()),
         );
+        expect(await store.list(), isEmpty);
+      });
+
+      test('si el motor no arrancó: avisa qué hacer y no deja la visita '
+          'abierta', () async {
+        jobStore = () => null;
+
+        await expectLater(
+          repository.registrarEntrada(
+            visitaId: 'visita-x',
+            pileteroId: pileteroId,
+            cuentaId: cuentaId,
+            timestamp: DateTime.now(),
+          ),
+          throwsA(
+            isA<VisitaNotSavedException>().having(
+              (e) => e.message,
+              'message',
+              visitEntryNotSavedMessage,
+            ),
+          ),
+        );
+        expect(cache.hasVisitaActiva, isFalse);
+      });
+
+      test('si el almacén falla al guardar: avisa y la visita no queda '
+          'abierta', () async {
+        jobStore = _ThrowingStore.new;
+
+        await expectLater(
+          repository.registrarEntrada(
+            visitaId: 'visita-x',
+            pileteroId: pileteroId,
+            cuentaId: cuentaId,
+            timestamp: DateTime.now(),
+          ),
+          throwsA(isA<VisitaNotSavedException>()),
+        );
+        expect(cache.hasVisitaActiva, isFalse);
+      });
+
+      test('el aviso al piletero sale del texto de la excepción', () {
+        expect(
+          const VisitaNotSavedException('Texto claro').toString(),
+          'Texto claro',
+        );
+      });
+
+      test('doble envío de la misma entrada: un solo trabajo', () async {
+        final first = repository.registrarEntrada(
+          visitaId: 'visita-1',
+          pileteroId: pileteroId,
+          cuentaId: cuentaId,
+          timestamp: DateTime.utc(2025, 1, 20, 9, 0),
+        );
+        await first;
+        // La segunda ya ve la visita activa: no encola nada más.
+        await expectLater(
+          repository.registrarEntrada(
+            visitaId: 'visita-1',
+            pileteroId: pileteroId,
+            cuentaId: cuentaId,
+            timestamp: DateTime.utc(2025, 1, 20, 9, 0),
+          ),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(await store.list(), hasLength(1));
       });
     });
 
     group('registrarSalida', () {
-      test('registra en remoto si está disponible y limpia cache', () async {
-        // Arrange: Hay una visita activa
-        await cache.registrarEntrada(
-          visitaId: 'visita-activa',
-          cuentaId: cuentaId,
-          cuentaNombre: cuentaNombre,
-          pileteroId: pileteroId,
-        );
-        
-        final remoteSalidaIngreso = Ingreso(
-          id: 'ingreso-salida',
-          visitaId: 'visita-activa',
-          pileteroId: pileteroId,
-          cuentaId: cuentaId,
-          tipo: IngresoTipo.salida,
-          timestamp: DateTime(2025, 1, 20, 17, 0),
-        );
-        
-        when(() => mockInner.registrarSalida(
-          visitaId: any(named: 'visitaId'),
-          pileteroId: any(named: 'pileteroId'),
-          timestamp: any(named: 'timestamp'),
-          latitud: any(named: 'latitud'),
-          longitud: any(named: 'longitud'),
-        )).thenAnswer((_) async => remoteSalidaIngreso);
+      test('encola en el motor, limpia el cache y NO inserta directo',
+          () async {
+        await cachear('visita-activa');
 
-        // Act
         final result = await repository.registrarSalida(
           visitaId: 'visita-activa',
           pileteroId: pileteroId,
-          timestamp: DateTime(2025, 1, 20, 17, 0),
+          timestamp: DateTime.utc(2025, 1, 20, 17, 0),
         );
 
-        // Assert
-        expect(result.id, equals('ingreso-salida'));
         expect(result.tipo, equals(IngresoTipo.salida));
         expect(result.registradoOffline, isFalse);
-        
-        // Cache debería estar vacío
         expect(cache.hasVisitaActiva, isFalse);
-        
-        // No debería haber encolado
-        expect(fakeQueueBox.isEmpty, isTrue);
-      });
-
-      test('encola para sync si remoto falla', () async {
-        // Arrange
-        await cache.registrarEntrada(
-          visitaId: 'visita-activa',
-          cuentaId: cuentaId,
-          cuentaNombre: cuentaNombre,
-          pileteroId: pileteroId,
+        final job = (await store.list()).single;
+        expect(job.type, JobType.visitExit);
+        expect(job.payload['p_visita_id'], 'visita-activa');
+        expect(job.payload['p_cuenta_id'], cuentaId);
+        expect(
+          DateTime.parse(job.payload['p_timestamp']! as String),
+          DateTime.utc(2025, 1, 20, 17, 0),
         );
-        
-        when(() => mockInner.registrarSalida(
-          visitaId: any(named: 'visitaId'),
-          pileteroId: any(named: 'pileteroId'),
-          timestamp: any(named: 'timestamp'),
-          latitud: any(named: 'latitud'),
-          longitud: any(named: 'longitud'),
-        )).thenThrow(Exception('Network error'));
-
-        // Act
-        final result = await repository.registrarSalida(
-          visitaId: 'visita-activa',
-          pileteroId: pileteroId,
-          timestamp: DateTime(2025, 1, 20, 17, 0),
-        );
-
-        // Assert
-        expect(result.registradoOffline, isTrue);
-        expect(result.tipo, equals(IngresoTipo.salida));
-        
-        // Cache debería estar vacío (optimista)
-        expect(cache.hasVisitaActiva, isFalse);
-        
-        // Debería estar en la cola
-        expect(fakeQueueBox.length, equals(1));
-        final queueItem = fakeQueueBox.values.first;
-        expect(queueItem.tipo, equals('salida'));
-        expect(queueItem.visitaId, equals('visita-activa'));
-        expect(queueItem.timestamp, equals(DateTime(2025, 1, 20, 17, 0)));
+        verifyNever(() => mockInner.registrarSalida(
+              visitaId: any(named: 'visitaId'),
+              pileteroId: any(named: 'pileteroId'),
+              timestamp: any(named: 'timestamp'),
+              latitud: any(named: 'latitud'),
+              longitud: any(named: 'longitud'),
+            ));
       });
 
       test(
-          'T-16: entrada y salida hechas sin señal llegan con el mismo '
-          'visitaId y la hora de la pantalla', () async {
-        when(() => mockInner.registrarEntrada(
-              visitaId: any(named: 'visitaId'),
-              pileteroId: any(named: 'pileteroId'),
-              cuentaId: any(named: 'cuentaId'),
-              timestamp: any(named: 'timestamp'),
-              latitud: any(named: 'latitud'),
-              longitud: any(named: 'longitud'),
-            )).thenThrow(Exception('Network error'));
-        when(() => mockInner.registrarSalida(
-              visitaId: any(named: 'visitaId'),
-              pileteroId: any(named: 'pileteroId'),
-              timestamp: any(named: 'timestamp'),
-              latitud: any(named: 'latitud'),
-              longitud: any(named: 'longitud'),
-            )).thenThrow(Exception('Network error'));
-        final horaEntrada = DateTime(2025, 1, 20, 9, 0);
-        final horaSalida = DateTime(2025, 1, 20, 9, 45);
+          'T-16 / D-18: entrada y salida hechas sin señal llegan con el mismo '
+          'visitaId, la hora de la pantalla y la salida espera a su entrada',
+          () async {
+        repository = build(offline: () => true);
+        final horaEntrada = DateTime.utc(2025, 1, 20, 9, 0);
+        final horaSalida = DateTime.utc(2025, 1, 20, 9, 45);
 
         await repository.registrarEntrada(
           visitaId: 'visita-pantalla',
@@ -415,19 +491,57 @@ void main() {
           timestamp: horaSalida,
         );
 
-        final items = fakeQueueBox.values.toList();
-        expect(items, hasLength(2));
-        final entrada = items.firstWhere((i) => i.isEntrada);
-        final salida = items.firstWhere((i) => i.isSalida);
-        expect(entrada.visitaId, equals('visita-pantalla'));
-        expect(salida.visitaId, equals('visita-pantalla'));
-        expect(entrada.timestamp, equals(horaEntrada));
-        expect(salida.timestamp, equals(horaSalida));
-        expect(entrada.toSupabaseMap()['visita_id'], equals('visita-pantalla'));
+        final jobs = await store.list();
+        expect(jobs, hasLength(2));
+        final entrada = jobs.firstWhere((j) => j.type == JobType.visitEntry);
+        final salida = jobs.firstWhere((j) => j.type == JobType.visitExit);
+        expect(entrada.payload['p_visita_id'], equals('visita-pantalla'));
+        expect(salida.payload['p_visita_id'], equals('visita-pantalla'));
+        expect(
+          DateTime.parse(entrada.payload['p_timestamp']! as String),
+          horaEntrada,
+        );
+        expect(
+          DateTime.parse(salida.payload['p_timestamp']! as String),
+          horaSalida,
+        );
+        expect(salida.dependsOn, [entrada.id]);
+        expect(salida.group, entrada.group);
+      });
+
+      test('si el motor no arrancó: avisa y la visita sigue abierta para '
+          'reintentar', () async {
+        await cachear('visita-activa');
+        jobStore = () => null;
+
+        await expectLater(
+          repository.registrarSalida(
+            visitaId: 'visita-activa',
+            pileteroId: pileteroId,
+            timestamp: DateTime.now(),
+          ),
+          throwsA(
+            isA<VisitaNotSavedException>().having(
+              (e) => e.message,
+              'message',
+              visitExitNotSavedMessage,
+            ),
+          ),
+        );
+        expect(cache.hasVisitaActiva, isTrue);
+
+        // Cuando el motor arranca, el mismo gesto funciona.
+        jobStore = () => store;
+        await repository.registrarSalida(
+          visitaId: 'visita-activa',
+          pileteroId: pileteroId,
+          timestamp: DateTime.now(),
+        );
+        expect(cache.hasVisitaActiva, isFalse);
+        expect(await store.list(), hasLength(1));
       });
 
       test('falla si no hay visita activa', () async {
-        // Act & Assert
         expect(
           () => repository.registrarSalida(
             visitaId: 'visita-inexistente',
@@ -439,15 +553,8 @@ void main() {
       });
 
       test('falla si visita activa no coincide', () async {
-        // Arrange
-        await cache.registrarEntrada(
-          visitaId: 'visita-A',
-          cuentaId: cuentaId,
-          cuentaNombre: cuentaNombre,
-          pileteroId: pileteroId,
-        );
+        await cachear('visita-A');
 
-        // Act & Assert
         expect(
           () => repository.registrarSalida(
             visitaId: 'visita-B', // Diferente
@@ -456,42 +563,35 @@ void main() {
           ),
           throwsA(isA<StateError>()),
         );
+        expect(await store.list(), isEmpty);
+      });
+
+      test('volver a entrar y salir: cada visita tiene sus dos trabajos',
+          () async {
+        for (final id in ['visita-1', 'visita-2']) {
+          await repository.registrarEntrada(
+            visitaId: id,
+            pileteroId: pileteroId,
+            cuentaId: cuentaId,
+            timestamp: DateTime.utc(2025, 1, 20, 9, 0),
+          );
+          await repository.registrarSalida(
+            visitaId: id,
+            pileteroId: pileteroId,
+            timestamp: DateTime.utc(2025, 1, 20, 10, 0),
+          );
+        }
+
+        final jobs = await store.list();
+        expect(jobs, hasLength(4));
+        expect(jobs.map((j) => j.group).toSet(), {'visita-1', 'visita-2'});
       });
     });
 
     group('utilidades', () {
-      test('pendingCount cuenta items pending y retrying', () async {
-        // Arrange
-        final item1 = VisitaQueueItem.entrada(
-          visitaId: 'visita-1',
-          timestamp: DateTime(2026, 1, 20, 9, 0),
-          pileteroId: pileteroId,
-          cuentaId: cuentaId,
-        );
-        final item2 = VisitaQueueItem.entrada(
-          visitaId: 'visita-2',
-          timestamp: DateTime(2026, 1, 20, 9, 0),
-          pileteroId: pileteroId,
-          cuentaId: 'otra-cuenta',
-        );
-        await fakeQueueBox.put(item1.clientLocalId, item1);
-        await fakeQueueBox.put(item2.clientLocalId, item2);
-
-        // Act & Assert
-        expect(repository.pendingCount, equals(2));
-        expect(repository.hasPending, isTrue);
-      });
-
       test('visitaActivaLocal retorna visita del cache', () async {
-        // Arrange
-        await cache.registrarEntrada(
-          visitaId: 'visita-local',
-          cuentaId: cuentaId,
-          cuentaNombre: cuentaNombre,
-          pileteroId: pileteroId,
-        );
+        await cachear('visita-local');
 
-        // Act & Assert
         expect(repository.hasVisitaActivaLocal, isTrue);
         expect(repository.visitaActivaLocal?.visitaId, equals('visita-local'));
       });

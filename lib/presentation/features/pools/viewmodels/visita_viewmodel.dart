@@ -228,7 +228,12 @@ class VisitaViewModel extends ChangeNotifier {
         'visitaId': _visitaId,
       });
       _errorMessage = 'Error al registrar salida: $e';
-      _state = VisitaUiState.error;
+      // Si la salida no se guardó, la visita sigue abierta: la tarjeta y el
+      // botón «Registrar Salida» tienen que seguir a la vista para reintentar.
+      // El aviso se muestra aparte, por [errorMessage].
+      _state = _visitaStateCache.visitaActivaId == _visitaId
+          ? VisitaUiState.visitaActiva
+          : VisitaUiState.error;
       notifyListeners();
       return false;
     }

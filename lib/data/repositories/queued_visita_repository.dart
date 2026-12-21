@@ -7,44 +7,45 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:gustagua_core/gustagua_core.dart' show Ingreso, IngresoTipo, Visita;
-import 'package:hive/hive.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/repositories/visita_repository.dart';
 import '../../infra/cache/visita_state_cache.dart';
 import '../../infra/logging/logger_port.dart';
-import '../../infra/sync/queue/models/visita_queue_item.dart';
-import '../../infra/sync/queue/queue_status.dart';
+import '../../infra/sync/jobs/visita_job_enqueuer.dart';
 
 /// Repositorio de visitas con soporte offline completo.
 ///
 /// Este decorator envuelve un [VisitaRepository] y añade:
 /// - Cache local de visita activa (ver estado sin conexión)
-/// - Cola para registro offline de entrada/salida
+/// - Registro de entrada/salida por el motor de sincronización nuevo
 /// - UI optimista (la UI refleja el cambio inmediatamente)
 ///
-/// Flujo offline:
-/// 1. Usuario hace check-in sin conexión
-/// 2. Se guarda en cache local + se encola para sync
+/// Flujo (SYNC-24, mobile#34):
+/// 1. El piletero hace check-in, con o sin conexión
+/// 2. Se encola en el motor (siempre; ya no hay inserción directa) y se guarda
+///    en el cache local
 /// 3. UI muestra visita activa desde cache
-/// 4. Cuando hay conexión, se sincroniza
-/// 5. Cache se actualiza con datos del servidor
+/// 4. El motor la envía en cuanto hay red, con reintento sin límite; la salida
+///    espera a su entrada
+/// 5. Mientras la entrada o la salida sigan sin confirmar, el cache manda sobre
+///    lo que diga el servidor
 class QueuedVisitaRepository implements VisitaRepository {
   QueuedVisitaRepository({
     required VisitaRepository inner,
-    required Box<VisitaQueueItem> queueBox,
+    required VisitaJobEnqueuer enqueuer,
     required VisitaStateCache localCache,
     required LoggerPort logger,
     required String Function() getPileteroId,
   })  : _inner = inner,
-        _queueBox = queueBox,
+        _enqueuer = enqueuer,
         _localCache = localCache,
         _logger = logger,
         _getPileteroId = getPileteroId;
 
   final VisitaRepository _inner;
-  final Box<VisitaQueueItem> _queueBox;
+  final VisitaJobEnqueuer _enqueuer;
   final VisitaStateCache _localCache;
   final LoggerPort _logger;
   // ignore: unused_field
@@ -67,6 +68,13 @@ class QueuedVisitaRepository implements VisitaRepository {
         try {
           final remote = await _inner.getVisitaActiva(pileteroId);
           if (remote == null || remote.id != cached.visitaId) {
+            // La entrada todavía está en el motor: el servidor aún no la
+            // tiene y eso no es un cache fantasma.
+            if (await _enqueuer.hasUnconfirmedEntry(cached.visitaId)) {
+              _logger.debug('Visita activa desde cache: entrada sin enviar',
+                  ctx: {'visitaId': cached.visitaId});
+              return _fromCache(cached);
+            }
             _logger.warn('Cache desincronizado con remoto; limpiando', ctx: {
               'cachedVisitaId': cached.visitaId,
               'remoteVisitaId': remote?.id,
@@ -175,7 +183,13 @@ class QueuedVisitaRepository implements VisitaRepository {
 
     // Si no hay cache, consultar remoto
     try {
-      return await _inner.getVisitaActiva(pileteroId);
+      final remote = await _inner.getVisitaActiva(pileteroId);
+      // Si el piletero ya salió y la salida todavía está en el motor, el
+      // servidor la ve abierta: no se muestra otra vez como activa.
+      if (remote != null && await _enqueuer.hasUnconfirmedExit(remote.id)) {
+        return null;
+      }
+      return remote;
     } catch (e) {
       _logger.warn('Error obteniendo visita activa remota, usando cache', ctx: {
         'error': e.toString(),
@@ -222,7 +236,7 @@ class QueuedVisitaRepository implements VisitaRepository {
       );
 
   // ===========================================================================
-  // Operaciones con soporte offline
+  // Operaciones (siempre por el motor de sincronización)
   // ===========================================================================
 
   @override
@@ -243,7 +257,7 @@ class QueuedVisitaRepository implements VisitaRepository {
       );
     }
 
-    _logger.info('registrarEntrada (queued)', ctx: {
+    _logger.info('registrarEntrada (motor)', ctx: {
       'visitaId': visitaId,
       'cuentaId': cuentaId,
     });
@@ -256,49 +270,32 @@ class QueuedVisitaRepository implements VisitaRepository {
       pileteroId: pileteroId,
     );
 
-    // 2. Intentar registrar en remoto
-    try {
-      final ingreso = await _inner.registrarEntrada(
-        visitaId: visitaId,
-        pileteroId: pileteroId,
-        cuentaId: cuentaId,
-        cuentaNombre: cuentaNombre,
-        timestamp: timestamp,
-        latitud: latitud,
-        longitud: longitud,
-      );
-
-      _logger.info('Entrada registrada exitosamente en servidor');
-      return ingreso;
-    } catch (e) {
-      _logger.warn('Error registrando entrada, encolando para sync', ctx: {
-        'error': e.toString(),
-      });
-
-      // 3. Encolar para sync posterior
-      final queueItem = VisitaQueueItem.entrada(
-        visitaId: visitaId,
-        pileteroId: pileteroId,
-        cuentaId: cuentaId,
-        timestamp: timestamp,
-        latitud: latitud,
-        longitud: longitud,
-      );
-      await _queueBox.put(queueItem.clientLocalId, queueItem);
-
-      // Retornar ingreso sintético
-      return Ingreso(
-        id: _uuid.v4(),
-        visitaId: visitaId,
-        pileteroId: pileteroId,
-        cuentaId: cuentaId,
-        tipo: IngresoTipo.entrada,
-        timestamp: timestamp,
-        latitud: latitud,
-        longitud: longitud,
-        registradoOffline: true,
-      );
+    // 2. Encolar en el motor, con el identificador y la hora de la pantalla.
+    //    Si no se pudo guardar, la visita no queda abierta en el teléfono.
+    final result = await _enqueuer.enqueueEntry(
+      visitaId: visitaId,
+      ownerId: pileteroId,
+      cuentaId: cuentaId,
+      timestamp: timestamp,
+      latitud: latitud,
+      longitud: longitud,
+    );
+    if (result.isFailure) {
+      await _localCache.registrarSalida();
+      throw VisitaNotSavedException(result.error.message);
     }
+
+    return Ingreso(
+      id: _uuid.v4(),
+      visitaId: visitaId,
+      pileteroId: pileteroId,
+      cuentaId: cuentaId,
+      tipo: IngresoTipo.entrada,
+      timestamp: timestamp,
+      latitud: latitud,
+      longitud: longitud,
+      registradoOffline: result.value,
+    );
   }
 
   @override
@@ -320,76 +317,65 @@ class QueuedVisitaRepository implements VisitaRepository {
 
     final cuentaId = _localCache.cuentaActivaId!;
 
-    _logger.info('registrarSalida (queued)', ctx: {
+    _logger.info('registrarSalida (motor)', ctx: {
       'visitaId': visitaId,
       'cuentaId': cuentaId,
     });
 
-    // 1. Limpiar cache local (UI optimista)
-    final visitaAnterior = await _localCache.registrarSalida();
-
-    // 2. Intentar registrar en remoto
-    try {
-      final ingreso = await _inner.registrarSalida(
-        visitaId: visitaId,
-        pileteroId: pileteroId,
-        timestamp: timestamp,
-        latitud: latitud,
-        longitud: longitud,
-      );
-
-      _logger.info('Salida registrada exitosamente en servidor', ctx: {
-        'duracion': visitaAnterior?.duracionFormateada,
-      });
-      return ingreso;
-    } catch (e) {
-      _logger.warn('Error registrando salida, encolando para sync', ctx: {
-        'error': e.toString(),
-      });
-
-      // 3. Encolar para sync posterior
-      final queueItem = VisitaQueueItem.salida(
-        visitaId: visitaId,
-        pileteroId: pileteroId,
-        cuentaId: cuentaId,
-        timestamp: timestamp,
-        latitud: latitud,
-        longitud: longitud,
-      );
-      await _queueBox.put(queueItem.clientLocalId, queueItem);
-
-      // Retornar ingreso sintético
-      return Ingreso(
-        id: _uuid.v4(),
-        visitaId: visitaId,
-        pileteroId: pileteroId,
-        cuentaId: cuentaId,
-        tipo: IngresoTipo.salida,
-        timestamp: timestamp,
-        latitud: latitud,
-        longitud: longitud,
-        registradoOffline: true,
-      );
+    // 1. Encolar en el motor. Si no se pudo guardar, la visita sigue abierta y
+    //    el piletero puede volver a intentar (encolar dos veces es inocuo).
+    final result = await _enqueuer.enqueueExit(
+      visitaId: visitaId,
+      ownerId: pileteroId,
+      cuentaId: cuentaId,
+      timestamp: timestamp,
+      latitud: latitud,
+      longitud: longitud,
+    );
+    if (result.isFailure) {
+      throw VisitaNotSavedException(result.error.message);
     }
+
+    // 2. Limpiar cache local (UI optimista)
+    final visitaAnterior = await _localCache.registrarSalida();
+    _logger.info('Salida encolada', ctx: {
+      'duracion': visitaAnterior?.duracionFormateada,
+    });
+
+    return Ingreso(
+      id: _uuid.v4(),
+      visitaId: visitaId,
+      pileteroId: pileteroId,
+      cuentaId: cuentaId,
+      tipo: IngresoTipo.salida,
+      timestamp: timestamp,
+      latitud: latitud,
+      longitud: longitud,
+      registradoOffline: result.value,
+    );
   }
 
   // ===========================================================================
-  // Utilidades de cola
+  // Utilidades
   // ===========================================================================
-
-  /// Número de operaciones pendientes en la cola.
-  int get pendingCount => _queueBox.values
-      .where((item) =>
-          item.status == QueueStatus.pending ||
-          item.status == QueueStatus.retrying)
-      .length;
-
-  /// Verifica si hay operaciones pendientes.
-  bool get hasPending => pendingCount > 0;
 
   /// Obtiene la visita activa desde el cache local (sin consultar remoto).
   VisitaActiva? get visitaActivaLocal => _localCache.visitaActiva;
 
   /// Verifica si hay visita activa en cache local.
   bool get hasVisitaActivaLocal => _localCache.hasVisitaActiva;
+
+  /// La visita activa tal como la dice el cache local.
+  Visita _fromCache(VisitaActiva cached) => Visita(
+        id: cached.visitaId,
+        entrada: Ingreso(
+          id: cached.visitaId,
+          visitaId: cached.visitaId,
+          pileteroId: cached.pileteroId,
+          cuentaId: cached.cuentaId,
+          tipo: IngresoTipo.entrada,
+          timestamp: cached.entradaTimestamp,
+          registradoOffline: true,
+        ),
+      );
 }

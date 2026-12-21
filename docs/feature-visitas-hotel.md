@@ -259,7 +259,7 @@ Esta feature utiliza el sistema de colas modular documentado en:
 
 **Resumen**: Se usa un `QueueOrchestrator` con processors separados por tipo:
 - `ReportProcessor` (prioridad 1) - Reportes de piscinas
-- `VisitaProcessor` (prioridad 2) - Entradas/salidas de hoteles
+- `VisitaProcessor` (prioridad 2) - Entradas/salidas de hoteles. **Retirado** (mobile#34): hoy salen por el motor nuevo, ver [`cambio-de-via-visitas.md`](./cambio-de-via-visitas.md).
 - `NotificationProcessor` (prioridad 3) - Retry de notificaciones fallidas
 
 Cada cola tiene su propio Hive box y TypeId. El orchestrator procesa en orden de prioridad.

@@ -4,6 +4,17 @@
 
 import 'package:gustagua_core/gustagua_core.dart' show Ingreso, Visita;
 
+/// La entrada o la salida no se pudo guardar en el teléfono: no quedó
+/// registrada y no se muestra como hecha. [message] dice qué pasó y qué hacer.
+class VisitaNotSavedException implements Exception {
+  const VisitaNotSavedException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Repositorio para gestionar visitas del piletero.
 ///
 /// Las visitas representan el registro de entrada/salida a una cuenta (hotel).
