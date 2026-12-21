@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
-import 'package:gustagua_ui/gustagua_ui.dart';
 
 import '../../../../core/service_locator.dart';
 import '../../../../domain/repositories/report_repository.dart';
 import '../../../../infra/logging/console_logger.dart';
 import '../../../widgets/product_selector.dart';
+import '../widgets/report_detail_items.dart';
+import '../widgets/report_detail_sections.dart';
 import '../widgets/report_image_gallery.dart';
 
 /// Vista de detalle de un reporte existente (solo lectura).
@@ -260,413 +261,43 @@ class _ReportDetailViewState extends State<ReportDetailView> {
   // ══════════════════════════════════════════════════════════════════════════
 
   Widget _buildDetailsSection(ThemeData theme) {
+    final canAdd = _addProductPermission?.canAdd ?? false;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildInfoCard(theme),
+        ReportDetailInfoCard(reporte: _reporte),
         const SizedBox(height: 12),
-        _buildEstadoPiscinaCard(theme),
+        ReportDetailEstadoCard(reporte: _reporte),
         const SizedBox(height: 12),
-        _buildMedicionesCard(theme),
+        ReportDetailMedicionesCard(reporte: _reporte),
         if (_reporte.tieneTareas) ...[
           const SizedBox(height: 12),
-          _buildTareasCard(theme),
+          ReportDetailTareasCard(reporte: _reporte, tareasMap: _tareasMap),
         ],
         if (_reporte.observaciones?.isNotEmpty ?? false) ...[
           const SizedBox(height: 12),
-          _buildObservacionesCard(theme),
+          ReportDetailObservacionesCard(reporte: _reporte),
         ],
         // Mostrar productos si hay items O si se pueden agregar
-        if (_reporte.tieneItems || (_addProductPermission?.canAdd ?? false)) ...[
+        if (_reporte.tieneItems || canAdd) ...[
           const SizedBox(height: 12),
-          _buildProductosCard(theme),
+          ReportDetailProductosCard(
+            reporte: _reporte,
+            itemsMap: _itemsMap,
+            marcasMap: _marcasMap,
+            unidadesMap: _unidadesMap,
+            canAdd: canAdd,
+            hoursLeft: _addProductPermission?.hoursRemaining,
+            isCheckingPermission: _checkingPermission,
+            isAddingProduct: _addingProduct,
+            onAddProduct: _showAddProductDialog,
+          ),
         ],
         const SizedBox(height: 12),
-        _buildRevisionCard(theme),
+        ReportDetailRevisionCard(reporte: _reporte),
         const SizedBox(height: 24),
       ],
-    );
-  }
-
-  Widget _buildInfoCard(ThemeData theme) {
-    final hotelNombre = _reporte.cuentaNombre ?? 'Hotel desconocido';
-    final piscinaNombre = _reporte.piscinaNombre ?? 'Piscina #${_reporte.piscinaId}';
-    final pileteroNombre = _reporte.pileteroNombre ?? 'Piletero';
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Hotel y piscina
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(Icons.hotel, color: theme.colorScheme.primary, size: 24),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        hotelNombre,
-                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        piscinaNombre,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Divider(color: theme.dividerColor),
-            const SizedBox(height: 12),
-
-            // Fecha y hora
-            _buildInfoRow(theme, Icons.calendar_today, 'Fecha', _formatFullDate(_reporte.realizadoEn)),
-            const SizedBox(height: 8),
-            _buildInfoRow(theme, Icons.access_time, 'Hora', _formatTime(_reporte.realizadoEn)),
-            const SizedBox(height: 8),
-            _buildInfoRow(theme, Icons.person, 'Piletero', pileteroNombre),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMedicionesCard(ThemeData theme) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.science, color: theme.colorScheme.primary, size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  'Mediciones',
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            // Mediciones en fila compacta con colores
-            // Usa getters helper del modelo (ph, cloroLibre, salPpm, temperatura, produccionCloro)
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (_reporte.ph != null)
-                  _buildCompactMedicion(
-                    theme,
-                    'pH',
-                    _reporte.ph!.toStringAsFixed(1),
-                    _getPhColor(_reporte.ph!),
-                  ),
-                if (_reporte.cloroLibre != null)
-                  _buildCompactMedicion(
-                    theme,
-                    'Cloro',
-                    '${_reporte.cloroLibre!.toStringAsFixed(1)} ppm',
-                    _getCloroColor(_reporte.cloroLibre!),
-                  ),
-                if (_reporte.salPpm != null)
-                  _buildCompactMedicion(
-                    theme,
-                    'Sal',
-                    '${_reporte.salPpm!.toInt()} ppm',
-                    _getSalColor(_reporte.salPpm!),
-                  ),
-                if (_reporte.temperatura != null)
-                  _buildCompactMedicion(
-                    theme,
-                    'Temp',
-                    '${_reporte.temperatura!.toStringAsFixed(1)} °C',
-                    _getTempColor(_reporte.temperatura!),
-                  ),
-                if (_reporte.produccionCloro != null)
-                  _buildCompactMedicion(
-                    theme,
-                    'Prod.',
-                    '${_reporte.produccionCloro}%',
-                    theme.colorScheme.secondary,
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEstadoPiscinaCard(ThemeData theme) {
-    // El estado de piscina ahora viene directamente del campo estado del reporte
-    final estadoValor = _reporte.estado.intValue;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.water, color: theme.colorScheme.primary, size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  'Estado de la piscina',
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            EstadoPiscinaChip(estado: estadoValor),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTareasCard(ThemeData theme) {
-    final tareas = _reporte.tareas ?? [];
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.checklist, color: theme.colorScheme.primary, size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  'Tareas realizadas',
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${tareas.length}',
-                    style: TextStyle(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            ...tareas.map((tarea) => _buildTareaRow(theme, tarea)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTareaRow(ThemeData theme, ReporteTarea tarea) {
-    // Resolver nombre de la tarea desde el catálogo local
-    final tareaInfo = _tareasMap[tarea.tareaId];
-    final nombre = tareaInfo?.nombre ?? 'Tarea #${tarea.tareaId}';
-    final descripcion = tareaInfo?.descripcion;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.5))),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.check_circle,
-            color: Colors.green,
-            size: 20,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  nombre,
-                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
-                ),
-                if (descripcion != null)
-                  Text(
-                    descripcion,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCompactMedicion(ThemeData theme, String label, String value, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: color,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-              fontSize: 11,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildObservacionesCard(ThemeData theme) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.notes, color: theme.colorScheme.primary, size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  'Observaciones',
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: theme.dividerColor),
-              ),
-              child: Text(_reporte.observaciones!, style: theme.textTheme.bodyMedium),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildProductosCard(ThemeData theme) {
-    final items = _reporte.items ?? [];
-    final canAdd = _addProductPermission?.canAdd ?? false;
-    final hoursLeft = _addProductPermission?.hoursRemaining;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.inventory_2, color: theme.colorScheme.primary, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Productos utilizados',
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                ),
-                // Botón para agregar producto (si tiene permiso)
-                if (canAdd && !_checkingPermission)
-                  TextButton.icon(
-                    onPressed: _addingProduct ? null : _showAddProductDialog,
-                    icon: _addingProduct
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.add, size: 18),
-                    label: const Text('Agregar'),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ),
-                if (_checkingPermission)
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-              ],
-            ),
-            // Info de tiempo restante
-            if (canAdd && hoursLeft != null && hoursLeft > 0) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Puedes agregar productos por ${hoursLeft.toStringAsFixed(1)}h más',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.primary,
-                  fontStyle: FontStyle.italic,
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            if (items.isEmpty)
-              Text(
-                'No se registraron productos',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                  fontStyle: FontStyle.italic,
-                ),
-              )
-            else
-              ...items.map((item) => _buildProductoRow(theme, item)),
-          ],
-        ),
-      ),
     );
   }
 
@@ -758,177 +389,5 @@ class _ReportDetailViewState extends State<ReportDetailView> {
         setState(() => _addingProduct = false);
       }
     }
-  }
-
-  Widget _buildProductoRow(ThemeData theme, ReporteItem item) {
-    // Resolver nombres: preferir snapshot, fallback a catálogo local
-    final itemInfo = _itemsMap[item.itemId];
-    final nombre = item.nombreSnapshot ?? itemInfo?.nombre ?? 'Producto #${item.itemId}';
-    final marca = item.marcaSnapshot ?? 
-        (itemInfo?.marcaId != null ? _marcasMap[itemInfo!.marcaId]?.nombre : null);
-    final unidad = itemInfo?.unidadMedidaId != null
-      ? _unidadesMap[itemInfo!.unidadMedidaId!]?.abreviatura
-      : null;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.5))),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Icon(Icons.science, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  nombre,
-                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
-                ),
-                if (marca != null)
-                  Text(
-                    marca,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (item.cantidadUsada != null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                '${item.cantidadUsada!.toStringAsFixed(item.cantidadUsada! % 1 == 0 ? 0 : 1)}${unidad != null ? ' $unidad' : ''}',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRevisionCard(ThemeData theme) {
-    final revisado = _reporte.revisorId != null;
-
-    if (!revisado) {
-      return Card(
-        color: Colors.orange.withValues(alpha: 0.1),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Icon(Icons.pending, color: Colors.orange.shade700),
-              const SizedBox(width: 12),
-              Text(
-                'Pendiente de revisión',
-                style: TextStyle(
-                  color: Colors.orange.shade700,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Card(
-      color: Colors.green.withValues(alpha: 0.1),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            const Icon(Icons.verified, color: Colors.green),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Revisado${_reporte.revisadoEn != null ? ' el ${_formatFullDate(_reporte.revisadoEn!)}' : ''}',
-                style: const TextStyle(
-                  color: Colors.green,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInfoRow(ThemeData theme, IconData icon, String label, String value) {
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
-        const SizedBox(width: 10),
-        Text(
-          '$label: ',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // HELPERS
-  // ══════════════════════════════════════════════════════════════════════════
-
-  Color _getPhColor(double ph) {
-    if (ph >= 7.2 && ph <= 7.6) return Colors.green;
-    if (ph >= 7.0 && ph <= 7.8) return Colors.orange;
-    return Colors.red;
-  }
-
-  Color _getCloroColor(double cloro) {
-    if (cloro >= 1.0 && cloro <= 3.0) return Colors.green;
-    if (cloro >= 0.5 && cloro <= 4.0) return Colors.orange;
-    return Colors.red;
-  }
-
-  Color _getSalColor(double sal) {
-    if (sal >= 3000 && sal <= 3500) return Colors.green;
-    if (sal >= 2800 && sal <= 4000) return Colors.orange;
-    return Colors.red;
-  }
-
-  Color _getTempColor(double temp) {
-    if (temp >= 26 && temp <= 30) return Colors.green;
-    if (temp >= 24 && temp <= 32) return Colors.orange;
-    return Colors.red;
-  }
-
-  String _formatFullDate(DateTime fecha) {
-    return '${fecha.day.toString().padLeft(2, '0')}/'
-        '${fecha.month.toString().padLeft(2, '0')}/'
-        '${fecha.year}';
-  }
-
-  String _formatTime(DateTime fecha) {
-    return '${fecha.hour.toString().padLeft(2, '0')}:'
-        '${fecha.minute.toString().padLeft(2, '0')}';
   }
 }

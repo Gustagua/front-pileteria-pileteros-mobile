@@ -89,8 +89,9 @@ class _HomeViewState extends State<HomeView> {
       if (name != null && name.isNotEmpty && mounted) {
         setState(() => _greetingName = name);
       }
-    } catch (_) {
+    } catch (e) {
       // Mantener saludo por defecto
+      sl.logIgnored('home_greeting_name', e);
     }
   }
 
