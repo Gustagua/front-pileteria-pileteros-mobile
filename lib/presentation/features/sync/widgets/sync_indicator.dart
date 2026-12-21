@@ -5,10 +5,13 @@
 // 2 reportes esperan», «Necesita atención». Se pone fijo en la pantalla
 // principal; al tocarlo se abre la pantalla «Sincronización».
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 
 import '../sync_overview.dart';
+import '../sync_texts.dart';
 import '../viewmodels/sync_status_controller.dart';
 
 /// El indicador. Se actualiza solo con cada aviso del motor.
@@ -32,14 +35,89 @@ class SyncIndicator extends StatelessWidget {
 
 /// La barra del indicador para un estado dado (sin controlador, para probarla
 /// o mostrarla en otros lugares).
-class SyncIndicatorBar extends StatelessWidget {
-  const SyncIndicatorBar({super.key, required this.state, this.onTap});
+///
+/// Cuando el servidor pidió esperar ([SyncIndicatorKind.waiting] con
+/// [SyncIndicatorState.waitingUntil]) dice «Próximo intento en N s» y baja la
+/// cuenta cada segundo mientras esté a la vista; al llegar a cero vuelve al
+/// texto sin cuenta hasta que el motor avise de nuevo. [now] es la hora con
+/// la que se cuenta (para probarla).
+class SyncIndicatorBar extends StatefulWidget {
+  const SyncIndicatorBar({
+    super.key,
+    required this.state,
+    this.onTap,
+    this.now = DateTime.now,
+  });
 
   final SyncIndicatorState state;
   final VoidCallback? onTap;
+  final DateTime Function() now;
+
+  @override
+  State<SyncIndicatorBar> createState() => _SyncIndicatorBarState();
+}
+
+class _SyncIndicatorBarState extends State<SyncIndicatorBar> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncTicker();
+  }
+
+  @override
+  void didUpdateWidget(SyncIndicatorBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncTicker();
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  bool get _counting {
+    final state = widget.state;
+    final until = state.waitingUntil;
+    return state.kind == SyncIndicatorKind.waiting &&
+        until != null &&
+        syncSecondsLeft(until, widget.now()) > 0;
+  }
+
+  /// El segundero corre solo mientras hay una cuenta que mostrar.
+  void _syncTicker() {
+    if (_counting) {
+      _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        if (!_counting) {
+          _ticker?.cancel();
+          _ticker = null;
+        }
+        setState(() {});
+      });
+    } else {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+  }
+
+  String get _label {
+    final state = widget.state;
+    final until = state.waitingUntil;
+    if (state.kind != SyncIndicatorKind.waiting || until == null) {
+      return state.label;
+    }
+    final seconds = syncSecondsLeft(until, widget.now());
+    return seconds > 0 ? syncWaitingLabel(seconds) : state.label;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final state = widget.state;
+    final onTap = widget.onTap;
+    final label = _label;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final attention =
@@ -60,7 +138,7 @@ class SyncIndicatorBar extends StatelessWidget {
     return Semantics(
       container: true,
       button: onTap != null,
-      label: counter == null ? state.label : '${state.label}. $counter',
+      label: counter == null ? label : '$label. $counter',
       excludeSemantics: true,
       onTap: onTap,
       child: Material(
@@ -82,7 +160,7 @@ class SyncIndicatorBar extends StatelessWidget {
                   const SizedBox(width: GustaguaSpacing.sm),
                   Expanded(
                     child: Text(
-                      state.label,
+                      label,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: foreground,
                         fontWeight: FontWeight.w600,

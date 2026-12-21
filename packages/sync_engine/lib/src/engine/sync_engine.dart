@@ -43,6 +43,14 @@ import 'sync_outcome.dart';
 ///   espera a que salga. **No hay máximo de intentos.** Solo la falla de red
 ///   ([JobRetry.networkDown]) corta el ciclo, y esa no pone espera al trabajo:
 ///   sale apenas vuelve la red.
+/// - **«Sincronizar ahora» no espera esas esperas.** El disparo manual manda ya
+///   los trabajos que esperan por una falla pasajera (sin red, 5xx, tiempo
+///   agotado), sin esperar su próximo intento, **una sola vez por ciclo**: el
+///   que vuelve a fallar queda con su espera nueva y no se retoma en el mismo
+///   ciclo. Los demás disparos (abrir, volver, recuperar la red, el
+///   temporizador) respetan la espera. Tampoco se saltea la de un 429 (frena
+///   todo el ciclo, el manual incluido) ni toca lo inválido (solo [requeue]
+///   lo vuelve a poner en la cola).
 /// - **El orden no depende del reloj.** Entre los listos sale primero el de
 ///   menor secuencia, y lo que depende de otro no sale antes de que ese esté
 ///   `done`, aunque la hora del teléfono retroceda.
@@ -190,7 +198,8 @@ final class SyncEngine {
 
   /// «Sincronizar ahora»: sube lo pendiente **ya**, aunque haya un ciclo en
   /// curso (espera su turno y corre uno propio, para que el botón nunca quede
-  /// sin hacer nada). No se saltea la espera de un 429.
+  /// sin hacer nada). Manda ya los trabajos que esperan su próximo intento por
+  /// una falla pasajera. No se saltea la espera de un 429 ni toca lo inválido.
   Future<SyncOutcome> syncNow() {
     _verifyAlive();
     return _start(SyncTriggerReason.manual);
@@ -441,6 +450,10 @@ final class SyncEngine {
     var sent = 0;
     var invalidated = 0;
     var retried = 0;
+    // Solo el disparo manual ignora la espera de los reintentos. Lo que falla
+    // de nuevo en este ciclo no se retoma en el mismo ciclo.
+    final ignoreWaits = reason == SyncTriggerReason.manual;
+    final retriedHere = <String>{};
     DateTime? networkProbeAt;
     JobResult? failure;
     try {
@@ -452,7 +465,11 @@ final class SyncEngine {
           failure = const JobNeedsSession();
           break;
         }
-        final job = await _claimNext(owner);
+        final job = await _claimNext(
+          owner,
+          ignoreWaits: ignoreWaits,
+          exceptIds: retriedHere,
+        );
         if (job == null) break;
         if (_interrupted) {
           // Lo cortaron mientras se tomaba el trabajo: no llegó a salir.
@@ -531,6 +548,7 @@ final class SyncEngine {
                 nextAttemptAt: _clock.now().add(_retryWait(retry, attempt)),
               );
               retried++;
+              retriedHere.add(job.id);
               _offline = false;
             }
           case JobNeedsSession():
@@ -589,13 +607,19 @@ final class SyncEngine {
   /// carril de datos se toma una foto. Cada vuelta del ciclo vuelve a preguntar,
   /// así lo que entró durante una foto, o lo que esa foto destrabó, pasa antes
   /// que la foto siguiente.
-  Future<SyncJob?> _claimNext(String owner) async {
+  Future<SyncJob?> _claimNext(
+    String owner, {
+    bool ignoreWaits = false,
+    Set<String> exceptIds = const {},
+  }) async {
     for (final lane in const [JobLane.data, JobLane.photos]) {
       final claimed = await _store.claimReady(
         ownerId: owner,
         now: _clock.now(),
         lane: lane,
         limit: 1,
+        ignoreWaits: ignoreWaits,
+        exceptIds: exceptIds,
       );
       if (claimed.isNotEmpty) return claimed.single;
     }
@@ -794,12 +818,13 @@ final class SyncEngine {
     );
     if (cycleFinished && pending == 0) _lastFullSyncAt = _clock.now();
 
+    final throttledUntil = _currentThrottle();
     final SyncPhase phase;
     if (syncing) {
       phase = SyncPhase.syncing;
     } else if (owner == null || _unauthorizedSince != null) {
       phase = SyncPhase.needsSession;
-    } else if (_currentThrottle() != null) {
+    } else if (throttledUntil != null) {
       phase = SyncPhase.waiting;
     } else if (_offline) {
       phase = SyncPhase.offline;
@@ -814,6 +839,7 @@ final class SyncEngine {
       pendingBytes: _counts.pendingBytesLeft(syncing ? _active : null),
       active: syncing ? _active : null,
       lastFullSyncAt: _lastFullSyncAt,
+      waitingUntil: phase == SyncPhase.waiting ? throttledUntil : null,
     );
   }
 }

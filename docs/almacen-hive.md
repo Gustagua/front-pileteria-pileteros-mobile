@@ -28,3 +28,7 @@ Aviso por si se cifra: hoy el box se abre sin cifrar, igual que las demás colas
 ## Esperas y reloj retrocedido (`clampWaits`)
 
 `JobStore.clampWaits({now, atMost})` acorta toda espera guardada (`nextAttemptAt` de un `pending`) que pase de `now + atMost`. El motor lo llama al empezar cada ciclo con `atMost = retryBackoff.max` (5 min). Solo toca la espera: no cambia estado, intentos ni error. Decisión del orquestador (21/12/2026) en el issue #30.
+
+## «Sincronizar ahora» y las esperas (`claimReady(ignoreWaits:)`)
+
+`claimReady` acepta `ignoreWaits: true`: la espera guardada (`nextAttemptAt`) no cuenta, pero el dueño, las dependencias y el estado siguen valiendo (un inválido no se toma) y la espera no se borra. `exceptIds` deja afuera ids puntuales. El motor los usa solo en un ciclo manual: toma lo que espera por una falla pasajera y deja afuera lo que ya falló en ese mismo ciclo, para no insistir (issue #94). Todo doble de `JobStore` tiene que reenviar los dos parámetros.

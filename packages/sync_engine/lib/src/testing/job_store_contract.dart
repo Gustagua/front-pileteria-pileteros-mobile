@@ -430,6 +430,95 @@ void runJobStoreContract(
 
         expect(await claimIds(), ['b']);
       });
+
+      group('ignorando las esperas', () {
+        Future<List<String>> claimIgnoring({
+          String owner = 'u1',
+          DateTime? now,
+          Set<String> except = const {},
+          int limit = 10,
+        }) async => [
+          for (final j in await store.claimReady(
+            ownerId: owner,
+            now: now ?? clock,
+            limit: limit,
+            ignoreWaits: true,
+            exceptIds: except,
+          ))
+            j.id,
+        ];
+
+        test('toma al que espera su próximo intento', () async {
+          await store.enqueue(newJob('a'));
+          await claimIds();
+          await store.markPending('a', nextAttemptAt: at(300));
+
+          expect(await claimIds(now: at(1)), isEmpty);
+          expect(await claimIgnoring(now: at(1)), ['a']);
+          expect((await store.get('a'))!.state, JobState.inFlight);
+        });
+
+        test('no cambia los intentos ni el error del que toma', () async {
+          await store.enqueue(newJob('a'));
+          await claimIds();
+          await store.markPending(
+            'a',
+            nextAttemptAt: at(300),
+            error: const JobError(code: 'http_503'),
+          );
+
+          final claimed = await store.claimReady(
+            ownerId: 'u1',
+            now: at(1),
+            ignoreWaits: true,
+          );
+
+          expect(claimed.single.attempts, 1);
+          expect(claimed.single.lastError, const JobError(code: 'http_503'));
+        });
+
+        test('sigue pidiendo el dueño, las dependencias y el carril', () async {
+          await store.enqueueAll([
+            newJob('r'),
+            newJob('p', type: JobType.photo, dependsOn: ['r']),
+            newJob('x', owner: 'u2'),
+          ]);
+          await claimIds(limit: 1);
+          await store.markPending('r', nextAttemptAt: at(300));
+
+          // La foto sigue esperando a su reporte; lo de otro dueño, a su dueño.
+          expect(await claimIgnoring(now: at(1), limit: 1), ['r']);
+          expect(await claimIgnoring(now: at(1)), isEmpty);
+          expect(await claimIgnoring(owner: 'u2', now: at(1)), ['x']);
+        });
+
+        test('no toma un inválido ni un hecho', () async {
+          await store.enqueueAll([newJob('a'), newJob('b')]);
+          await claimIds();
+          await store.markInvalid('a', error: const JobError(code: 'x'));
+          await store.markDone('b', at: clock);
+
+          expect(await claimIgnoring(), isEmpty);
+        });
+
+        test('deja afuera lo de exceptIds', () async {
+          await store.enqueueAll([newJob('a'), newJob('b')]);
+          await claimIds();
+          await store.markPending('a', nextAttemptAt: at(300));
+          await store.markPending('b', nextAttemptAt: at(300));
+
+          expect(await claimIgnoring(now: at(1), except: {'a'}), ['b']);
+          expect((await store.get('a'))!.state, JobState.pending);
+        });
+
+        test('sin la bandera, la espera se respeta como siempre', () async {
+          await store.enqueue(newJob('a'));
+          await claimIds();
+          await store.markPending('a', nextAttemptAt: at(300));
+
+          expect(await claimIds(now: at(299)), isEmpty);
+        });
+      });
     });
 
     group('resolver un trabajo en vuelo', () {

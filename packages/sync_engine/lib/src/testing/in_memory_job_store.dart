@@ -80,11 +80,16 @@ final class InMemoryJobStore implements JobStore {
     required DateTime now,
     JobLane? lane,
     int limit = 1,
+    bool ignoreWaits = false,
+    Set<String> exceptIds = const {},
   }) async {
     final claimed = <SyncJob>[];
     for (final job in _sorted()) {
       if (claimed.length >= limit) break;
-      if (!_isReady(job, ownerId, now, lane)) continue;
+      if (exceptIds.contains(job.id)) continue;
+      if (!_isReady(job, ownerId, now, lane, ignoreWaits: ignoreWaits)) {
+        continue;
+      }
       final updated = job.copyWith(
         state: JobState.inFlight,
         inFlightSince: now,
@@ -256,11 +261,17 @@ final class InMemoryJobStore implements JobStore {
   List<SyncJob> _sorted() =>
       _jobs.values.toList()..sort((a, b) => a.sequence.compareTo(b.sequence));
 
-  bool _isReady(SyncJob job, String ownerId, DateTime now, JobLane? lane) {
+  bool _isReady(
+    SyncJob job,
+    String ownerId,
+    DateTime now,
+    JobLane? lane, {
+    bool ignoreWaits = false,
+  }) {
     if (job.state != JobState.pending || job.ownerId != ownerId) return false;
     if (lane != null && job.lane != lane) return false;
     final next = job.nextAttemptAt;
-    if (next != null && next.isAfter(now)) return false;
+    if (!ignoreWaits && next != null && next.isAfter(now)) return false;
     return job.dependsOn.every((d) => _jobs[d]?.state == JobState.done);
   }
 

@@ -61,6 +61,7 @@ final class SyncProgress {
     this.pendingBytes = 0,
     this.active,
     this.lastFullSyncAt,
+    this.waitingUntil,
   });
 
   final SyncPhase phase;
@@ -80,6 +81,11 @@ final class SyncProgress {
   /// Última vez que la cola quedó vacía de pendientes.
   final DateTime? lastFullSyncAt;
 
+  /// Con la fase [SyncPhase.waiting], hasta cuándo el servidor pidió esperar
+  /// (un 429): a esa hora el motor vuelve a probar solo. `null` en las demás
+  /// fases.
+  final DateTime? waitingUntil;
+
   /// «Todo enviado»: nada pendiente ni inválido.
   bool get isAllSent => pendingJobs == 0 && invalidJobs == 0;
 
@@ -91,7 +97,8 @@ final class SyncProgress {
       other.invalidJobs == invalidJobs &&
       other.pendingBytes == pendingBytes &&
       other.active == active &&
-      other.lastFullSyncAt == lastFullSyncAt;
+      other.lastFullSyncAt == lastFullSyncAt &&
+      other.waitingUntil == waitingUntil;
 
   @override
   int get hashCode => Object.hash(
@@ -101,6 +108,7 @@ final class SyncProgress {
         pendingBytes,
         active,
         lastFullSyncAt,
+        waitingUntil,
       );
 
   @override

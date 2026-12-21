@@ -114,10 +114,16 @@ final class SyncIndicatorState {
     required this.kind,
     required this.label,
     this.count = 0,
+    this.waitingUntil,
   });
 
   final SyncIndicatorKind kind;
   final String label;
+
+  /// Solo en [SyncIndicatorKind.waiting]: hasta cuándo el servidor pidió
+  /// esperar. El indicador cuenta los segundos que faltan (el [label] es el
+  /// texto sin cuenta, para quien no la dibuja).
+  final DateTime? waitingUntil;
 
   /// Reportes, visitas o productos que todavía no terminaron de llegar.
   final int count;
@@ -127,10 +133,11 @@ final class SyncIndicatorState {
       other is SyncIndicatorState &&
       other.kind == kind &&
       other.label == label &&
-      other.count == count;
+      other.count == count &&
+      other.waitingUntil == waitingUntil;
 
   @override
-  int get hashCode => Object.hash(kind, label, count);
+  int get hashCode => Object.hash(kind, label, count, waitingUntil);
 }
 
 /// Lo calculado de la cola y del último aviso del motor.
@@ -355,6 +362,7 @@ SyncIndicatorState computeSyncIndicator(
         kind: SyncIndicatorKind.waiting,
         label: kSyncWaiting,
         count: count,
+        waitingUntil: progress.waitingUntil,
       );
     case SyncPhase.syncing:
       final active = progress.active;

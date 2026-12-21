@@ -82,7 +82,8 @@ void main() {
     final saved = (await rig.store.get('r1'))!.nextAttemptAt!;
 
     rig.clock.rewind(const Duration(days: 3));
-    await rig.engine.syncNow();
+    // Un disparo automático: «Sincronizar ahora» ignora la espera y la mandaría.
+    await rig.engine.trigger(SyncTriggerReason.appResumed);
 
     final clamped = (await rig.store.get('r1'))!;
     expect(clamped.state, JobState.pending);
