@@ -32,7 +32,6 @@ void main() {
 
     test('sigue registrando los de los tipos que todavía no cambiaron', () {
       expect(worker, contains('ReportProcessor('));
-      expect(worker, contains('VisitaProcessor('));
     });
   });
 

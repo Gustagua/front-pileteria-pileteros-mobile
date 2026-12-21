@@ -55,6 +55,7 @@ void main() {
     JobType type, {
     String owner = _a,
     List<String> dependsOn = const [],
+    String? group,
   }) async {
     await store.enqueue(
       NewJob(
@@ -63,6 +64,7 @@ void main() {
         ownerId: owner,
         createdAt: createdAt,
         dependsOn: dependsOn,
+        group: group,
       ),
     );
   }
@@ -199,9 +201,59 @@ void main() {
       expect((await reader(user: null).read()).reports, 2);
     });
 
-    test('las visitas no se cuentan todavía (pasan con #34)', () async {
-      await enqueue('entrada', JobType.visitEntry);
-      await enqueue('salida', JobType.visitExit, dependsOn: ['entrada']);
+    test('una visita con su entrada y su salida cuenta una sola vez', () async {
+      await enqueue('entrada', JobType.visitEntry, group: 'v1');
+      await enqueue(
+        'salida',
+        JobType.visitExit,
+        dependsOn: ['entrada'],
+        group: 'v1',
+      );
+
+      final pending = await reader().read();
+
+      expect(pending.visits, 1);
+      expect(pending.total, 1);
+      expect(pending.isNotEmpty, isTrue);
+    });
+
+    test('dos visitas distintas cuentan dos veces', () async {
+      await enqueue('entrada-1', JobType.visitEntry, group: 'v1');
+      await enqueue('entrada-2', JobType.visitEntry, group: 'v2');
+
+      expect((await reader().read()).visits, 2);
+    });
+
+    test('una visita rechazada cuenta una vez y pide atención una vez', () async {
+      await enqueue('entrada', JobType.visitEntry, group: 'v1');
+      await enqueue(
+        'salida',
+        JobType.visitExit,
+        dependsOn: ['entrada'],
+        group: 'v1',
+      );
+      await store.claimReady(ownerId: _a, now: createdAt);
+      await store.markInvalid(
+        'entrada',
+        error: const JobError(code: 'hotel_no_asignado'),
+      );
+
+      final pending = await reader().read();
+
+      expect(pending.visits, 1);
+      expect(pending.needAttention, 1);
+    });
+
+    test('una visita ya enviada no cuenta', () async {
+      await enqueue('entrada', JobType.visitEntry, group: 'v1');
+      await store.claimReady(ownerId: _a, now: createdAt);
+      await store.markDone('entrada', at: createdAt);
+
+      expect((await reader().read()).isEmpty, isTrue);
+    });
+
+    test('la visita de otro usuario no bloquea a este', () async {
+      await enqueue('entrada-b', JobType.visitEntry, owner: _b, group: 'v1');
 
       expect((await reader().read()).isEmpty, isTrue);
     });

@@ -13,6 +13,10 @@ import '../queue_status.dart';
 
 /// Processor para sincronización de visitas.
 ///
+/// **RETIRADO (SYNC-24, mobile#34):** el worker ya no lo registra y nadie
+/// escribe `visita_queue_box`. Las visitas salen por el motor nuevo. La clase
+/// queda hasta que #44 retire la cola vieja entera.
+///
 /// Prioridad: 2 (después de reportes, antes de stock).
 class VisitaProcessor extends BaseQueueProcessor<VisitaQueueItem> {
   VisitaProcessor({

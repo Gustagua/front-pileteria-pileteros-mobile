@@ -4,12 +4,12 @@
 // (SYNC-27). Mira las dos colas que conviven hasta el cambio de vía: la vieja
 // (reportes con sus fotos) y el almacén del motor nuevo.
 //
-// Los productos agregados se cuentan desde que salen por el motor nuevo
-// (SYNC-25, mobile#33; decisión del orquestador, 21/12/2026). Las visitas no
-// se cuentan todavía: la decisión de Cristian (18/12/2026, P-06) habla de
-// «reportes o fotos», y su cola vieja, copiada en el proceso principal, queda
-// atrasada respecto de la tarea de fondo (D-03): contarla bloquearía el cierre
-// de sesión por envíos que ya salieron. Pasan a contar con #34.
+// Los productos agregados y las visitas se cuentan desde que salen por el motor
+// nuevo (SYNC-25 y SYNC-24, mobile#33 y #34; decisión del orquestador,
+// 21/12/2026). Su cola vieja ya no se lee: copiada en el proceso principal,
+// quedaba atrasada respecto de la tarea de fondo (D-03) y contarla bloqueaba
+// el cierre de sesión por envíos que ya salieron. Una visita cuenta una vez
+// aunque tenga entrada y salida pendientes.
 
 import 'package:sync_engine/sync_engine.dart';
 
@@ -81,6 +81,8 @@ class StoragePendingUploadsReader implements PendingUploadsReader {
     var photos = 0;
     var products = 0;
     var needAttention = 0;
+    final visits = <String>{};
+    final visitsNeedingAttention = <String>{};
 
     for (final state in const [
       JobState.pending,
@@ -102,7 +104,9 @@ class StoragePendingUploadsReader implements PendingUploadsReader {
             if (stuck) needAttention++;
           case JobType.visitEntry:
           case JobType.visitExit:
-            break;
+            final visit = job.group ?? job.id;
+            visits.add(visit);
+            if (stuck) visitsNeedingAttention.add(visit);
         }
       }
     }
@@ -110,7 +114,8 @@ class StoragePendingUploadsReader implements PendingUploadsReader {
       reports: reports,
       photos: photos,
       products: products,
-      needAttention: needAttention,
+      visits: visits.length,
+      needAttention: needAttention + visitsNeedingAttention.length,
     );
   }
 }

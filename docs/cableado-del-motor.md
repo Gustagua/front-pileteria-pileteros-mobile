@@ -2,7 +2,7 @@
 
 M-31c (SYNC-22, mobile#65). Cubre D-01 y D-02 (`sync-mobile.md` §5.5): lo pendiente sube al abrir la app, al volver a primer plano y al recuperar la red, sin esperar a una tarea del sistema. El motor es el de `packages/sync_engine`; acá solo se arma y se conecta.
 
-**Hoy el motor lleva los productos agregados a un reporte** (#33, ver `cambio-de-via-productos.md`). El tráfico de reportes, fotos y visitas sigue por la cola vieja y el worker hasta los otros cambios de vía (#34 visitas, #42 reportes y fotos). Un ciclo sin nada pendiente no llama a la red.
+**Hoy el motor lleva los productos agregados a un reporte** (#33, ver `cambio-de-via-productos.md`) **y las visitas** (#34, ver `cambio-de-via-visitas.md`). El tráfico de reportes y fotos sigue por la cola vieja y el worker hasta #42. Un ciclo sin nada pendiente no llama a la red.
 
 ## Quién es quién
 
@@ -31,12 +31,12 @@ M-31c (SYNC-22, mobile#65). Cubre D-01 y D-02 (`sync-mobile.md` §5.5): lo pendi
 
 - Encolá por `sl.syncRuntime!.jobStore`, no por el almacén de adentro: solo el primero despierta al motor.
 - El motor y el almacén no convierten nada: el `payload` de cada tipo es el de `SupabaseJobTransport` o el de `PhotoJobPayload`.
-- `sl.syncRuntime` es `null` si el motor no pudo arrancar (se loguea `sync_runtime_start_failed`); quien encola tiene que decidir qué hace en ese caso (los productos devuelven una falla con un aviso: no se guardan en silencio). El arranque de la app no se frena.
+- `sl.syncRuntime` es `null` si el motor no pudo arrancar (se loguea `sync_runtime_start_failed`); quien encola tiene que decidir qué hace en ese caso (los productos y las visitas devuelven una falla con un aviso: no se guardan en silencio). El arranque de la app no se frena.
 
 ## Decisiones de este cableado
 
 - El box `sync_jobs_box` se abre **sin cifrar**, igual que las demás colas (el `ServiceLocator` no usa `unlockEncryptedBoxes`).
-- Un fallo al armar el motor no impide abrir la app: reportes y visitas siguen por la cola vieja, agregar un producto avisa que no se pudo guardar, y el error sale por el logger (y al reporte de errores).
+- Un fallo al armar el motor no impide abrir la app: los reportes siguen por la cola vieja, agregar un producto o registrar una entrada o una salida avisa que no se pudo guardar, y el error sale por el logger (y al reporte de errores).
 - Los adaptadores de sesión y de conectividad los cierra el `ServiceLocator` en `dispose()`; el resto, el `SyncRuntime`.
 - El aviso de avance (`BroadcastSyncProgress`, `lib/infra/sync/runtime/`) lo publica el motor; hoy lo lee el servicio en primer plano de Android (M-37b, `servicio-primer-plano-android.md`). La pantalla «Sincronización» lo conecta M-39b.
 - No se cablea la prórroga de iOS: M-38b.

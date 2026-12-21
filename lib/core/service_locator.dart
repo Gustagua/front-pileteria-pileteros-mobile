@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:sync_engine/sync_engine.dart' show NetworkKind;
 import 'package:uuid/uuid.dart';
 
 import 'di/hive_adapters.dart';
@@ -47,9 +48,9 @@ import '../infra/sync/foreground/app_upload_foreground_service.dart';
 import '../infra/sync/foreground/background_upload_preference.dart';
 import '../infra/sync/foreground/sync_foreground_bridge.dart';
 import '../infra/sync/jobs/product_job_enqueuer.dart';
+import '../infra/sync/jobs/visita_job_enqueuer.dart';
 import '../infra/sync/queue/models/report_queue_item.dart';
 import '../infra/sync/pending_uploads/storage_pending_uploads_reader.dart';
-import '../infra/sync/queue/models/visita_queue_item.dart';
 import '../infra/sync/runtime/broadcast_sync_progress.dart';
 import '../infra/sync/runtime/broadcast_sync_triggers.dart';
 import '../infra/sync/runtime/sync_runtime.dart';
@@ -112,7 +113,6 @@ class ServiceLocator {
   late final Box<dynamic> _mappingsBox;
 
   // Visita boxes
-  late final Box<VisitaQueueItem> _visitaQueueBox;
   late final Box<VisitaActiva> _visitaStateBox;
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -313,7 +313,7 @@ class ServiceLocator {
     // Crear sync services
     _createSyncServices();
 
-    // Motor nuevo (lleva los productos agregados; el resto, hasta #34 y #42)
+    // Motor nuevo (lleva productos y visitas; los reportes, hasta #42)
     await _startSyncRuntime();
 
     _deferredInitialized = true;
@@ -379,7 +379,6 @@ class ServiceLocator {
       Hive.openBox<QueueItemModel>(HiveBoxes.queue), // report_queue_box
       Hive.openBox<dynamic>(HiveBoxes.mappings),
       _openDraftsBoxSafe(),
-      Hive.openBox<VisitaQueueItem>(HiveBoxes.visitaQueue),
       Hive.openBox<VisitaActiva>(HiveBoxes.visitaState),
       Hive.openBox<ReportQueueItem>(HiveBoxes.reportQueue),
     ]);
@@ -400,9 +399,8 @@ class ServiceLocator {
     _queueBox = results[13] as Box<QueueItemModel>;
     _mappingsBox = results[14];
     _draftsBox = results[15] as Box<ReportDraftModel>;
-    _visitaQueueBox = results[16] as Box<VisitaQueueItem>;
-    _visitaStateBox = results[17] as Box<VisitaActiva>;
-    _reportQueueBox = results[18] as Box<ReportQueueItem>;
+    _visitaStateBox = results[16] as Box<VisitaActiva>;
+    _reportQueueBox = results[17] as Box<ReportQueueItem>;
   }
 
   /// Abre el box de drafts sin borrarlo nunca ante un error (D-20).
@@ -579,11 +577,23 @@ class ServiceLocator {
     );
     _visitaRepository = QueuedVisitaRepository(
       inner: visitaRepoImpl,
-      queueBox: _visitaQueueBox,
+      enqueuer: VisitaJobEnqueuer(
+        jobStore: () => _syncRuntime?.jobStore,
+        isOffline: _isOffline,
+        logger: _logger,
+      ),
       localCache: _visitaStateCache,
       logger: _logger,
       getPileteroId: () => _authRepository.currentUserId ?? '',
     );
+  }
+
+  /// Si el teléfono está sin red ahora (marca «registrado sin conexión» de las
+  /// visitas). Sin motor, o si no se puede leer, se dice que no.
+  Future<bool> _isOffline() async {
+    final connectivity = _syncConnectivityPort;
+    if (connectivity == null) return false;
+    return (await connectivity.check()) == NetworkKind.none;
   }
 
   void _createSyncServices() {
@@ -597,8 +607,7 @@ class ServiceLocator {
 
     _syncTrigger = SyncTrigger(
       hasPendingWork: () async =>
-          _queueRepository.hasUnfinishedItems ||
-          anyQueueItemOutstanding(_visitaQueueBox.values),
+          _queueRepository.hasUnfinishedItems,
       hasLiveSession: _handOffSessionToWorker,
       scheduleImmediateSync: _backgroundSyncService.scheduleImmediateSync,
       logger: _logger,
@@ -607,12 +616,12 @@ class ServiceLocator {
 
   /// Arma y arranca el motor nuevo (SYNC-22, mobile#65): almacén sobre Hive,
   /// transporte (datos y fotos), sesión y conectividad. Hoy encolan los
-  /// productos agregados a un reporte (#33); visitas y reportes siguen por la
-  /// cola vieja hasta #34 y #42.
+  /// productos agregados a un reporte (#33) y las visitas (#34); los reportes
+  /// siguen por la cola vieja hasta #42.
   ///
   /// Si algo falla, no se detiene el arranque: la app sigue con la cola vieja
-  /// para reportes y visitas, y agregar un producto avisa que no se pudo
-  /// guardar (nada se pierde en silencio).
+  /// para reportes, y agregar un producto o registrar una visita avisa que no
+  /// se pudo guardar (nada se pierde en silencio).
   Future<void> _startSyncRuntime() async {
     if (_syncRuntime != null) return;
     try {
@@ -769,7 +778,6 @@ class ServiceLocator {
     await _sessionBox.clear();
     await _profileBox.clear();
     await _mappingsBox.clear();
-    await _visitaQueueBox.clear();
     await _visitaStateBox.clear();
   }
 }
