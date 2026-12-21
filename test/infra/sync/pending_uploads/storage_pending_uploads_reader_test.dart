@@ -199,11 +199,50 @@ void main() {
       expect((await reader(user: null).read()).reports, 2);
     });
 
-    test('visitas y productos no se cuentan (la decisión habla de reportes y '
-        'fotos)', () async {
+    test('las visitas no se cuentan todavía (pasan con #34)', () async {
       await enqueue('entrada', JobType.visitEntry);
       await enqueue('salida', JobType.visitExit, dependsOn: ['entrada']);
-      await enqueue('producto', JobType.product);
+
+      expect((await reader().read()).isEmpty, isTrue);
+    });
+
+    test('los productos agregados cuentan: bloquean el cierre de sesión', () async {
+      await enqueue('producto-1', JobType.product);
+      await enqueue('producto-2', JobType.product);
+
+      final pending = await reader().read();
+
+      expect(pending.products, 2);
+      expect(pending.reports, 0);
+      expect(pending.photos, 0);
+      expect(pending.total, 2);
+      expect(pending.isNotEmpty, isTrue);
+    });
+
+    test('un producto rechazado cuenta y pide atención', () async {
+      await enqueue('producto-1', JobType.product);
+      await store.claimReady(ownerId: _a, now: createdAt);
+      await store.markInvalid(
+        'producto-1',
+        error: const JobError(code: 'EXPIRED'),
+      );
+
+      final pending = await reader().read();
+
+      expect(pending.products, 1);
+      expect(pending.needAttention, 1);
+    });
+
+    test('un producto ya enviado no cuenta', () async {
+      await enqueue('producto-1', JobType.product);
+      await store.claimReady(ownerId: _a, now: createdAt);
+      await store.markDone('producto-1', at: createdAt);
+
+      expect((await reader().read()).isEmpty, isTrue);
+    });
+
+    test('el producto de otro usuario no bloquea a este', () async {
+      await enqueue('producto-b', JobType.product, owner: _b);
 
       expect((await reader().read()).isEmpty, isTrue);
     });

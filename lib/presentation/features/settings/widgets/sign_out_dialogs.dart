@@ -7,8 +7,8 @@ import 'package:flutter/material.dart';
 import '../../../../application/usecases/auth/request_sign_out_use_case.dart';
 import '../sign_out_texts.dart';
 
-/// Avisa que no se puede cerrar sesión: cuántos reportes o fotos quedan y qué
-/// hacer. Un solo botón, sin forma de saltearlo.
+/// Avisa que no se puede cerrar sesión: cuántos reportes, fotos o productos
+/// quedan y qué hacer. Un solo botón, sin forma de saltearlo.
 Future<void> showSignOutBlockedDialog(
   BuildContext context,
   SignOutOutcome outcome,

@@ -13,6 +13,10 @@ import '../queue_status.dart';
 
 /// Processor para sincronización de productos añadidos a reportes.
 ///
+/// **RETIRADO (SYNC-25, mobile#33):** el worker ya no lo registra y nadie
+/// escribe `add_product_queue_box`. Los productos salen por el motor nuevo. La
+/// clase queda hasta que #44 retire la cola vieja entera.
+///
 /// Prioridad: 2 (alta, después de reportes/visitas).
 /// Usa la función RPC `pileteria.add_product_to_report`.
 class AddProductProcessor extends BaseQueueProcessor<AddProductQueueItem> {

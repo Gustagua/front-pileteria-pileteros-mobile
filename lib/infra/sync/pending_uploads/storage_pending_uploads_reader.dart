@@ -4,10 +4,12 @@
 // (SYNC-27). Mira las dos colas que conviven hasta el cambio de vía: la vieja
 // (reportes con sus fotos) y el almacén del motor nuevo.
 //
-// Las visitas y los productos agregados no se cuentan: la decisión de Cristian
-// (18/12/2026, P-06) habla de «reportes o fotos», y la copia de esas colas en
-// el proceso principal queda atrasada respecto de la tarea de fondo (D-03), así
-// que contarlas bloquearía el cierre de sesión por envíos que ya salieron.
+// Los productos agregados se cuentan desde que salen por el motor nuevo
+// (SYNC-25, mobile#33; decisión del orquestador, 21/12/2026). Las visitas no
+// se cuentan todavía: la decisión de Cristian (18/12/2026, P-06) habla de
+// «reportes o fotos», y su cola vieja, copiada en el proceso principal, queda
+// atrasada respecto de la tarea de fondo (D-03): contarla bloquearía el cierre
+// de sesión por envíos que ya salieron. Pasan a contar con #34.
 
 import 'package:sync_engine/sync_engine.dart';
 
@@ -77,6 +79,7 @@ class StoragePendingUploadsReader implements PendingUploadsReader {
     final owner = _currentUserId();
     var reports = 0;
     var photos = 0;
+    var products = 0;
     var needAttention = 0;
 
     for (final state in const [
@@ -95,6 +98,8 @@ class StoragePendingUploadsReader implements PendingUploadsReader {
             photos++;
             if (stuck) needAttention++;
           case JobType.product:
+            products++;
+            if (stuck) needAttention++;
           case JobType.visitEntry:
           case JobType.visitExit:
             break;
@@ -104,6 +109,7 @@ class StoragePendingUploadsReader implements PendingUploadsReader {
     return PendingUploads(
       reports: reports,
       photos: photos,
+      products: products,
       needAttention: needAttention,
     );
   }
