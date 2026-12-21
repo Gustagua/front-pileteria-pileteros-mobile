@@ -1,0 +1,42 @@
+# Cableado del motor con el ciclo de vida de la app
+
+M-31c (SYNC-22, mobile#65). Cubre D-01 y D-02 (`sync-mobile.md` §5.5): lo pendiente sube al abrir la app, al volver a primer plano y al recuperar la red, sin esperar a una tarea del sistema. El motor es el de `packages/sync_engine`; acá solo se arma y se conecta.
+
+**Hoy el motor corre sin tipos de trabajo**: nadie encola en él. El tráfico de reportes, fotos, productos y visitas sigue por la cola vieja y el worker hasta los cambios de vía (#33 productos, #34 visitas, #42 reportes y fotos). Un ciclo sin nada pendiente no llama a la red.
+
+## Quién es quién
+
+| Pieza | Archivo | Qué hace |
+|---|---|---|
+| `SyncRuntime` | `lib/infra/sync/runtime/sync_runtime.dart` | Arma el motor, el puente de red y el almacén que avisa; expone `appStarted`, `appResumed`, `sessionStarted` y `appPaused`. |
+| `BroadcastSyncTriggers` | `…/runtime/broadcast_sync_triggers.dart` | Los disparadores reales (`SyncTriggerPort`). |
+| `EnqueueNotifyingJobStore` | `…/runtime/enqueue_notifying_job_store.dart` | Envuelve al almacén y dispara `jobEnqueued` cuando un encolado se guardó. |
+| `RoutingJobTransport` | `lib/infra/sync/adapters/routing_job_transport.dart` | `photo` va al subidor de fotos; el resto, a `SupabaseJobTransport`. |
+| `ServiceLocator._startSyncRuntime` | `lib/core/service_locator.dart` | Abre `HiveJobStore` y arma los adaptadores reales. Corre en `initDeferredBoxes()` (arranque en frío con sesión y después de iniciar sesión). |
+
+## Qué dispara un ciclo
+
+| Disparador | Quién lo dice | Motivo en el motor |
+|---|---|---|
+| Abrir la app con sesión (también en frío) | `main.dart`, `_handleInitComplete` | `appStarted` |
+| Volver a primer plano | `main.dart`, `didChangeAppLifecycleState` | `appResumed` |
+| Recuperar la red | `NetworkTriggerBridge` sobre `PluginConnectivityPort` | `networkRestored` |
+| Encolar | `SyncRuntime.jobStore` (el almacén que avisa) | `jobEnqueued`, con 2 s para agrupar la ráfaga |
+| Sesión iniciada o renovada | `SupabaseSessionPort` y `main.dart` tras el login | `sessionChanged` |
+| Pasar a segundo plano | `main.dart` | no es un disparo: `flush()` saca ya lo que esperaba los 2 s |
+
+**Un ciclo a la vez**: lo garantiza el motor. Un disparo que llega durante un ciclo se anota y corre un ciclo más al terminar; no corren dos en paralelo. Los tests de `test/infra/sync/runtime/` lo comprueban con los disparadores reales (T-18).
+
+## Para quien encole (#33, #34, #42)
+
+- Encolá por `sl.syncRuntime!.jobStore`, no por el almacén de adentro: solo el primero despierta al motor.
+- El motor y el almacén no convierten nada: el `payload` de cada tipo es el de `SupabaseJobTransport` o el de `PhotoJobPayload`.
+- `sl.syncRuntime` es `null` si el motor no pudo arrancar (se loguea `sync_runtime_start_failed`); quien encola tiene que decidir qué hace en ese caso. El arranque de la app no se frena.
+
+## Decisiones de este cableado
+
+- El box `sync_jobs_box` se abre **sin cifrar**, igual que las demás colas (el `ServiceLocator` no usa `unlockEncryptedBoxes`).
+- Un fallo al armar el motor no impide abrir la app: como todavía no lleva ningún trabajo del piletero, la app sigue con la cola vieja y el error sale por el logger (y al reporte de errores).
+- Los adaptadores de sesión y de conectividad los cierra el `ServiceLocator` en `dispose()`; el resto, el `SyncRuntime`.
+- No se publica el aviso de avance a ninguna pantalla: lo conecta M-39b (`SyncProgressPort`).
+- No se cablea la prórroga de iOS ni el servicio de Android: M-38b y M-37b.

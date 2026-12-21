@@ -1,6 +1,6 @@
 # Almacén de trabajos sobre Hive (`HiveJobStore`)
 
-SYNC-21 (mobile#30). Es la cola persistente del motor nuevo (`packages/sync_engine`): implementa `JobStore` en `lib/infra/sync/store/hive_job_store.dart` y pasa la misma suite de contrato (`runJobStoreContract`) que el almacén en memoria, también después de cerrar y reabrir el box. Todavía no está cableado a la app: lo hace el cableado del motor.
+SYNC-21 (mobile#30). Es la cola persistente del motor nuevo (`packages/sync_engine`): implementa `JobStore` en `lib/infra/sync/store/hive_job_store.dart` y pasa la misma suite de contrato (`runJobStoreContract`) que el almacén en memoria, también después de cerrar y reabrir el box. Está cableado a la app en el arranque (mobile#65, `docs/cableado-del-motor.md`), sin tipos de trabajo todavía.
 
 ## Qué guarda
 
@@ -21,9 +21,9 @@ Cada operación hace **una sola escritura** al box (`putAll` o `deleteAll`) y re
 - El resultado (`HiveJobStoreOpening`) trae `quarantinedPath`, `recoveredCount` y `unreadableKeys`; `needsNotice` dice si hay algo que avisar. También sale un `warn` por `LoggerPort` (`box_quarantined`, `job_store_unreadable`).
 - Una entrada que el box abrió pero no se puede leer (JSON roto, o un tipo de una versión más nueva) tampoco se borra: queda en el box, el almacén la saltea, la informa en `unreadableKeys` y no deja que un trabajo nuevo pise su id.
 
-Mostrarle el aviso al piletero («qué pasó y qué hacer») y reencolar lo que falte desde los borradores (reconciliación) es del cableado: este almacén solo entrega el dato.
+Mostrarle el aviso al piletero («qué pasó y qué hacer») y reencolar lo que falte desde los borradores (reconciliación) no está hecho: el cableado (mobile#65) deja el dato a mano (`sl.syncStoreOpening.needsNotice`) y lo difiere a la pendiente escrita en el PR de #65, junto con el cambio de vía de reportes (#42).
 
-Aviso al cablear: con un box cifrado, una clave equivocada hace fallar la apertura igual que un archivo dañado y dispararía la cuarentena. Abrir el box solo con la clave ya validada (`unlockEncryptedBoxes`).
+Aviso por si se cifra: hoy el box se abre sin cifrar, igual que las demás colas. Con un box cifrado, una clave equivocada hace fallar la apertura igual que un archivo dañado y dispararía la cuarentena. Abrir el box solo con la clave ya validada (`unlockEncryptedBoxes`).
 
 ## Esperas y reloj retrocedido (`clampWaits`)
 
