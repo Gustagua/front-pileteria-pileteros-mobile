@@ -47,20 +47,22 @@ android {
     signingConfigs {
         if (keystorePropertiesFile.exists()) {
             create("release") {
-                keyAlias = keystoreProperties["keyAlias"] as String
-                keyPassword = keystoreProperties["keyPassword"] as String
-                storeFile = file(keystoreProperties["storeFile"] as String)
-                storePassword = keystoreProperties["storePassword"] as String
+                // getProperty (no `as String`): si falta una clave el error lo da la
+                // guarda de más abajo, con mensaje claro, y solo en builds de release.
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                keystoreProperties.getProperty("storeFile")?.let { storeFile = file(it) }
+                storePassword = keystoreProperties.getProperty("storePassword")
             }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = if (keystorePropertiesFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            // Sin key.properties no se firma con la clave de debug: el build de
+            // release falla (ver la guarda `gradle.taskGraph.whenReady` más abajo).
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
             }
             // Habilitar minificación y shrinking para producción
             isMinifyEnabled = true
@@ -70,6 +72,38 @@ android {
                 "proguard-rules.pro"
             )
         }
+    }
+}
+
+// --- Guarda de firma: un release sin keystore no se construye ---
+// Los builds de debug (`flutter run`, tests) no necesitan keystore. Solo los
+// tasks de release (assembleRelease, bundleRelease, packageRelease) exigen
+// `android/key.properties`; Codemagic lo genera antes de compilar.
+val requiredSigningKeys = listOf("keyAlias", "keyPassword", "storeFile", "storePassword")
+gradle.taskGraph.whenReady {
+    val releaseTasks = allTasks.filter { task ->
+        task.project == project &&
+            Regex("^(assemble|bundle|package)(.*)Release$").matches(task.name)
+    }
+    if (releaseTasks.isEmpty()) return@whenReady
+
+    if (!keystorePropertiesFile.exists()) {
+        throw GradleException(
+            "Build de release sin firma: falta ${keystorePropertiesFile.path}. " +
+                "No se firma con la clave de debug. Creá android/key.properties con " +
+                "keyAlias, keyPassword, storeFile y storePassword (ver " +
+                "docs/release-codemagic-stores.md, sección 1.3). " +
+                "Para probar sin firma usá un build debug o profile."
+        )
+    }
+    val missingKeys = requiredSigningKeys.filter {
+        keystoreProperties.getProperty(it).isNullOrBlank()
+    }
+    if (missingKeys.isNotEmpty()) {
+        throw GradleException(
+            "Build de release: a ${keystorePropertiesFile.path} le faltan " +
+                "las claves ${missingKeys.joinToString(", ")}."
+        )
     }
 }
 
