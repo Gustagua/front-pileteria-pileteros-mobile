@@ -32,6 +32,21 @@ void main() {
       expect(clock.nextTaskAt, DateTime.utc(2026, 12, 20, 0, 1, 30));
     });
 
+    test('al retroceder la hora, las esperas armadas siguen faltando lo '
+        'mismo', () {
+      final clock = FakeClock(DateTime.utc(2026, 12, 20));
+      var ran = false;
+      clock.schedule(const Duration(seconds: 15), () => ran = true);
+
+      clock.rewind(const Duration(days: 2));
+      clock.advance(const Duration(seconds: 14));
+      expect(ran, isFalse);
+      clock.advance(const Duration(seconds: 1));
+
+      expect(ran, isTrue);
+      expect(clock.now(), DateTime.utc(2026, 12, 18, 0, 0, 15));
+    });
+
     test('una espera cancelada no corre', () {
       final clock = FakeClock();
       var ran = false;

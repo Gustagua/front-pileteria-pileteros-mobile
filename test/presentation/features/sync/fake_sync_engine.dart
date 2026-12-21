@@ -269,6 +269,10 @@ class FlakyJobStore implements JobStore {
       inner.recoverInFlight(now: now, olderThan: olderThan);
 
   @override
+  Future<int> clampWaits({required DateTime now, required Duration atMost}) =>
+      inner.clampWaits(now: now, atMost: atMost);
+
+  @override
   Future<int> purgeDone({required DateTime before}) =>
       inner.purgeDone(before: before);
 }

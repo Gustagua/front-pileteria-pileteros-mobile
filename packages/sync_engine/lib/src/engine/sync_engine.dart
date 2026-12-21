@@ -389,6 +389,11 @@ final class SyncEngine {
       _recoveredAll = true;
     }
 
+    // Ninguna espera dura más que la máxima, aunque el reloj del teléfono
+    // haya retrocedido: la espera se guarda como hora absoluta y, sin esto, un
+    // retroceso de días la dejaría días más lejos.
+    await _store.clampWaits(now: now, atMost: retryBackoff.max);
+
     var sent = 0;
     var invalidated = 0;
     var retried = 0;
@@ -591,6 +596,9 @@ final class SyncEngine {
     }
     // Mientras se leía la cola otro ciclo pudo armar el suyo: gana el último.
     if (_disposed || next == null) return;
+    // Tampoco el temporizador espera más que el tope (reloj retrocedido).
+    final limit = now.add(retryBackoff.max);
+    if (next.isAfter(limit)) next = limit;
     _retryTask?.cancel();
     _retryTask = _clock.schedule(next.difference(now), () {
       _retryTask = null;

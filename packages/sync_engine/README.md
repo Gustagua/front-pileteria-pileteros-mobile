@@ -53,7 +53,7 @@ El motor no conoce Supabase ni R2: el transporte decide por tipo cómo enviar (u
 import 'package:sync_engine/testing.dart';
 
 void main() {
-  runJobStoreContract('hive', () async => HiveJobStore(...), reopen: ...);
+  runJobStoreContract('hive', create, dispose: dispose, reopen: reopen);
 }
 ```
 
@@ -94,7 +94,7 @@ Es el núcleo del motor de Colportores portado sobre estos puertos. Sin respaldo
 | Disparadores | `appStarted`, `appResumed`, `networkRestored`, `jobEnqueued` (con 2 s para agrupar), `sessionChanged`, `manual` y `retryTimer`. Además, el motor mismo despierta cuando `SessionPort.changes` trae un usuario con sesión (iniciar o cambiar de usuario); un cierre de sesión no dispara nada |
 | Sin timer periódico | Solo despiertan los disparos del puerto, la espera del 429, los 2 s para agrupar lo encolado (`jobEnqueued`) y el temporizador de reintento (`retryTimer`) |
 
-Límite conocido: la espera de un trabajo que falló es una hora absoluta guardada en el almacén (`nextAttemptAt`). Si el reloj del teléfono retrocede unos minutos (la hora automática), la espera se alarga esos minutos; si retrocede días, el trabajo espera días (ver el pendiente del reloj en `reloj_test.dart`). El orden de salida no depende del reloj.
+Reloj retrocedido: la espera de un trabajo que falló es una hora absoluta guardada en el almacén (`nextAttemptAt`). Al empezar cada ciclo el motor llama a `JobStore.clampWaits(now, atMost: retryBackoff.max)`, que acorta toda espera guardada que pase de `now + 5 min`; así, aunque el reloj retroceda días, ningún trabajo espera más que la espera máxima (y el temporizador de reintento tampoco). Un retroceso corto solo alarga la espera lo que retrocedió. El orden de salida no depende del reloj.
 
 Con el subidor de fotos cableado, el transporte ya no hace falta que publique `active` por su cuenta: el motor lo hace con el `onProgress` que le pasa en cada envío. `UuidV7` genera ids ordenables por tiempo.
 
@@ -102,4 +102,4 @@ Tests (`test/engine/`): reinicio, 429, sesión, cola de error, ciclo de vida y c
 
 ### Caos con semilla (T-23)
 
-`caos_test.dart` corre 120 semillas de 60 operaciones al azar cada una: encolar reportes (con las fotos antes o después), visitas y productos, de uno de dos usuarios; cortar y devolver la red; perder respuestas (el servidor aplicó y el teléfono no se enteró); rechazos, 503, 429 y 401; retroceder el reloj (hasta 20 min); cambiar de usuario; reintentar o descartar lo fallido; y **matar la app a mitad de un envío** y arrancarla de nuevo (el motor viejo muere de verdad: no envía ni se entera de nada más). Se comprueba en cada envío (el almacén lo tiene en vuelo, el dueño es el de la sesión, lo que espera ya está hecho en el servidor y en el almacén, no hay datos listos esperando a la foto, un solo envío a la vez) y al final, con todo arreglado (en reposo nada en vuelo, cada trabajo aplicado una vez, lo rechazado sigue inválido, nada hecho que el servidor no tenga ni aplicado que haya quedado pendiente, y la cola de cada usuario vacía salvo lo que espera a un rechazado). Si falla, el mensaje trae la semilla y la secuencia: `dart test test/engine/caos_test.dart -N "semilla 42"`.
+`caos_test.dart` corre 120 semillas de 60 operaciones al azar cada una: encolar reportes (con las fotos antes o después), visitas y productos, de uno de dos usuarios; cortar y devolver la red; perder respuestas (el servidor aplicó y el teléfono no se enteró); rechazos, 503, 429 y 401; retroceder el reloj (hasta 20 min o varios días); cambiar de usuario; reintentar o descartar lo fallido; y **matar la app a mitad de un envío** y arrancarla de nuevo (el motor viejo muere de verdad: no envía ni se entera de nada más). Se comprueba en cada envío (el almacén lo tiene en vuelo, el dueño es el de la sesión, lo que espera ya está hecho en el servidor y en el almacén, no hay datos listos esperando a la foto, un solo envío a la vez) y al final, con todo arreglado (en reposo nada en vuelo, cada trabajo aplicado una vez, lo rechazado sigue inválido, nada hecho que el servidor no tenga ni aplicado que haya quedado pendiente, y la cola de cada usuario vacía salvo lo que espera a un rechazado). Si falla, el mensaje trae la semilla y la secuencia: `dart test test/engine/caos_test.dart -N "semilla 42"`.

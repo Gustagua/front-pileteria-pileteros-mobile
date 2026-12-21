@@ -391,9 +391,11 @@ final class _World {
   }
 
   void _rewind() {
-    // Hasta 20 min: lo que corrige la hora automática. Un retroceso de días
-    // deja las esperas armadas días más lejos (ver el pendiente del reloj).
-    final by = Duration(minutes: 1 + random.nextInt(20));
+    // Hasta 20 min (lo que corrige la hora automática) o, a veces, días: el
+    // motor acorta toda espera guardada al tope de su política (`clampWaits`).
+    final by = random.nextInt(5) == 0
+        ? Duration(days: 1 + random.nextInt(5))
+        : Duration(minutes: 1 + random.nextInt(20));
     log.add('el reloj retrocede ${by.inMinutes} min');
     clock.rewind(by);
   }

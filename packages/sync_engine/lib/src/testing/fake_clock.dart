@@ -29,10 +29,16 @@ final class FakeClock implements SyncClock {
   }
 
   /// Atrasa la hora [by], como cuando el teléfono vuelve a la hora automática.
-  /// No corre ninguna espera: las ya armadas conservan su hora de vencimiento y
-  /// por eso vencen más tarde.
+  /// No corre ninguna espera. Las ya armadas siguen faltando lo mismo (un
+  /// temporizador real cuenta tiempo transcurrido, no mira la hora del
+  /// teléfono): su hora de vencimiento retrocede igual que el reloj. Lo que sí
+  /// queda desfasado son las horas absolutas que se guardaron, como la
+  /// próxima espera de un trabajo.
   void rewind(Duration by) {
     _now = _now.subtract(by);
+    for (final task in _tasks) {
+      if (task.isActive) task.at = task.at.subtract(by);
+    }
   }
 
   /// Avanza la hora [by] y corre, en orden y a la hora que les toca, las
@@ -56,7 +62,7 @@ final class FakeClock implements SyncClock {
 final class _FakeTask implements ScheduledTask {
   _FakeTask(this.at, this._action);
 
-  final DateTime at;
+  DateTime at;
   final void Function() _action;
   bool _active = true;
 

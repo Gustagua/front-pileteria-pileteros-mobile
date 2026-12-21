@@ -705,6 +705,99 @@ void runJobStoreContract(
       });
     });
 
+    group('acortar las esperas (reloj retrocedido)', () {
+      Future<void> waiting(String id, DateTime until) async {
+        await claimIds(limit: 100);
+        await store.markPending(
+          id,
+          nextAttemptAt: until,
+          error: const JobError(code: 'net'),
+        );
+      }
+
+      test('acorta la espera que pasa del tope y deja lo demás igual', () async {
+        await store.enqueueAll([newJob('far'), newJob('near'), newJob('none')]);
+        await claimIds(limit: 100);
+        await store.markPending('far', nextAttemptAt: at(2 * 86400));
+        await store.markPending('near', nextAttemptAt: at(120));
+        await store.markPending('none');
+
+        final count = await store.clampWaits(
+          now: at(0),
+          atMost: const Duration(minutes: 5),
+        );
+
+        expect(count, 1);
+        expect((await store.get('far'))!.nextAttemptAt, at(300));
+        expect((await store.get('near'))!.nextAttemptAt, at(120));
+        expect((await store.get('none'))!.nextAttemptAt, isNull);
+      });
+
+      test('una espera justo en el tope no se toca', () async {
+        await store.enqueue(newJob('a'));
+        await waiting('a', at(300));
+
+        final count = await store.clampWaits(
+          now: at(0),
+          atMost: const Duration(minutes: 5),
+        );
+
+        expect(count, 0);
+        expect((await store.get('a'))!.nextAttemptAt, at(300));
+      });
+
+      test('no cambia el estado, los intentos ni el error', () async {
+        await store.enqueue(newJob('a'));
+        await waiting('a', at(10 * 86400));
+        final before = (await store.get('a'))!;
+
+        await store.clampWaits(now: at(0), atMost: const Duration(minutes: 5));
+        final after = (await store.get('a'))!;
+
+        expect(after.state, JobState.pending);
+        expect(after.attempts, before.attempts);
+        expect(after.lastError, before.lastError);
+        expect(after.sequence, before.sequence);
+        expect(after.nextAttemptAt, at(300));
+      });
+
+      test('el trabajo acortado vuelve a poder salir al vencer el tope', () async {
+        await store.enqueue(newJob('a'));
+        await waiting('a', at(10 * 86400));
+        await store.clampWaits(now: at(0), atMost: const Duration(minutes: 5));
+
+        expect(await claimIds(now: at(299)), isEmpty);
+        expect(await claimIds(now: at(300)), ['a']);
+      });
+
+      test('acorta también las de otro dueño', () async {
+        await store.enqueue(newJob('a', owner: 'u2'));
+        await claimIds(owner: 'u2');
+        await store.markPending('a', nextAttemptAt: at(86400));
+
+        final count = await store.clampWaits(
+          now: at(0),
+          atMost: const Duration(minutes: 5),
+        );
+
+        expect(count, 1);
+        expect((await store.get('a'))!.nextAttemptAt, at(300));
+      });
+
+      test('sin trabajos con espera no hace nada', () async {
+        await store.enqueueAll([newJob('a'), newJob('b')]);
+        await claimIds(limit: 1);
+
+        final count = await store.clampWaits(
+          now: at(0),
+          atMost: const Duration(minutes: 5),
+        );
+
+        expect(count, 0);
+        expect(await store.list(), hasLength(2));
+      });
+    });
+
     if (reopen != null) {
       group('persistencia', () {
         test('todo sobrevive a reabrir el almacén', () async {
@@ -743,6 +836,20 @@ void runJobStoreContract(
 
           expect(count, 1);
           expect(await claimIds(), ['a', 'b']);
+        });
+
+        test('una espera acortada sigue acortada después de reabrir', () async {
+          await store.enqueue(newJob('a'));
+          await claimIds();
+          await store.markPending('a', nextAttemptAt: at(86400));
+          await store.clampWaits(
+            now: at(0),
+            atMost: const Duration(minutes: 5),
+          );
+
+          store = await reopen(store);
+
+          expect((await store.get('a'))!.nextAttemptAt, at(300));
         });
 
         test('los intentos, la espera y el error se conservan', () async {

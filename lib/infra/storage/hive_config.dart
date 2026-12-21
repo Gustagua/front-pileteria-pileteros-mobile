@@ -26,6 +26,8 @@ abstract class HiveBoxes {
   static const relations = 'catalog_relations_box';
   static const drafts = 'report_drafts_box';
   static const queue = 'report_queue_box';
+  // Cola única del motor de sincronización nuevo (SyncJob como JSON, cifrada).
+  static const syncJobs = 'sync_jobs_box';
   static const mappings = 'mappings';
   static const detailCache = 'report_detail_cache_box';
   static const settings = 'settings_box';
