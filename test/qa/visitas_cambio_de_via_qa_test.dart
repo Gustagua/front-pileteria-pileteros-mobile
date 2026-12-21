@@ -409,10 +409,6 @@ void main() {
         // (la tarjeta y el botón dependen de `hasVisitaActiva`).
         expect(catchBlock, contains('VisitaUiState.visitaActiva'));
       },
-      skip:
-          'QA #34: salida no guardada pasa el estado a «error»; '
-          'hasVisitaActiva=false oculta la tarjeta y el botón «Registrar '
-          'Salida» y el piletero no puede reintentar sin salir de la cuenta',
     );
   });
 }
