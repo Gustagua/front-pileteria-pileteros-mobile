@@ -30,8 +30,10 @@ void main() {
       expect(worker, isNot(contains('add_product_processor')));
     });
 
-    test('sigue registrando los de los tipos que todavía no cambiaron', () {
-      expect(worker, contains('ReportProcessor('));
+    test('ya no registra ningún procesador: el punto de entrada es inerte '
+        '(SYNC-26, mobile#42)', () {
+      expect(worker, isNot(contains('Processor(')));
+      expect(worker, isNot(contains('QueueOrchestrator')));
     });
   });
 

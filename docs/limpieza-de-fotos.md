@@ -1,6 +1,6 @@
 # Limpieza de fotos del teléfono (`PhotoFileSweeper`)
 
-M-32c (SYNC-23, mobile#68; `sync-mobile.md` §5.6 y §5.8; contrato: `docs/contrato-sync.md` §4 de `docs-organizacion`). Decisión P-07 de Cristian (18/12/2026): «72 h al principio». **No está cableado todavía**: lo llama el cableado del motor (#65) y el cambio de vía de reportes y fotos (#42).
+M-32c (SYNC-23, mobile#68; `sync-mobile.md` §5.6 y §5.8; contrato: `docs/contrato-sync.md` §4 de `docs-organizacion`). Decisión P-07 de Cristian (18/12/2026): «72 h al principio». **Cableado en #42** (`docs/cambio-de-via-reportes.md`): lo llama `ReportHousekeepingTask` después de cada ciclo que subió bien, con el usuario de la sesión.
 
 El trabajo de subida (`PhotoUploadTransport`) **nunca borra el archivo**. El único lugar donde se borran fotos del teléfono es este barrido, y es conservador: ante la duda no borra.
 

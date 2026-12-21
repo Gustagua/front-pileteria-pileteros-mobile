@@ -6,13 +6,14 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:sync_engine/sync_engine.dart' show NetworkKind;
+import 'package:sync_engine/sync_engine.dart' show NetworkKind, SystemClock;
 import 'package:uuid/uuid.dart';
 
 import 'di/hive_adapters.dart';
 import '../application/usecases/auth/request_sign_out_use_case.dart';
 import '../data/datasources/auth_remote_datasource_impl.dart';
 import '../data/datasources/impl/impl.dart';
+import '../data/repositories/job_queue_repository.dart';
 import '../data/repositories/repositories.dart';
 import '../data/services/report_draft_service.dart';
 import '../domain/repositories/auth_repository.dart';
@@ -36,6 +37,7 @@ import '../infra/storage/adapters/adapters.dart';
 import '../infra/storage/drafts_recovery_notice.dart';
 import '../infra/storage/hive_config.dart';
 import '../infra/storage/safe_box_opener.dart';
+import '../infra/storage/sync_store_notice.dart';
 import '../infra/sync/adapters/photo_job_payload.dart';
 import '../infra/sync/background_grace/app_background_grace.dart';
 import '../infra/sync/catalog/catalog_download_task.dart';
@@ -49,17 +51,24 @@ import '../infra/sync/adapters/supabase_session_port.dart';
 import '../infra/sync/foreground/app_upload_foreground_service.dart';
 import '../infra/sync/foreground/background_upload_preference.dart';
 import '../infra/sync/foreground/sync_foreground_bridge.dart';
+import '../infra/sync/draft_cleanup.dart';
+import '../infra/sync/jobs/discard_recording_job_store.dart';
 import '../infra/sync/jobs/product_job_enqueuer.dart';
+import '../infra/sync/jobs/report_housekeeping_task.dart';
+import '../infra/sync/jobs/report_job_enqueuer.dart';
+import '../infra/sync/jobs/report_markers.dart';
+import '../infra/sync/jobs/report_reconciler.dart';
 import '../infra/sync/jobs/visita_job_enqueuer.dart';
 import '../infra/sync/queue/models/report_queue_item.dart';
 import '../infra/sync/pending_uploads/storage_pending_uploads_reader.dart';
+import '../infra/sync/photo_cleanup/photo_file_sweeper.dart';
+import '../infra/sync/photo_cleanup/photo_reference_source.dart';
 import '../infra/sync/runtime/broadcast_sync_progress.dart';
 import '../infra/sync/runtime/broadcast_sync_triggers.dart';
 import '../infra/sync/runtime/sync_runtime.dart';
 import '../infra/sync/store/hive_job_store.dart';
 import '../infra/sync/sync_engine.dart';
 import '../infra/sync/background_sync_service.dart';
-import '../infra/sync/sync_trigger.dart';
 
 /// Contenedor de servicios y dependencias.
 ///
@@ -136,7 +145,8 @@ class ServiceLocator {
   late final AuthRepositoryImpl _authRepository;
   late final CatalogRepositoryImpl _catalogRepository;
   late final ReportRepositoryImpl _reportRepository;
-  late final QueueRepositoryImpl _queueRepository;
+  late final JobQueueRepository _queueRepository;
+  late final ReportMarkers _reportMarkers;
   late final ImageUploadRepository _imageUploadRepository;
   late final NotificationRepositoryImpl _notificationRepository;
   late final VisitaRepository _visitaRepository;
@@ -155,7 +165,6 @@ class ServiceLocator {
 
   late final SyncEngine _syncEngine;
   late final BackgroundSyncService _backgroundSyncService;
-  late final SyncTrigger _syncTrigger;
 
   /// Motor nuevo (SYNC-22, mobile#65). `null` hasta que se arman los servicios
   /// diferidos, o si no pudo arrancar: la app sigue con la cola vieja.
@@ -204,9 +213,6 @@ class ServiceLocator {
   SyncEngine get syncEngine => _syncEngine;
   BackgroundSyncService get backgroundSync => _backgroundSyncService;
 
-  /// Pide la subida de lo pendiente al abrir la app y al volver a primer plano.
-  SyncTrigger get syncTrigger => _syncTrigger;
-
   /// El motor nuevo con sus disparadores conectados, o `null` si todavía no
   /// arrancó (o no pudo arrancar). La app le avisa de su ciclo de vida.
   SyncRuntime? get syncRuntime => _syncRuntime;
@@ -224,19 +230,12 @@ class ServiceLocator {
   /// Cerrar sesión (SYNC-27): se niega si quedan reportes o fotos sin enviar,
   /// da de baja el token de notificaciones y recién después cierra la sesión.
   ///
-  /// Lee la cola vieja de reportes **desde el disco** (la tarea de fondo la
-  /// escribe en otro proceso y la copia en memoria queda atrasada) y el almacén
-  /// del motor nuevo, solo con lo del usuario actual.
+  /// Lee el almacén del motor nuevo, solo con lo del usuario actual. La cola
+  /// vieja de reportes ya no se lee: no se escribe más (SYNC-26, #42) y lo que
+  /// haya quedado ahí no se envía.
   RequestSignOutUseCase get requestSignOut => RequestSignOutUseCase(
         authRepository: _authRepository,
         pendingUploads: StoragePendingUploadsReader(
-          legacyReports: () async {
-            final refreshed = await _queueRepository.refreshFromDisk();
-            if (refreshed.isFailure) {
-              throw StateError(refreshed.error.message);
-            }
-            return Hive.box<ReportQueueItem>(HiveBoxes.reportQueue).values;
-          },
           jobStore: () => _syncRuntime?.jobStore,
           currentUserId: () => _authRepository.currentUserId,
         ),
@@ -509,12 +508,20 @@ class ServiceLocator {
     _backgroundSyncService = BackgroundSyncService(
       logger: _logger,
       connectivityService: _connectivityService,
-      config: const BackgroundSyncConfig(
-        syncIntervalMinutes: 5,
-        initialDelaySeconds: 5,
-        requiresNetwork: true,
-        requiresCharging: false,
-      ),
+      // Ya no hay tarea de fondo: «reintentar» y «sincronizar» le piden un
+      // ciclo al motor nuevo (SYNC-26, mobile#42).
+      // No espera el ciclo: quien lo pide no tiene que quedarse mirando una
+      // subida de varios minutos.
+      requestSync: () async {
+        final engine = _syncRuntime?.engine;
+        if (engine == null) return;
+        unawaited(
+          engine.syncNow().then<void>(
+            (_) {},
+            onError: (Object e) => logIgnored('sync_request', e),
+          ),
+        );
+      },
     );
     
     _catalogRepository = CatalogRepositoryImpl(
@@ -526,11 +533,21 @@ class ServiceLocator {
     // Image upload repository: R2 para prod/staging, Supabase Storage para local
     _imageUploadRepository = _createImageUploadRepository();
 
-    // Queue repository primero (lo necesita report repository)
-    _queueRepository = QueueRepositoryImpl(
+    // Queue repository primero (lo necesita report repository). Desde SYNC-26
+    // (mobile#42) los reportes y sus fotos se encolan en el motor nuevo: la cola
+    // vieja (`report_queue_modular_box`) ya no se escribe.
+    _reportMarkers = ReportMarkers(_mappingsBox);
+    _queueRepository = JobQueueRepository(
       draftsBox: _draftsBox,
-      backgroundSyncService: _backgroundSyncService,
-      reportQueueBox: _reportQueueBox,
+      enqueuer: ReportJobEnqueuer(
+        jobStore: () => _syncRuntime?.jobStore,
+        paths: _photoPaths,
+        logger: _logger,
+      ),
+      markers: _reportMarkers,
+      jobStore: () => _syncRuntime?.jobStore,
+      currentUserId: () => _authRepository.currentUserId,
+      engine: () => _syncRuntime?.engine,
       logger: _logger,
     );
 
@@ -606,24 +623,22 @@ class ServiceLocator {
       ensureSession: () => _authRepository.ensureValidSdkSession(),
     );
     // BackgroundSyncService ya fue creado en _createDeferredRepositories
-
-    _syncTrigger = SyncTrigger(
-      hasPendingWork: () async =>
-          _queueRepository.hasUnfinishedItems,
-      hasLiveSession: _handOffSessionToWorker,
-      scheduleImmediateSync: _backgroundSyncService.scheduleImmediateSync,
-      logger: _logger,
-    );
   }
 
+  /// Las rutas de las fotos: relativas a la carpeta de documentos de hoy (D-27).
+  late final PhotoPaths _photoPaths = PhotoPaths(
+    documentsDirectory: () async =>
+        (await getApplicationDocumentsDirectory()).path,
+  );
+
   /// Arma y arranca el motor nuevo (SYNC-22, mobile#65): almacén sobre Hive,
-  /// transporte (datos y fotos), sesión y conectividad. Hoy encolan los
-  /// productos agregados a un reporte (#33) y las visitas (#34); los reportes
-  /// siguen por la cola vieja hasta #42.
+  /// transporte (datos y fotos), sesión y conectividad. Encolan en él los
+  /// reportes con sus fotos (#42), los productos agregados a un reporte (#33) y
+  /// las visitas (#34): es la única vía de subida de la app.
   ///
-  /// Si algo falla, no se detiene el arranque: la app sigue con la cola vieja
-  /// para reportes, y agregar un producto o registrar una visita avisa que no
-  /// se pudo guardar (nada se pierde en silencio).
+  /// Si algo falla, no se detiene el arranque: enviar un reporte, agregar un
+  /// producto o registrar una visita avisa que no se pudo guardar (nada se
+  /// pierde en silencio) y el borrador queda como estaba.
   Future<void> _startSyncRuntime() async {
     if (_syncRuntime != null) return;
     try {
@@ -639,7 +654,28 @@ class ServiceLocator {
         triggers: triggers,
       );
       final connectivity = PluginConnectivityPort.fromPlugin();
-      final store = opening.store;
+      // El almacén deja constancia de un reporte descartado, venga de donde
+      // venga el descarte: la reconciliación del arranque no lo vuelve a encolar.
+      final store = DiscardRecordingJobStore(
+        inner: opening.store,
+        onReportDiscarded: _reportMarkers.markDiscarded,
+        logger: _logger,
+      );
+      await _registerStoreNotice(opening);
+      final reconciler = ReportReconciler(
+        drafts: () => _draftsBox.values,
+        markDraftComplete: (id) =>
+            _reportLocalDataSource.updateDraftStatus(id, DraftStatus.complete),
+        store: store,
+        enqueuer: ReportJobEnqueuer(
+          jobStore: () => _syncRuntime?.jobStore,
+          paths: _photoPaths,
+          logger: _logger,
+        ),
+        markers: _reportMarkers,
+        logger: _logger,
+      );
+      _reportReconciler = reconciler;
       final progress = BroadcastSyncProgress();
       final runtime = SyncRuntime(
         store: store,
@@ -652,10 +688,7 @@ class ServiceLocator {
           photos: PhotoUploadTransport(
             api: SupabaseSignUploadApi.fromClient(client),
             putClient: HttpObjectPutClient(),
-            paths: PhotoPaths(
-              documentsDirectory: () async =>
-                  (await getApplicationDocumentsDirectory()).path,
-            ),
+            paths: _photoPaths,
             session: session,
           ),
         ),
@@ -670,6 +703,32 @@ class ServiceLocator {
         // La bajada de catálogos corre en el mismo ciclo, después de subir
         // (SYNC-28): mismos disparadores, con sus esperas mínimas.
         cycleTasks: [
+          // Después de subir: marca lo confirmado, barre las fotos, purga lo
+          // hecho y limpia los borradores viejos (SYNC-26, mobile#42).
+          ReportHousekeepingTask(
+            reconciler: reconciler,
+            sweeper: PhotoFileSweeper(
+              store: store,
+              paths: _photoPaths,
+              clock: const SystemClock(),
+              references: [
+                BoxPhotoReferences.drafts(() => _draftsBox),
+                BoxPhotoReferences.legacyReportQueue(() => _reportQueueBox),
+                BoxPhotoReferences.legacyQueue(() => _queueBox),
+              ],
+              gates: [hiveJobStoreSweepGate(opening)],
+              logger: _logger,
+            ),
+            store: store,
+            cleanupDrafts: () => cleanupOldDrafts(
+              draftsBox: _draftsBox,
+              queueBox: _reportQueueBox,
+              mappingsBox: _mappingsBox,
+              isSettled: _reportMarkers.isDiscarded,
+              logger: _logger,
+            ),
+            logger: _logger,
+          ),
           CatalogDownloadTask(
             logger: _logger,
             download: () async {
@@ -690,6 +749,7 @@ class ServiceLocator {
       _syncRuntime = runtime;
       await runtime.start();
       _startForegroundBridge(progress);
+      unawaited(reconcileReports());
       _logger.info('Motor de sincronización nuevo arrancado', ctx: {
         'event': 'sync_runtime_started',
         'store_needs_notice': opening.needsNotice,
@@ -700,6 +760,66 @@ class ServiceLocator {
         'error': e.toString(),
         'stack': st.toString(),
       });
+    }
+  }
+
+  /// Deja la marca del aviso «no pudimos leer lo pendiente de envío» si el
+  /// almacén del motor se apartó o tiene entradas ilegibles (P1, 21/12/2026).
+  /// Nunca lanza: sin el aviso la app funciona igual y el hecho queda en el log.
+  Future<void> _registerStoreNotice(HiveJobStoreOpening opening) async {
+    try {
+      final settings = await Hive.openBox<dynamic>(HiveBoxes.settings);
+      final store = SyncStoreNoticeStore(settings);
+      _syncStoreNoticeStore = store;
+      await store.registerOpening(
+        quarantined: opening.quarantinedPath != null,
+        unreadable: opening.unreadableKeys.length,
+      );
+    } catch (e) {
+      _logger.error('Could not persist the sync store notice', ctx: {
+        'event': 'sync_store_notice_error',
+        'error': e.toString(),
+      });
+    }
+  }
+
+  SyncStoreNoticeStore? _syncStoreNoticeStore;
+  ReportReconciler? _reportReconciler;
+  Future<void>? _reconciling;
+
+  /// Marca persistente del aviso del almacén apartado (`null` si el box de
+  /// ajustes no abrió). Home la lee con `showPendingSyncStoreNotice`.
+  SyncStoreNoticeStore? get syncStoreNoticeStore => _syncStoreNoticeStore;
+
+  /// Compara los borradores con el almacén del motor y repara lo que falte
+  /// (SYNC-26, T-09): completa la marca de un borrador cuyo trabajo ya está, y
+  /// vuelve a encolar el reporte de un borrador cuyo trabajo se perdió. Solo del
+  /// usuario de la sesión. Es seguro llamarla seguido: una sola corre a la vez y
+  /// repetirla no duplica nada. Nunca lanza.
+  Future<void> reconcileReports() {
+    final running = _reconciling;
+    if (running != null) return running;
+    final future = _reconcileReports().whenComplete(() => _reconciling = null);
+    _reconciling = future;
+    return future;
+  }
+
+  Future<void> _reconcileReports() async {
+    try {
+      final reconciler = _reportReconciler;
+      final owner = _authRepository.currentUserId;
+      if (reconciler == null || owner == null || owner.isEmpty) return;
+      final result = await reconciler.reconcile(ownerId: owner);
+      if (result.markedComplete > 0 || result.requeued > 0 || result.failed > 0) {
+        _logger.info('Reconciliación de reportes: $result', ctx: {
+          'event': 'report_reconcile_done',
+          'marked': result.markedComplete,
+          'requeued': result.requeued,
+          'failed': result.failed,
+        });
+      }
+    } catch (e) {
+      logIgnored('report_reconcile', e);
     }
   }
 
@@ -727,20 +847,6 @@ class ServiceLocator {
         'stack': st.toString(),
       });
     }
-  }
-
-  /// Deja en el storage del worker el token de acceso vigente de la sesión del
-  /// SDK (el worker no renueva nada). `false` si no hay sesión o ya venció.
-  Future<bool> _handOffSessionToWorker() {
-    final session = Supabase.instance.client.auth.currentSession;
-    final expiresAtSeconds = session?.expiresAt;
-    return handOffSessionToWorker(
-      accessToken: session?.accessToken,
-      refreshToken: session?.refreshToken,
-      expiresAt: expiresAtSeconds == null
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(expiresAtSeconds * 1000),
-    );
   }
 
   /// Factory method para crear el repositorio de imágenes.

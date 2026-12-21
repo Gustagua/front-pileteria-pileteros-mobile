@@ -1,14 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:workmanager/workmanager.dart';
 
-import '../../core/constants/workmanager_ids.dart';
 import '../../core/service_locator.dart';
 import '../../infra/notifications/notification_service.dart';
 import '../../infra/notifications/push_notification_service.dart';
@@ -453,10 +450,13 @@ class AppInitializationService {
       // y dejar que la app funcione (sin sync en background).
     }
 
+    // Ya no hay tareas de fondo (SYNC-26, mobile#42): la subida corre en el
+    // motor nuevo, con la app abierta. Se cancelan las que dejó una versión
+    // anterior.
     try {
-      await sl.backgroundSync.schedulePeriodicSync();
+      await sl.backgroundSync.retireLegacyTasks();
     } catch (e) {
-      sl.logger.warn('Failed to schedule periodic background sync', ctx: {
+      sl.logger.warn('Failed to cancel legacy background tasks', ctx: {
         'error': e.toString(),
       });
     }
@@ -473,9 +473,6 @@ class AppInitializationService {
         'error': e.toString(),
       });
     }
-
-    // Registrar worker de upload (ya está envuelto en try/catch internamente)
-    _registerUploadWorker(encKey);
 
     // Iniciar sync engine
     try {
@@ -516,30 +513,6 @@ class AppInitializationService {
       });
     } else {
       sl.logger.warn('NotificationSync: no se pudo obtener userId, servicio no inicializado');
-    }
-  }
-
-  void _registerUploadWorker(List<int> encKey) {
-    try {
-      final encKeyB64 = base64UrlEncode(encKey);
-      
-      Workmanager().registerOneOffTask(
-        WorkmanagerIds.initialUpload,
-        WorkmanagerIds.reportUploadTask,
-        inputData: {
-          'url': EnvironmentConfig.supabaseUrl,
-          'anonKey': EnvironmentConfig.supabaseAnonKey,
-          'encKey': encKeyB64,
-        },
-        constraints: Constraints(networkType: NetworkType.connected),
-        existingWorkPolicy: ExistingWorkPolicy.keep,
-      );
-      
-      sl.logger.debug('Upload worker registered');
-    } catch (e) {
-      sl.logger.warn('Failed to register upload worker', ctx: {
-        'error': e.toString(),
-      });
     }
   }
 

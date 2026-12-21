@@ -2,7 +2,7 @@
 
 M-31c (SYNC-22, mobile#65). Cubre D-01 y D-02 (`sync-mobile.md` §5.5): lo pendiente sube al abrir la app, al volver a primer plano y al recuperar la red, sin esperar a una tarea del sistema. El motor es el de `packages/sync_engine`; acá solo se arma y se conecta.
 
-**Hoy el motor lleva los productos agregados a un reporte** (#33, ver `cambio-de-via-productos.md`) **y las visitas** (#34, ver `cambio-de-via-visitas.md`). El tráfico de reportes y fotos sigue por la cola vieja y el worker hasta #42. Un ciclo sin nada pendiente no llama a la red.
+**El motor lleva todo lo que sube la app**: los reportes con sus fotos (#42, ver `cambio-de-via-reportes.md`), los productos agregados a un reporte (#33, ver `cambio-de-via-productos.md`) y las visitas (#34, ver `cambio-de-via-visitas.md`). Ya no hay tarea de fondo. Un ciclo sin nada pendiente no llama a la red.
 
 ## Quién es quién
 
