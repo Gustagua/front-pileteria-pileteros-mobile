@@ -15,7 +15,7 @@ Map<String, dynamic> _json(List<Map<String, dynamic>>? imagenes) => {
   'created_at': '2026-12-01T10:00:00Z',
   'updated_at': '2026-12-01T10:00:00Z',
   'observaciones': 'ok',
-  if (imagenes != null) 'reporte_imagenes': imagenes,
+  'reporte_imagenes': ?imagenes,
 };
 
 void main() {

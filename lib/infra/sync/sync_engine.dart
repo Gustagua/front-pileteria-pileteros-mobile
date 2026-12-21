@@ -139,7 +139,7 @@ class SyncEngine {
 
     // Validar sesión SDK antes de sincronizar
     if (_ensureSession != null) {
-      final hasSession = await _ensureSession!();
+      final hasSession = await _ensureSession();
       if (!hasSession) {
         _logger.warn('Sync skipped: no valid SDK session');
         return const SyncEngineResult(

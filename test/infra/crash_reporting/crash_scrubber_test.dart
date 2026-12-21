@@ -135,7 +135,7 @@ void main() {
 
     test('limpia mensaje, excepciones y breadcrumbs', () {
       final event = SentryEvent(
-        message: SentryMessage('Error de ana@gustagua.com'),
+        message: const SentryMessage('Error de ana@gustagua.com'),
         exceptions: const [
           SentryException(type: 'StateError', value: 'sin permiso: b@c.com'),
           SentryException(type: 'Otra', value: null),

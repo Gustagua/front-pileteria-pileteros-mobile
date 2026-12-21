@@ -41,7 +41,7 @@ Future<void> main() async {
     if (url.isEmpty || key.isEmpty) {
       // ignore: avoid_print
       print('[MAIN] ❌ FATAL: Invalid Supabase configuration');
-      runApp(_ErrorApp(
+      runApp(const _ErrorApp(
         message: 'Error de configuración: credenciales de Supabase inválidas.\n\n'
             'Por favor, reinstala la aplicación desde TestFlight.',
       ));
@@ -184,7 +184,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
       final sl = ServiceLocator.instance;
       
       // Refrescar notificaciones in-app
-      sl.notificationSync.resume();
+      unawaited(sl.notificationSync.resume());
     } catch (_) {}
   }
 

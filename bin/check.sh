@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check del repo, DENTRO del contenedor: dependencias + análisis de lib/ + tests unitarios.
+# Check del repo, DENTRO del contenedor: dependencias + análisis de lib/ y test/ + tests unitarios.
 #   docker compose -f compose.dev.yml run --rm flutter ./bin/check.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,7 +18,8 @@ grep -q "xcode: latest" codemagic.yaml && { echo "codemagic.yaml: fijar xcode"; 
 grep -qE "^  flutter: \">=$V <" pubspec.yaml || { echo "pubspec.yaml: environment.flutter no acorde a $V"; exit 1; }
 
 flutter pub get
-flutter analyze lib --no-fatal-infos --no-fatal-warnings
+# Warnings fatales (G-20). Las infos no cortan: el baseline está en docs/lint-baseline.md.
+flutter analyze lib test --no-fatal-infos
 
 TESTS=()
 while IFS= read -r f; do

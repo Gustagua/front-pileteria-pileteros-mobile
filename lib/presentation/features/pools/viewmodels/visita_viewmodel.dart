@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
@@ -164,7 +166,7 @@ class VisitaViewModel extends ChangeNotifier {
       });
 
       // Disparar sync para que suba la entrada
-      _backgroundSyncService.scheduleImmediateSync();
+      unawaited(_backgroundSyncService.scheduleImmediateSync());
 
       notifyListeners();
       return true;
@@ -213,7 +215,7 @@ class VisitaViewModel extends ChangeNotifier {
       });
 
       // Disparar sync para que suba la salida
-      _backgroundSyncService.scheduleImmediateSync();
+      unawaited(_backgroundSyncService.scheduleImmediateSync());
 
       _visitaId = null;
       _entradaTimestamp = null;

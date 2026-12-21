@@ -85,7 +85,7 @@ class EdgeFunctionsService {
 
     final body = {
       'files': fileNames,
-      if (reportId != null) 'report_id': reportId,
+      'report_id': ?reportId,
       'content_type': contentType,
       'response_version': 2,
     };

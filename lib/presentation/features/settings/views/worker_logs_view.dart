@@ -90,7 +90,7 @@ class _WorkerLogsViewState extends State<WorkerLogsView> {
       ),
       body: ValueListenableBuilder(
         valueListenable: box.listenable(),
-        builder: (context, _, __) {
+        builder: (context, _, _) {
           final entries = _filtered(box.values);
           return Column(
             children: [

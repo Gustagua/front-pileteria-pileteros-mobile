@@ -290,7 +290,7 @@ void main() {
     test('un tiempo máximo en cero no se acepta', () {
       expect(
         () => SupabaseJobTransport(
-          invoke: (_, __, ___) async => null,
+          invoke: (_, _, _) async => null,
           session: session,
           timeout: Duration.zero,
         ),

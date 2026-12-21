@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
@@ -692,7 +694,7 @@ class ServiceLocator {
 
     _authRepository.dispose();
     _connectivityService.dispose();
-    _notificationSyncService.dispose();
+    unawaited(_notificationSyncService.dispose());
 
     await Hive.close();
   }

@@ -325,7 +325,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
       // 1. Comparar versiones para evitar requests innecesarios
       final localVersion = await _localDataSource.getLocalVersion(catalogName);
       final remoteVersionData =
-          await _remoteDataSource!.fetchCatalogVersion(catalogName);
+          await _remoteDataSource.fetchCatalogVersion(catalogName);
       final remoteVersion = remoteVersionData?.version;
 
       _logger.debug('syncCatalog: comparando versiones', ctx: {
@@ -368,7 +368,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
 
       if (lastSync != null && localVersion > 0) {
         // Delta sync - solo cambios desde última sincronización
-        final changes = await _remoteDataSource!.fetchChanges(
+        final changes = await _remoteDataSource.fetchChanges(
           catalogName,
           lastSync,
         );
@@ -458,7 +458,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
           _logger.warn('_fullSync: no userId para cuentas');
           return;
         }
-        final cuentas = await _remoteDataSource!.fetchCuentas(userId);
+        final cuentas = await _remoteDataSource.fetchCuentas(userId);
         await _localDataSource.saveCuentas(cuentas);
         break;
       case 'piscinas':
@@ -466,48 +466,48 @@ class CatalogRepositoryImpl implements CatalogRepository {
           _logger.warn('_fullSync: no userId para piscinas');
           return;
         }
-        final piscinas = await _remoteDataSource!.fetchPiscinas(userId);
+        final piscinas = await _remoteDataSource.fetchPiscinas(userId);
         await _localDataSource.savePiscinas(piscinas);
         break;
       case 'propiedades_piscina':
         final propPiscina =
-            await _remoteDataSource!.fetchAllPropiedadesPiscina();
+            await _remoteDataSource.fetchAllPropiedadesPiscina();
         await _localDataSource.savePropiedadesPiscina(propPiscina);
         break;
       case 'propiedades':
-        final propiedades = await _remoteDataSource!.fetchPropiedades();
+        final propiedades = await _remoteDataSource.fetchPropiedades();
         await _localDataSource.savePropiedades(propiedades);
         break;
       case 'tareas':
-        final tareas = await _remoteDataSource!.fetchTareas();
+        final tareas = await _remoteDataSource.fetchTareas();
         await _localDataSource.saveTareas(tareas);
         break;
       case 'tareas_piscina':
         final tareasPiscina =
-            await _remoteDataSource!.fetchAllTareasPiscina();
+            await _remoteDataSource.fetchAllTareasPiscina();
         await _localDataSource.saveTareasPiscina(tareasPiscina);
         break;
       case 'marcas':
-        final marcas = await _remoteDataSource!.fetchMarcas();
+        final marcas = await _remoteDataSource.fetchMarcas();
         await _localDataSource.saveMarcas(marcas);
         break;
       case 'items':
-        final marcas = await _remoteDataSource!.fetchMarcas();
+        final marcas = await _remoteDataSource.fetchMarcas();
         await _localDataSource.saveMarcas(marcas);
-        final items = await _remoteDataSource!.fetchItems();
+        final items = await _remoteDataSource.fetchItems();
         await _localDataSource.saveItems(items);
         break;
       case 'unidades_medida':
-        final unidades = await _remoteDataSource!.fetchUnidades();
+        final unidades = await _remoteDataSource.fetchUnidades();
         await _localDataSource.saveUnidades(unidades);
         break;
       case 'medicion_tipos':
-        final medicionTipos = await _remoteDataSource!.fetchMedicionTipos();
+        final medicionTipos = await _remoteDataSource.fetchMedicionTipos();
         await _localDataSource.saveMedicionTipos(medicionTipos);
         break;
       case 'propiedad_mediciones':
         final propMediciones =
-            await _remoteDataSource!.fetchPropiedadMediciones();
+            await _remoteDataSource.fetchPropiedadMediciones();
         await _localDataSource.savePropiedadMediciones(propMediciones);
         break;
       default:

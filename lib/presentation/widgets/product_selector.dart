@@ -195,7 +195,7 @@ class _ProductSelectorSheetState extends State<_ProductSelectorSheet> {
             decoration: InputDecoration(
               labelText:
                   'Cantidad${_unidadSeleccionada != null ? ' ($_unidadSeleccionada)' : ''}',
-              border: OutlineInputBorder(),
+              border: const OutlineInputBorder(),
             ),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [

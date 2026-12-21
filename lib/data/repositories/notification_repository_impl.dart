@@ -90,7 +90,7 @@ class NotificationRepositoryImpl implements NotificationRepository {
 
     // Actualizar contador si hay stream activo
     if (result && _unreadCountController != null) {
-      _refreshUnreadCount();
+      unawaited(_refreshUnreadCount());
     }
 
     return result;
@@ -132,7 +132,7 @@ class NotificationRepositoryImpl implements NotificationRepository {
 
     // Actualizar contador si hay stream activo
     if (result && _unreadCountController != null) {
-      _refreshUnreadCount();
+      unawaited(_refreshUnreadCount());
     }
 
     return result;

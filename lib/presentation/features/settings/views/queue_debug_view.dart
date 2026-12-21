@@ -573,7 +573,7 @@ class _QueueDebugViewState extends State<QueueDebugView> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('$count items reactivados')),
       );
-      _loadItems();
+      unawaited(_loadItems());
     }
   }
 

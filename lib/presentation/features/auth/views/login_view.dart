@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
@@ -179,7 +181,7 @@ class _LoginViewState extends State<LoginView> {
 
     // Intentar restaurar sesión Supabase antes del sync (fire-and-forget)
     // El gate ensureValidSdkSession() en _doCatalogSync es el safety net real
-    _ensureRemoteSessionInBackground(email, password);
+    unawaited(_ensureRemoteSessionInBackground(email, password));
 
     // Iniciar carga de catálogos en background (no bloquea)
     appInit.startCatalogSyncInBackground();
