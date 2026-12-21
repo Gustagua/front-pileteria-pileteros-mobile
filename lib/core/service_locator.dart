@@ -37,6 +37,7 @@ import '../infra/storage/drafts_recovery_notice.dart';
 import '../infra/storage/hive_config.dart';
 import '../infra/storage/safe_box_opener.dart';
 import '../infra/sync/adapters/photo_job_payload.dart';
+import '../infra/sync/background_grace/app_background_grace.dart';
 import '../infra/sync/adapters/object_put_client.dart';
 import '../infra/sync/adapters/photo_upload_transport.dart';
 import '../infra/sync/adapters/plugin_connectivity_port.dart';
@@ -661,6 +662,10 @@ class ServiceLocator {
         connectivity: connectivity,
         triggers: triggers,
         progress: progress,
+        // La prórroga al salir existe solo en iOS (M-38b).
+        backgroundGrace: Platform.isIOS
+            ? AppBackgroundGrace.instance(logger: _logger)
+            : null,
         logger: _logger,
       );
       _syncProgress = progress;

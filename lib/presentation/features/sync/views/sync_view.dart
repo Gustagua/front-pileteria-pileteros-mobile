@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:sync_engine/sync_engine.dart';
 
+import '../../../widgets/keep_screen_on.dart';
 import '../sync_overview.dart';
 import '../sync_texts.dart';
 import '../viewmodels/sync_status_controller.dart';
@@ -124,11 +125,15 @@ class _SyncViewState extends State<SyncView> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text(kSyncScreenTitle)),
-      body: ListenableBuilder(
-        listenable: _c,
-        builder: (context, _) => _buildBody(context),
+    // La pantalla no se apaga mientras el piletero la mira (M-38b): en iOS la
+    // subida solo corre con la app a la vista.
+    return KeepScreenOn(
+      child: Scaffold(
+        appBar: AppBar(title: const Text(kSyncScreenTitle)),
+        body: ListenableBuilder(
+          listenable: _c,
+          builder: (context, _) => _buildBody(context),
+        ),
       ),
     );
   }
