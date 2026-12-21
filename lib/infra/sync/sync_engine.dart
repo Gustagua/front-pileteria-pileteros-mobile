@@ -8,6 +8,7 @@ import 'dart:async';
 
 import '../logging/logger_port.dart';
 import '../network/connectivity_service.dart';
+import '../../domain/core/result.dart';
 import '../../domain/repositories/catalog_repository.dart';
 
 /// Estado del motor de sincronización.
@@ -24,7 +25,11 @@ class SyncEngineResult {
     this.catalogItemsUpdated = 0,
     this.duration = Duration.zero,
     this.errorMessage,
+    this.skipped = false,
   });
+
+  /// Había otra bajada en curso: no se hizo nada ni es un fallo.
+  final bool skipped;
 
   final bool success;
   final int catalogItemsUpdated;
@@ -32,15 +37,18 @@ class SyncEngineResult {
   final String? errorMessage;
 }
 
-/// Motor de sincronización de catálogos.
+/// Fachada de la bajada de catálogos (hoteles, piscinas, productos, etc.).
 ///
-/// Coordina:
-/// 1. Delta sync de catálogos (hoteles, piscinas, productos, etc.)
-/// 2. Auto-sync cuando recupera conectividad
+/// Revisa la red y la sesión, avisa el estado a las pantallas y delega en el
+/// repositorio (que lee los cambios con el cursor del servidor).
 ///
-/// NOTA: El procesamiento de cola de uploads se maneja exclusivamente
-/// por WorkManager (BackgroundSyncService) para evitar race conditions
-/// y funcionar con la app cerrada.
+/// **No se despierta sola** (SYNC-28, D-25): la bajada corre dentro del ciclo
+/// del motor nuevo (`CatalogDownloadTask`), con los mismos disparadores que la
+/// subida: abrir la app, volver a primer plano, recuperar la red, iniciar
+/// sesión, encolar y «Sincronizar ahora». Acá solo se pide a mano.
+///
+/// NOTA: El procesamiento de cola de uploads lo hace el motor de
+/// `package:sync_engine`, no esta clase.
 class SyncEngine {
   SyncEngine({
     required CatalogRepository catalogRepository,
@@ -75,7 +83,6 @@ class SyncEngine {
   /// Stream de resultados de sincronización.
   Stream<SyncEngineResult> get results => _resultController.stream;
 
-  StreamSubscription<ConnectivityState>? _connectivitySubscription;
   bool _autoSyncEnabled = false;
 
   void _setState(SyncEngineState newState) {
@@ -83,46 +90,43 @@ class SyncEngine {
     _stateController.add(newState);
   }
 
-  /// Inicia el motor de sincronización con auto-sync cuando hay conectividad.
+  /// Compatibilidad: antes arrancaba una bajada propia al abrir y al volver la
+  /// red. Eso ahora lo hace el ciclo del motor (ver la nota de la clase), así
+  /// que no despierta nada.
   void start() {
     if (_autoSyncEnabled) return;
     _autoSyncEnabled = true;
-
     _logger.info('SyncEngine started', ctx: {'event': 'sync_engine_start'});
-
-    // Escuchar cambios de conectividad
-    _connectivitySubscription = _connectivityService.stateChanges.listen(
-      (status) {
-        if (status.isOnline && !_isSyncing) {
-          // Sincronizar catálogos cuando recuperamos conexión
-          _logger.debug('Connectivity restored, triggering catalog sync');
-          syncCatalogs();
-        }
-      },
-    );
-
-    // Sync inicial si hay conexión
-    _connectivityService.checkConnectivity().then((status) {
-      if (status.isOnline) {
-        syncCatalogs();
-      }
-    });
   }
 
-  /// Detiene el motor de sincronización automática.
+  /// Compatibilidad con [start].
   void stop() {
     _autoSyncEnabled = false;
-    _connectivitySubscription?.cancel();
-    _connectivitySubscription = null;
     _logger.info('SyncEngine stopped', ctx: {'event': 'sync_engine_stop'});
   }
 
-  /// Sincroniza catálogos (delta sync).
-  Future<SyncEngineResult> syncCatalogs() async {
+  /// Sincroniza catálogos: lee los cambios desde el cursor del servidor.
+  Future<SyncEngineResult> syncCatalogs() => _run(
+        'Starting catalog sync',
+        _catalogRepository.syncAll,
+      );
+
+  /// «Forzar resincronización»: baja todo y reemplaza al final. Sin red o con
+  /// un fallo, el catálogo del teléfono queda como estaba.
+  Future<SyncEngineResult> forceResync() => _run(
+        'Starting forced catalog resync',
+        _catalogRepository.forceResync,
+      );
+
+  Future<SyncEngineResult> _run(
+    String label,
+    Future<Result<void, Failure>> Function() action,
+  ) async {
     if (_isSyncing) {
       _logger.warn('Sync already in progress, skipping');
       return const SyncEngineResult(
         success: false,
+        skipped: true,
         errorMessage: 'Sincronización ya en progreso',
       );
     }
@@ -133,7 +137,8 @@ class SyncEngine {
       _logger.info('No connectivity, skipping sync');
       return const SyncEngineResult(
         success: false,
-        errorMessage: 'Sin conexión a internet',
+        errorMessage: 'Sin conexión a internet. Se conserva el catálogo que '
+            'ya tenés en el teléfono; conectate y probá de nuevo.',
       );
     }
 
@@ -144,9 +149,20 @@ class SyncEngine {
         _logger.warn('Sync skipped: no valid SDK session');
         return const SyncEngineResult(
           success: false,
-          errorMessage: 'Sin sesión válida',
+          errorMessage: 'No se pudo validar tu sesión. Se conserva el catálogo '
+            'que ya tenés en el teléfono; conectate, volvé a iniciar sesión si '
+            'hace falta y probá de nuevo.',
         );
       }
+    }
+
+    // Otra bajada pudo arrancar mientras se esperaba la red o la sesión.
+    if (_isSyncing) {
+      return const SyncEngineResult(
+        success: false,
+        skipped: true,
+        errorMessage: 'Sincronización ya en progreso',
+      );
     }
 
     _isSyncing = true;
@@ -156,14 +172,19 @@ class SyncEngine {
 
     try {
       _setState(SyncEngineState.syncingCatalogs);
-      _logger.info('Starting catalog sync');
+      _logger.info(label);
 
-      final catalogResult = await _catalogRepository.syncAll();
+      final catalogResult = await action();
       if (catalogResult.isFailure) {
         _logger.warn('Catalog sync failed', ctx: {
           'error': catalogResult.error.toString(),
         });
-        errorMessage = 'Error sincronizando catálogos';
+        errorMessage = catalogResult.error is NetworkFailure
+            ? 'Sin conexión con el servidor. Se conserva el catálogo que '
+                'ya tenés en el teléfono; probá de nuevo con conexión.'
+            : 'No se pudieron actualizar los catálogos. Se conserva el '
+                'catálogo que ya tenés en el teléfono; probá de nuevo en un '
+                'rato.';
       } else {
         _logger.info('Catalog sync completed');
         // TODO: obtener count real de items actualizados

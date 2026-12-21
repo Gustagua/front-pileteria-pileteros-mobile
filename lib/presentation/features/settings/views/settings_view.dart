@@ -196,12 +196,29 @@ class SettingsView extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.refresh),
             title: const Text('Forzar resincronización'),
-            subtitle: const Text('Borrar caché y recargar todo'),
+            subtitle: const Text('Volver a bajar todo y reemplazar los catálogos'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: viewModel.isSyncing ? null : viewModel.forceResync,
+            onTap: viewModel.isSyncing
+                ? null
+                : () => _forceResync(context, viewModel),
           ),
         ],
       ),
+    );
+  }
+
+  /// Fuerza la resincronización y dice cómo salió. Sin red no se pierde nada:
+  /// el aviso lo aclara y dice qué hacer.
+  Future<void> _forceResync(
+    BuildContext context,
+    SettingsViewModel viewModel,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await viewModel.forceResync();
+    final error = viewModel.syncError;
+    viewModel.clearSyncError();
+    messenger.showSnackBar(
+      SnackBar(content: Text(error ?? 'Catálogos actualizados.')),
     );
   }
 

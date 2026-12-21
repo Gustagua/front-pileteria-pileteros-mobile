@@ -23,6 +23,7 @@ class HotelsListView extends StatelessWidget {
       create: (_) => HotelsListViewModel(
         catalogRepository: sl.catalogRepository,
         draftService: sl.draftService,
+        catalogSyncStates: sl.syncEngine.stateChanges,
       ),
       child: const _HotelsListContent(),
     );

@@ -1,9 +1,7 @@
-import 'dart:io';
-
 import 'package:gustagua_core/gustagua_core.dart';
-import 'package:http/http.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../infra/logging/logger_port.dart';
+import '../catalog_changes_page.dart';
 import '../catalog_datasource.dart';
 
 /// Implementación de CatalogRemoteDataSource usando Supabase.
@@ -25,6 +23,31 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   /// Esto evita el error de acceder a Supabase.instance antes de inicializar.
   SupabaseClient get _supabase => _explicitClient ?? Supabase.instance.client;
 
+  /// Tiempo máximo de cada pedido (T-11): ninguna llamada queda colgada.
+  static const _requestTimeout = Duration(seconds: 30);
+
+  /// Filas que se piden por vez en las bajadas completas.
+  static const _pageSize = 1000;
+
+  /// Lee **todas** las filas de una consulta, de a páginas (D-23): el servidor
+  /// corta cada respuesta en su `max_rows`, y una bajada completa que lee una
+  /// sola vez se queda sin lo que sigue. Sigue hasta una página vacía y avanza
+  /// por lo que recibió, no por lo que pidió, así que vale cualquier tope del
+  /// servidor. La consulta tiene que traer un orden total (clave incluida).
+  Future<List<Map<String, dynamic>>> _allRows(
+    PostgrestTransformBuilder<PostgrestList> Function() query,
+  ) async {
+    final rows = <Map<String, dynamic>>[];
+    while (true) {
+      final page = await query()
+          .range(rows.length, rows.length + _pageSize - 1)
+          .timeout(_requestTimeout);
+      if (page.isEmpty) break;
+      rows.addAll(page);
+    }
+    return rows;
+  }
+
   // Helpers para acceder a schemas específicos
   SupabaseQueryBuilder _pileteria(String table) =>
       _supabase.schema('pileteria').from(table);
@@ -45,12 +68,13 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
 
     try {
       // Obtener las cuentas asignadas al usuario (schema: worker)
-      final userCuentas = await _worker('user_cuentas')
+      final userCuentas = await _allRows(() => _worker('user_cuentas')
           .select('cuenta_id')
-          .eq('user_id', userId);
+          .eq('user_id', userId)
+          .order('cuenta_id'));
 
       final cuentaIds =
-          (userCuentas as List).map((e) => e['cuenta_id'] as String).toList();
+          userCuentas.map((e) => e['cuenta_id'] as String).toList();
 
       if (cuentaIds.isEmpty) {
         _logger.debug('fetchPiscinas: sin cuentas asignadas');
@@ -62,15 +86,15 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
       });
 
       // Obtener piscinas de esas cuentas (schema: pileteria)
-      final response = await _pileteria('piscinas')
+      final response = await _allRows(() => _pileteria('piscinas')
           .select()
           .inFilter('cuenta_id', cuentaIds)
           .eq('activo', true)
-          .order('nombre');
+          .order('nombre')
+          .order('id'));
 
-      final piscinas = (response as List)
-          .map((json) => Piscina.fromJson(json as Map<String, dynamic>))
-          .toList();
+      final piscinas =
+          response.map((json) => Piscina.fromJson(json)).toList();
 
       _logger.info('fetchPiscinas: completado', ctx: {
         'count': piscinas.length,
@@ -103,14 +127,13 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<Propiedad>> fetchPropiedades() async {
     _logger.debug('fetchPropiedades: iniciando');
 
-    final response = await _pileteria('propiedades')
+    final response = await _allRows(() => _pileteria('propiedades')
         .select()
         .eq('activo', true)
-        .order('nombre');
+        .order('nombre')
+        .order('id'));
 
-    final items = (response as List)
-        .map((json) => Propiedad.fromJson(json as Map<String, dynamic>))
-        .toList();
+    final items = response.map((json) => Propiedad.fromJson(json)).toList();
 
     _logger.info('fetchPropiedades: completado', ctx: {'count': items.length});
     return items;
@@ -136,11 +159,13 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<PropiedadPiscina>> fetchAllPropiedadesPiscina() async {
     _logger.debug('fetchAllPropiedadesPiscina: iniciando');
 
-    final response = await _pileteria('propiedades_piscina').select();
+    final response = await _allRows(() => _pileteria('propiedades_piscina')
+        .select()
+        .order('piscina_id')
+        .order('propiedad_id'));
 
-    final items = (response as List)
-        .map((json) => PropiedadPiscina.fromJson(json as Map<String, dynamic>))
-        .toList();
+    final items =
+        response.map((json) => PropiedadPiscina.fromJson(json)).toList();
 
     _logger.info('fetchAllPropiedadesPiscina: completado',
         ctx: {'count': items.length});
@@ -155,12 +180,13 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<Tarea>> fetchTareas() async {
     _logger.debug('fetchTareas: iniciando');
 
-    final response =
-        await _pileteria('tareas').select().eq('activo', true).order('orden');
+    final response = await _allRows(() => _pileteria('tareas')
+        .select()
+        .eq('activo', true)
+        .order('orden')
+        .order('id'));
 
-    final items = (response as List)
-        .map((json) => Tarea.fromJson(json as Map<String, dynamic>))
-        .toList();
+    final items = response.map((json) => Tarea.fromJson(json)).toList();
 
     _logger.info('fetchTareas: completado', ctx: {'count': items.length});
     return items;
@@ -183,11 +209,13 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<TareaPiscina>> fetchAllTareasPiscina() async {
     _logger.debug('fetchAllTareasPiscina: iniciando');
 
-    final response = await _pileteria('tareas_piscina').select();
+    final response = await _allRows(() => _pileteria('tareas_piscina')
+        .select()
+        .order('piscina_id')
+        .order('tarea_id'));
 
-    final items = (response as List)
-        .map((json) => TareaPiscina.fromJson(json as Map<String, dynamic>))
-        .toList();
+    final items =
+        response.map((json) => TareaPiscina.fromJson(json)).toList();
 
     _logger.info('fetchAllTareasPiscina: completado',
         ctx: {'count': items.length});
@@ -202,12 +230,13 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<Marca>> fetchMarcas() async {
     _logger.debug('fetchMarcas: iniciando');
 
-    final response =
-        await _stock('marcas').select().eq('activo', true).order('nombre');
+    final response = await _allRows(() => _stock('marcas')
+        .select()
+        .eq('activo', true)
+        .order('nombre')
+        .order('id'));
 
-    final items = (response as List)
-        .map((json) => Marca.fromJson(json as Map<String, dynamic>))
-        .toList();
+    final items = response.map((json) => Marca.fromJson(json)).toList();
 
     _logger.info('fetchMarcas: completado', ctx: {'count': items.length});
     return items;
@@ -217,12 +246,13 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<Item>> fetchItems() async {
     _logger.debug('fetchItems: iniciando');
 
-    final response =
-        await _stock('items').select().eq('activo', true).order('nombre');
+    final response = await _allRows(() => _stock('items')
+        .select()
+        .eq('activo', true)
+        .order('nombre')
+        .order('id'));
 
-    final items = (response as List)
-        .map((json) => Item.fromJson(json as Map<String, dynamic>))
-        .toList();
+    final items = response.map((json) => Item.fromJson(json)).toList();
 
     _logger.info('fetchItems: completado', ctx: {'count': items.length});
     return items;
@@ -232,14 +262,13 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<UnidadMedida>> fetchUnidades() async {
     _logger.debug('fetchUnidades: iniciando');
 
-    final response = await _stock('unidades_medida')
+    final response = await _allRows(() => _stock('unidades_medida')
         .select()
         .eq('activo', true)
-        .order('nombre');
+        .order('nombre')
+        .order('id'));
 
-    final items = (response as List)
-        .map((json) => UnidadMedida.fromJson(json as Map<String, dynamic>))
-        .toList();
+    final items = response.map((json) => UnidadMedida.fromJson(json)).toList();
 
     _logger.info('fetchUnidades: completado', ctx: {'count': items.length});
     return items;
@@ -253,10 +282,10 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<MedicionTipo>> fetchMedicionTipos() async {
     _logger.debug('fetchMedicionTipos: iniciando');
 
-    final response = await _pileteria('medicion_tipos').select().order('orden');
+    final response = await _allRows(
+        () => _pileteria('medicion_tipos').select().order('orden').order('id'));
 
-    final items = (response as List).map((json) {
-      final j = json as Map<String, dynamic>;
+    final items = response.map((j) {
       return MedicionTipo(
         id: j['id'] as int,
         codigo: j['codigo'] as String,
@@ -293,11 +322,13 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   Future<List<PropiedadMedicion>> fetchPropiedadMediciones() async {
     _logger.debug('fetchPropiedadMediciones: iniciando');
 
-    final response =
-        await _pileteria('propiedad_mediciones').select().order('orden');
+    final response = await _allRows(() => _pileteria('propiedad_mediciones')
+        .select()
+        .order('orden')
+        .order('propiedad_id')
+        .order('medicion_tipo_id'));
 
-    final items = (response as List).map((json) {
-      final j = json as Map<String, dynamic>;
+    final items = response.map((j) {
       return PropiedadMedicion(
         propiedadId: j['propiedad_id'] as int,
         medicionTipoId: j['medicion_tipo_id'] as int,
@@ -317,85 +348,32 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   // ══════════════════════════════════════════════════════════════════════════
 
   @override
-  Future<List<SyncChange>> fetchChanges(String catalog, DateTime since) async {
-    _logger.debug('fetchChanges: iniciando', ctx: {
-      'catalog': catalog,
-      'since': since.toIso8601String(),
+  Future<CatalogChangesPage> fetchCatalogChangesPage({
+    String? cursor,
+    int limit = 500,
+  }) async {
+    _logger.debug('fetchCatalogChangesPage: iniciando', ctx: {
+      'hasCursor': cursor != null,
+      'limit': limit,
     });
 
-    try {
-      final response = await _pileteria('sync_changes')
-          .select()
-          .eq('tipo_entidad', catalog)
-          .gt('created_at', since.toIso8601String())
-          .order('created_at');
+    // Sin try/catch: un error de red, de sesión o una respuesta ilegible se
+    // propaga y el cursor no avanza (D-23). Nunca «lista vacía» por un error.
+    final response = await _supabase
+        .schema('pileteria')
+        .rpc('get_catalog_changes', params: {
+      'p_cursor': cursor,
+      'p_limit': limit,
+    }).timeout(_requestTimeout);
+    final page = CatalogChangesPage.fromJson(response);
 
-      final changes = (response as List)
-          .map((json) => SyncChange.fromJson(json as Map<String, dynamic>))
-          .toList();
-
-      _logger.info('fetchChanges: completado', ctx: {
-        'catalog': catalog,
-        'changesCount': changes.length,
-      });
-
-      return changes;
-    } catch (e) {
-      _logger.error('fetchChanges: error', ctx: {
-        'catalog': catalog,
-        'error': e.toString(),
-      });
-      return [];
-    }
-  }
-
-  @override
-  Future<CatalogVersion?> fetchCatalogVersion(String catalog) async {
-    try {
-      final response = await _pileteria('catalog_versions')
-          .select()
-          .eq('catalog', catalog)
-          .maybeSingle();
-
-      if (response == null) return null;
-      return CatalogVersion.fromJson(response);
-    } on PostgrestException catch (e) {
-      final code = e.code ?? '';
-      // Errores de auth/permisos (42501, 401) → rethrow para que el caller
-      // pueda distinguir entre "no hay row" y "no hay sesión válida"
-      if (code == '42501' || code == 'PGRST301' || code == '401') {
-        _logger.error('fetchCatalogVersion: error de auth/permisos', ctx: {
-          'catalog': catalog,
-          'code': code,
-          'error': e.message,
-        });
-        rethrow;
-      }
-      _logger.error('fetchCatalogVersion: error', ctx: {
-        'catalog': catalog,
-        'code': code,
-        'error': e.toString(),
-      });
-      return null;
-    } on SocketException catch (e) {
-      _logger.warn('fetchCatalogVersion: error de red', ctx: {
-        'catalog': catalog,
-        'error': e.toString(),
-      });
-      rethrow;
-    } on ClientException catch (e) {
-      _logger.warn('fetchCatalogVersion: error de red', ctx: {
-        'catalog': catalog,
-        'error': e.toString(),
-      });
-      rethrow;
-    } catch (e) {
-      _logger.error('fetchCatalogVersion: error inesperado', ctx: {
-        'catalog': catalog,
-        'error': e.toString(),
-      });
-      return null;
-    }
+    _logger.info('fetchCatalogChangesPage: completado', ctx: {
+      'bajarTodo': page.bajarTodo,
+      'motivo': page.motivo,
+      'cambios': page.cambios.length,
+      'hayMas': page.hayMas,
+    });
+    return page;
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -408,12 +386,13 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
 
     try {
       // Obtener las cuentas asignadas al usuario (schema: worker)
-      final userCuentas = await _worker('user_cuentas')
+      final userCuentas = await _allRows(() => _worker('user_cuentas')
           .select('cuenta_id')
-          .eq('user_id', userId);
+          .eq('user_id', userId)
+          .order('cuenta_id'));
 
       final cuentaIds =
-          (userCuentas as List).map((e) => e['cuenta_id'] as String).toList();
+          userCuentas.map((e) => e['cuenta_id'] as String).toList();
 
       if (cuentaIds.isEmpty) {
         _logger.debug('fetchCuentas: sin cuentas asignadas');
@@ -425,14 +404,13 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
       });
 
       // Obtener datos completos de las cuentas (schema: clients)
-      final response = await _clients('cuentas')
+      final response = await _allRows(() => _clients('cuentas')
           .select()
           .inFilter('id', cuentaIds)
-          .order('nombre');
+          .order('nombre')
+          .order('id'));
 
-      final cuentas = (response as List)
-          .map((json) => Cuenta.fromJson(json as Map<String, dynamic>))
-          .toList();
+      final cuentas = response.map((json) => Cuenta.fromJson(json)).toList();
 
       _logger.info('fetchCuentas: completado', ctx: {
         'count': cuentas.length,

@@ -4,6 +4,7 @@ import '../model/job.dart';
 import '../model/job_result.dart';
 import '../model/progress.dart';
 import '../ports/clock.dart';
+import '../ports/cycle_task.dart';
 import '../ports/job_store.dart';
 import '../ports/job_transport.dart';
 import '../ports/progress_port.dart';
@@ -78,6 +79,7 @@ final class SyncEngine {
     SyncClock clock = const SystemClock(),
     SyncProgressPort? progress,
     SyncTriggerPort? triggers,
+    this.cycleTasks = const [],
     this.enqueueDebounce = const Duration(seconds: 2),
     this.inFlightLease = const Duration(minutes: 10),
     this.maxRetryAfter = const Duration(seconds: 60),
@@ -98,6 +100,10 @@ final class SyncEngine {
   final SessionPort _session;
   final SyncClock _clock;
   final SyncProgressPort? _progress;
+
+  /// Lo que corre después de subir, en cada ciclo que subió sin cortarse (la
+  /// bajada de catálogos, SYNC-28). Ver [SyncCycleTask].
+  final List<SyncCycleTask> cycleTasks;
 
   /// Espera a que termine una ráfaga de trabajos encolados antes de arrancar un
   /// ciclo: un reporte con tres fotos son cuatro encolados seguidos y tiene que
@@ -541,6 +547,7 @@ final class SyncEngine {
         // El avance: cada trabajo que sale baja lo que falta.
         await _publish(syncing: true);
       }
+      if (failure == null) await _runCycleTasks(reason);
     } finally {
       _active = null;
       // Siempre se avisa cómo quedó la cola, también si algo reventó.
@@ -557,6 +564,22 @@ final class SyncEngine {
       throttledUntil: _currentThrottle(),
       failure: failure,
     );
+  }
+
+  /// Le da el turno a lo que baja datos, después de la subida. Nunca lanza: lo
+  /// que explote se informa y el ciclo termina igual (la subida ya quedó
+  /// registrada).
+  Future<void> _runCycleTasks(SyncTriggerReason reason) async {
+    for (final task in cycleTasks) {
+      if (_disposed || _interrupted) return;
+      final owner = _session.currentUserId;
+      if (owner == null) return;
+      try {
+        await task.run(SyncCycleContext(ownerId: owner, reason: reason));
+      } on Object catch (error, stackTrace) {
+        _report(error, stackTrace);
+      }
+    }
   }
 
   // --- los carriles -----------------------------------------------------------

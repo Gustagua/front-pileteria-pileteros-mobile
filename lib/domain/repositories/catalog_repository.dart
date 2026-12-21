@@ -89,21 +89,35 @@ abstract interface class CatalogRepository {
   // SYNC
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Sincroniza todos los catálogos con el servidor (delta sync).
+  /// Sincroniza todos los catálogos con el servidor.
   ///
-  /// Solo descarga los cambios desde la última sincronización.
+  /// Lee los cambios desde el cursor que guardó el servidor. Una lectura que
+  /// falla **no avanza** el cursor (se reintenta desde el mismo punto), los
+  /// borrados se aplican y, si el servidor dice «bajá todo», descarga todo y
+  /// reemplaza recién al final. Si lo guardado es de otro usuario, lo descarta
+  /// antes.
   Future<Result<void, Failure>> syncAll();
 
-  /// Sincroniza un catálogo específico.
+  /// «Forzar resincronización»: baja todos los catálogos y reemplaza los
+  /// locales **al final**. Sin red, o si algo falla a mitad de camino, lo que
+  /// hay en el teléfono queda como estaba.
+  Future<Result<void, Failure>> forceResync();
+
+  /// Vuelve a bajar un catálogo específico, con la misma garantía que
+  /// [forceResync]: reemplaza al final y no toca el cursor.
   Future<Result<void, Failure>> syncCatalog(String catalogName);
 
   /// Obtiene la fecha de última sincronización de un catálogo.
   Future<DateTime?> getLastSyncDate(String catalogName);
 
-  /// Invalida el caché de un catálogo (fuerza re-sync).
+  /// Borra el caché de un catálogo y deja la próxima bajada como completa.
+  ///
+  /// Borra **antes** de bajar: para «forzar» sin riesgo de quedarse sin datos
+  /// usar [forceResync].
   Future<void> invalidateCatalog(String catalogName);
 
   /// Indica si el caché local contiene el mínimo necesario para Home
   /// (cuentas y piscinas no vacías). Usado para habilitar offline-first.
+  /// Descarta antes lo guardado si es de otro usuario.
   Future<bool> hasMinimalLocalData();
 }

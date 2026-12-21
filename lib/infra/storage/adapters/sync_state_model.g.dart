@@ -28,13 +28,15 @@ class SyncStateModelAdapter extends TypeAdapter<SyncStateModel> {
       updatedAt: fields[8] as DateTime,
       schemaVersion: fields[9] as int,
       localVersion: fields[10] as int,
+      serverCursor: fields[11] as String?,
+      ownerId: fields[12] as String?,
     );
   }
 
   @override
   void write(BinaryWriter writer, SyncStateModel obj) {
     writer
-      ..writeByte(11)
+      ..writeByte(13)
       ..writeByte(0)
       ..write(obj.catalogName)
       ..writeByte(1)
@@ -56,7 +58,11 @@ class SyncStateModelAdapter extends TypeAdapter<SyncStateModel> {
       ..writeByte(9)
       ..write(obj.schemaVersion)
       ..writeByte(10)
-      ..write(obj.localVersion);
+      ..write(obj.localVersion)
+      ..writeByte(11)
+      ..write(obj.serverCursor)
+      ..writeByte(12)
+      ..write(obj.ownerId);
   }
 
   @override

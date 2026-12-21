@@ -13,6 +13,7 @@ final class EngineRig {
     String? user = kUser,
     this.onError,
     Duration enqueueDebounce = const Duration(seconds: 2),
+    List<SyncCycleTask> cycleTasks = const [],
   }) : store = store ?? InMemoryJobStore(),
        clock = clock ?? FakeClock(),
        session = FakeSession(user) {
@@ -23,6 +24,7 @@ final class EngineRig {
       clock: this.clock,
       progress: progress,
       triggers: triggers,
+      cycleTasks: cycleTasks,
       enqueueDebounce: enqueueDebounce,
       onError: onError,
     );

@@ -14,6 +14,7 @@ export 'src/model/job.dart';
 export 'src/model/job_result.dart';
 export 'src/model/progress.dart';
 export 'src/ports/clock.dart';
+export 'src/ports/cycle_task.dart';
 export 'src/ports/connectivity.dart';
 export 'src/ports/job_store.dart';
 export 'src/ports/job_transport.dart';

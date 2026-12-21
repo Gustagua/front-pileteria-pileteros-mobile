@@ -8,6 +8,7 @@ import '../../../../domain/core/result.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../../infra/logging/console_logger.dart';
+import '../../../../infra/sync/sync_engine.dart';
 
 /// Estado de carga.
 enum HotelsState {
@@ -22,9 +23,16 @@ class HotelsListViewModel extends ChangeNotifier {
   HotelsListViewModel({
     required CatalogRepository catalogRepository,
     required ReportDraftService draftService,
+    Stream<SyncEngineState>? catalogSyncStates,
   })  : _catalogRepository = catalogRepository,
         _draftService = draftService {
     loadHotels();
+    // La bajada de catálogos corre dentro del ciclo del motor (SYNC-28): si
+    // termina con la lista abierta (un hotel recién asignado, una baja), se
+    // recarga sola.
+    _catalogSyncSub = catalogSyncStates?.listen((state) {
+      if (state == SyncEngineState.idle) unawaited(_refreshFromLocal());
+    });
   }
 
   final CatalogRepository _catalogRepository;
@@ -46,6 +54,7 @@ class HotelsListViewModel extends ChangeNotifier {
 
   bool _disposed = false;
   Future<void>? _watchedSyncFuture;
+  StreamSubscription<SyncEngineState>? _catalogSyncSub;
 
   /// Estado actual.
   HotelsState get state => _state;
@@ -191,32 +200,40 @@ class HotelsListViewModel extends ChangeNotifier {
     unawaited(bgSync.then((_) async {
       if (_disposed) return;
       if (!identical(bgSync, _watchedSyncFuture)) return;
-      try {
-        final results = await Future.wait([
-          _catalogRepository.getCuentas(),
-          _catalogRepository.getPiscinas(),
-        ]);
-        if (_disposed) return;
-        final cuentasResult = results[0] as Result<List<Cuenta>, Failure>;
-        final piscinasResult = results[1] as Result<List<Piscina>, Failure>;
-        if (cuentasResult.isFailure || piscinasResult.isFailure) return;
-        _cuentas = cuentasResult.value.where((c) => c.activo).toList();
-        _piscinas = piscinasResult.value;
-        _loadDraftStates();
-        notifyListeners();
-      } catch (e) {
-        // Refresh silencioso: si falla, mantener los datos locales mostrados.
-        _logger.warn('Background refresh failed', ctx: {'error': e.toString()});
-      }
+      await _refreshFromLocal();
     }).catchError((Object e) {
       // El sync falló: el caché local sigue siendo válido.
       _logger.warn('Catalog sync failed', ctx: {'error': e.toString()});
     }));
   }
 
+  /// Vuelve a leer hoteles y piscinas del caché local sin mostrar la carga.
+  Future<void> _refreshFromLocal() async {
+    // Mientras carga por primera vez, esa carga ya lee lo último.
+    if (_disposed || _state != HotelsState.loaded) return;
+    try {
+      final results = await Future.wait([
+        _catalogRepository.getCuentas(),
+        _catalogRepository.getPiscinas(),
+      ]);
+      if (_disposed) return;
+      final cuentasResult = results[0] as Result<List<Cuenta>, Failure>;
+      final piscinasResult = results[1] as Result<List<Piscina>, Failure>;
+      if (cuentasResult.isFailure || piscinasResult.isFailure) return;
+      _cuentas = cuentasResult.value.where((c) => c.activo).toList();
+      _piscinas = piscinasResult.value;
+      _loadDraftStates();
+      notifyListeners();
+    } catch (e) {
+      // Refresh silencioso: si falla, mantener los datos locales mostrados.
+      _logger.warn('Background refresh failed', ctx: {'error': e.toString()});
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_catalogSyncSub?.cancel());
     super.dispose();
   }
 

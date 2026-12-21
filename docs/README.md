@@ -30,7 +30,8 @@ App móvil **offline-first** para pileteros en campo.
 | [Arquitectura](arquitectura.md) | Capas, estructura de carpetas, principios |
 | [Requisitos](requisitos.md) | RF, RNF, backlog futuro |
 | [Pipeline de Reportes](pipeline-reportes.md) | Draft → cola → upload → submit |
-| [Delta Sync](delta-sync.md) | Event-driven sync de catálogos |
+| [Delta Sync](delta-sync.md) | Event-driven sync de catálogos (anterior) |
+| [Bajada de catálogos](bajada-de-catalogos.md) | Cursor del servidor, borrados, «forzar» sin vaciar, cambio de usuario (SYNC-28) |
 | [Offline Storage](offline-storage.md) | Hive boxes, cifrado, TTL |
 | [Observabilidad](observabilidad.md) | Métricas, umbrales, logging |
 | [Testing](testing.md) | Tags, mocking, estrategias |

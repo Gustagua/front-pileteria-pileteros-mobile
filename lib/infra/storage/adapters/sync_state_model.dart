@@ -59,6 +59,17 @@ class SyncStateModel extends HiveObject with LocalOnlyModel, SyncableModel {
   @HiveField(10)
   final int localVersion;
 
+  /// Cursor del servidor de la bajada de catálogos (SYNC-28). Solo lo usa la
+  /// fila de metadatos de la bajada; es texto opaco que el teléfono guarda y
+  /// devuelve tal cual. Registros viejos: `null`.
+  @HiveField(11)
+  final String? serverCursor;
+
+  /// Usuario al que pertenece lo bajado (SYNC-28). Registros viejos: `null`
+  /// (dueño desconocido).
+  @HiveField(12)
+  final String? ownerId;
+
   SyncStateModel({
     required this.catalogName,
     this.lastSyncAt,
@@ -71,6 +82,8 @@ class SyncStateModel extends HiveObject with LocalOnlyModel, SyncableModel {
     required this.updatedAt,
     this.schemaVersion = 1,
     this.localVersion = 0,
+    this.serverCursor,
+    this.ownerId,
   });
 
   /// Crea una copia con campos actualizados.
@@ -86,6 +99,8 @@ class SyncStateModel extends HiveObject with LocalOnlyModel, SyncableModel {
     DateTime? updatedAt,
     int? schemaVersion,
     int? localVersion,
+    String? serverCursor,
+    String? ownerId,
   }) {
     return SyncStateModel(
       catalogName: catalogName ?? this.catalogName,
@@ -99,6 +114,8 @@ class SyncStateModel extends HiveObject with LocalOnlyModel, SyncableModel {
       updatedAt: updatedAt ?? DateTime.now(),
       schemaVersion: schemaVersion ?? this.schemaVersion,
       localVersion: localVersion ?? this.localVersion,
+      serverCursor: serverCursor ?? this.serverCursor,
+      ownerId: ownerId ?? this.ownerId,
     );
   }
 
