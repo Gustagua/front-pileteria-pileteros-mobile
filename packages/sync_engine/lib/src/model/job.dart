@@ -226,6 +226,18 @@ final class SyncJob {
   /// Ver [NewJob.payload].
   final Map<String, Object?> payload;
 
+  /// La clave del `payload` donde un trabajo de foto declara cuánto pesa su
+  /// archivo. El motor la lee para avisar los bytes por subir; sin ella (o con
+  /// otro valor) el trabajo cuenta como 0 bytes.
+  static const String payloadBytesKey = 'bytes';
+
+  /// Lo que pesa el archivo del trabajo, según su `payload` ([payloadBytesKey]),
+  /// o 0 si no lo declara.
+  int get sizeBytes {
+    final value = payload[payloadBytesKey];
+    return value is int && value > 0 ? value : 0;
+  }
+
   final JobState state;
 
   /// Cuántos intentos fallidos cuentan. Sirve para espaciar los reintentos y

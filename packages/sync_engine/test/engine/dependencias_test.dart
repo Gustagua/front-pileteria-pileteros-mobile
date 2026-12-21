@@ -170,7 +170,8 @@ void main() {
       },
     );
 
-    test('al reintentarlo y salir, los que esperaban salen en orden', () async {
+    test('al reintentarlo y salir, los que esperaban salen: primero el dato, '
+        'después la foto', () async {
       await rig.enqueue('rep');
       await rig.enqueue('foto', type: JobType.photo, dependsOn: ['rep']);
       await rig.enqueue('prod', type: JobType.product, dependsOn: ['rep']);
@@ -183,8 +184,8 @@ void main() {
       expect(rig.transport.sent.map((j) => j.id), [
         'rep',
         'rep',
-        'foto',
         'prod',
+        'foto',
       ]);
     });
   });

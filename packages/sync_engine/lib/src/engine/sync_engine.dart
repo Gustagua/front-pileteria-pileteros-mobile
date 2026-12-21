@@ -52,8 +52,17 @@ import 'sync_outcome.dart';
 ///   agrupar lo encolado y **un único temporizador de reintento** para el
 ///   trabajo cuya espera vence primero (solo con el motor vivo).
 ///
-/// Lo que **no** hace todavía (llega en el issue siguiente del Ola S2): los dos
-/// carriles con ciclo intercalado y los avisos de transferencia en curso.
+/// - **Dos carriles, intercalados.** En cada vuelta del ciclo sale primero lo
+///   que esté listo en el carril de datos (llamadas chicas) y solo cuando no
+///   queda nada de datos sale **una** foto; al terminarla se vuelve a mirar los
+///   datos, porque esa foto pudo destrabar a otro trabajo o pudo entrar algo
+///   nuevo. Una visita o las mediciones de un reporte nunca esperan detrás de
+///   los megas de las fotos de otro.
+/// - **Avisos de avance.** Se publica al empezar, después de cada trabajo y al
+///   terminar: cuántos faltan, cuántos bytes de fotos faltan y qué se está
+///   enviando ahora con su avance (`active`). Solo el motor publica.
+/// - **Una sesión que se abre despierta al motor**: el cambio de usuario
+///   (`SessionPort.changes`) a un usuario con sesión dispara un ciclo.
 ///
 /// El motor no es dueño de los puertos que recibe: no los cierra al hacer
 /// [dispose].
@@ -77,6 +86,7 @@ final class SyncEngine {
        _clock = clock,
        _progress = progress {
     _triggerSub = triggers?.triggers.listen(_onTrigger);
+    _sessionSub = session.changes.listen(_onSessionChanged);
   }
 
   final JobStore _store;
@@ -113,6 +123,7 @@ final class SyncEngine {
   final void Function(Object error, StackTrace stackTrace)? onError;
 
   StreamSubscription<SyncTriggerReason>? _triggerSub;
+  StreamSubscription<String?>? _sessionSub;
   ScheduledTask? _enqueueTask;
   ScheduledTask? _resumeTask;
   ScheduledTask? _retryTask;
@@ -124,6 +135,12 @@ final class SyncEngine {
   DateTime? _throttledUntil;
   DateTime? _unauthorizedSince;
   bool _offline = false;
+
+  /// La transferencia que está corriendo ahora y lo último que se contó de la
+  /// cola. Con eso el avance de una foto se publica en el acto, sin releer el
+  /// almacén en cada trozo que sube.
+  ActiveTransfer? _active;
+  _QueueCounts _counts = const _QueueCounts();
 
   /// Cuándo volver a probar tras una falla de red, por si la red no avisa que
   /// volvió (un portal cautivo, un Wi-Fi sin salida). Los trabajos no esperan:
@@ -274,6 +291,8 @@ final class SyncEngine {
     _retryTask = null;
     await _triggerSub?.cancel();
     _triggerSub = null;
+    await _sessionSub?.cancel();
+    _sessionSub = null;
   }
 
   // --- disparos ---------------------------------------------------------------
@@ -289,6 +308,13 @@ final class SyncEngine {
     } else {
       _fire(reason);
     }
+  }
+
+  /// Se inició (o cambió) la sesión: lo pendiente de ese usuario sale ya. Un
+  /// cierre de sesión no dispara nada: no hay a quién enviarle.
+  void _onSessionChanged(String? userId) {
+    if (_disposed || userId == null) return;
+    _fire(SyncTriggerReason.sessionChanged);
   }
 
   /// Arranca un ciclo sin que nadie lo espere (un disparo, un temporizador).
@@ -377,23 +403,24 @@ final class SyncEngine {
           failure = const JobNeedsSession();
           break;
         }
-        final claimed = await _store.claimReady(
-          ownerId: owner,
-          now: _clock.now(),
-          limit: 1,
-        );
-        if (claimed.isEmpty) break;
-        final job = claimed.single;
+        final job = await _claimNext(owner);
+        if (job == null) break;
 
         final JobResult result;
         try {
-          result = await _transport.send(job);
+          _startTransfer(job);
+          result = await _transport.send(
+            job,
+            onProgress: (sent, total) => _advanceTransfer(job, sent, total),
+          );
         } on Object {
           // Un adaptador que explota (un bug, un OOM) no deja el trabajo en
           // vuelo: un trabajo colgado es un reporte que no sube nunca más.
+          _active = null;
           await _store.markPending(job.id, countAttempt: false);
           rethrow;
         }
+        _active = null;
 
         switch (result) {
           case final JobDone done:
@@ -445,8 +472,11 @@ final class SyncEngine {
             failure = result;
         }
         if (failure != null) break;
+        // El avance: cada trabajo que sale baja lo que falta.
+        await _publish(syncing: true);
       }
     } finally {
+      _active = null;
       // Siempre se avisa cómo quedó la cola, también si algo reventó.
       await _publish(cycleFinished: failure == null);
     }
@@ -460,6 +490,70 @@ final class SyncEngine {
       retried: retried,
       throttledUntil: _currentThrottle(),
       failure: failure,
+    );
+  }
+
+  // --- los carriles -----------------------------------------------------------
+
+  /// El próximo trabajo que puede salir, ya pasado a `inFlight`, o `null` si no
+  /// hay ninguno. **Datos antes que fotos**: solo si no hay nada listo en el
+  /// carril de datos se toma una foto. Cada vuelta del ciclo vuelve a preguntar,
+  /// así lo que entró durante una foto, o lo que esa foto destrabó, pasa antes
+  /// que la foto siguiente.
+  Future<SyncJob?> _claimNext(String owner) async {
+    for (final lane in const [JobLane.data, JobLane.photos]) {
+      final claimed = await _store.claimReady(
+        ownerId: owner,
+        now: _clock.now(),
+        lane: lane,
+        limit: 1,
+      );
+      if (claimed.isNotEmpty) return claimed.single;
+    }
+    return null;
+  }
+
+  // --- el avance de lo que se está enviando -----------------------------------
+
+  void _startTransfer(SyncJob job) {
+    _active = ActiveTransfer(
+      jobId: job.id,
+      type: job.type,
+      group: job.group,
+      totalBytes: job.sizeBytes,
+    );
+    _publishActive();
+  }
+
+  /// Lo que el transporte avisa mientras sube un archivo. Un aviso tardío de un
+  /// envío que ya terminó se ignora.
+  void _advanceTransfer(SyncJob job, int sent, int total) {
+    final current = _active;
+    if (_disposed || current == null || current.jobId != job.id) return;
+    _active = ActiveTransfer(
+      jobId: job.id,
+      type: job.type,
+      group: job.group,
+      sentBytes: sent < 0 ? 0 : sent,
+      totalBytes: total > 0 ? total : current.totalBytes,
+    );
+    _publishActive();
+  }
+
+  /// Publica la transferencia en curso con lo último que se contó de la cola,
+  /// sin leer el almacén: es síncrono, así los avisos salen en orden.
+  void _publishActive() {
+    final port = _progress;
+    if (port == null || _disposed) return;
+    port.publish(
+      SyncProgress(
+        phase: SyncPhase.syncing,
+        pendingJobs: _counts.pending,
+        invalidJobs: _counts.invalid,
+        pendingBytes: _counts.pendingBytesLeft(_active),
+        active: _active,
+        lastFullSyncAt: _lastFullSyncAt,
+      ),
     );
   }
 
@@ -587,11 +681,13 @@ final class SyncEngine {
     final owner = _session.currentUserId;
     var pending = 0;
     var invalid = 0;
+    var pendingBytes = 0;
     if (owner != null) {
       for (final job in await _store.list(ownerId: owner)) {
         switch (job.state) {
           case JobState.pending || JobState.inFlight:
             pending++;
+            if (job.lane == JobLane.photos) pendingBytes += job.sizeBytes;
           case JobState.invalid:
             invalid++;
           case JobState.done:
@@ -599,6 +695,11 @@ final class SyncEngine {
         }
       }
     }
+    _counts = _QueueCounts(
+      pending: pending,
+      invalid: invalid,
+      pendingBytes: pendingBytes,
+    );
     if (cycleFinished && pending == 0) _lastFullSyncAt = _clock.now();
 
     final SyncPhase phase;
@@ -618,7 +719,32 @@ final class SyncEngine {
       phase: phase,
       pendingJobs: pending,
       invalidJobs: invalid,
+      pendingBytes: _counts.pendingBytesLeft(syncing ? _active : null),
+      active: syncing ? _active : null,
       lastFullSyncAt: _lastFullSyncAt,
     );
+  }
+}
+
+/// Lo último que se contó de la cola del usuario actual.
+final class _QueueCounts {
+  const _QueueCounts({
+    this.pending = 0,
+    this.invalid = 0,
+    this.pendingBytes = 0,
+  });
+
+  final int pending;
+  final int invalid;
+
+  /// Lo que pesan las fotos que faltan, **enteras** (la que está subiendo
+  /// incluida).
+  final int pendingBytes;
+
+  /// Lo que falta de verdad: a lo que pesan las fotos que faltan se le resta lo
+  /// que ya se envió de la que está subiendo.
+  int pendingBytesLeft(ActiveTransfer? active) {
+    final left = pendingBytes - (active?.sentBytes ?? 0);
+    return left < 0 ? 0 : left;
   }
 }
