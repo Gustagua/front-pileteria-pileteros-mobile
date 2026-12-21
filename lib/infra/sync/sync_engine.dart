@@ -137,7 +137,8 @@ class SyncEngine {
       _logger.info('No connectivity, skipping sync');
       return const SyncEngineResult(
         success: false,
-        errorMessage: 'Sin conexión a internet',
+        errorMessage: 'Sin conexión a internet. Se conserva el catálogo que '
+            'ya tenés en el teléfono; conectate y probá de nuevo.',
       );
     }
 
@@ -148,7 +149,9 @@ class SyncEngine {
         _logger.warn('Sync skipped: no valid SDK session');
         return const SyncEngineResult(
           success: false,
-          errorMessage: 'Sin sesión válida',
+          errorMessage: 'No se pudo validar tu sesión. Se conserva el catálogo '
+            'que ya tenés en el teléfono; conectate, volvé a iniciar sesión si '
+            'hace falta y probá de nuevo.',
         );
       }
     }

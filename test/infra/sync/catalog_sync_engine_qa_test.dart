@@ -92,10 +92,6 @@ void main() {
         expect(result.errorMessage, matches(_diceQueHacer));
         expect(result.errorMessage, contains('catálogo'));
       },
-      skip:
-          'QA #36: sin red el aviso es solo «Sin conexión a internet» (sin qué '
-          'hacer ni que el catálogo se conserva), contra lo que promete el '
-          'comentario de _forceResync y docs/bajada-de-catalogos.md',
     );
 
     test(
@@ -108,9 +104,6 @@ void main() {
         expect(result.success, isFalse);
         expect(result.errorMessage, matches(_diceQueHacer));
       },
-      skip:
-          'QA #36: sin sesión el aviso es solo «Sin sesión válida», sin salida '
-          '(volver a iniciar sesión)',
     );
 
     test(
