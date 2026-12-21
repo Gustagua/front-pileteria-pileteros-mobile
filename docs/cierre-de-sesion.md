@@ -9,6 +9,7 @@ Cubre D-11 (worker token), D-13 (cerrar sesión no limpia nada) y D-30 (sesión 
 1. **Mira lo pendiente** (`PendingUploadsReader`, implementado por `StoragePendingUploadsReader`):
    - cola vieja de reportes, leída **desde disco** (`refreshFromDisk`, porque la tarea de fondo escribe en otro proceso): cuenta lo que no está `completed` y las fotos que faltan subir;
    - almacén del motor nuevo: trabajos `pending`, `inFlight` e `invalid` del usuario actual (reportes, fotos y **productos agregados**, desde #33);
+   - un producto rechazado cuenta y bloquea, y hasta que se cablee «Sincronización» (M-39b) no hay pantalla para descartarlo: ver `cambio-de-via-productos.md`;
    - las visitas **no** se cuentan todavía: cuentan cuando pasen al motor (#34). Decisión del orquestador, 21/12/2026 (P2).
 2. Si queda algo: avisa («Tenés 2 reportes y 5 fotos sin enviar. Conectate a internet para que se envíen y después cerrá sesión.») y no hace nada más. Un solo botón, sin forma de seguir. Los rechazados agregan «tocá «Reintentar» en «Cola de Envío»».
 3. Si no se pudo leer alguna cola: también bloquea («ante la duda se bloquea»).
