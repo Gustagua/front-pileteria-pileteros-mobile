@@ -23,6 +23,7 @@ M-31c (SYNC-22, mobile#65). Cubre D-01 y D-02 (`sync-mobile.md` §5.5): lo pendi
 | Recuperar la red | `NetworkTriggerBridge` sobre `PluginConnectivityPort` | `networkRestored` |
 | Encolar | `SyncRuntime.jobStore` (el almacén que avisa) | `jobEnqueued`, con 2 s para agrupar la ráfaga |
 | Sesión iniciada o renovada | `SupabaseSessionPort` y `main.dart` tras el login | `sessionChanged` |
+| Registrar la entrada o la salida de una visita | `visita_viewmodel.dart` → `BackgroundSyncService.notifyJobEnqueued()` | `engine.trigger(jobEnqueued)`: respeta la espera de lo que falló hace poco (ADR-005, punto 2). Los pedidos del piletero (`scheduleImmediateSync`: Ajustes, «Reintentar») siguen llamando a `syncNow()`, que no espera esa espera |
 | Pasar a segundo plano | `main.dart` | no es un disparo: `flush()` saca ya lo que esperaba los 2 s |
 
 **Un ciclo a la vez**: lo garantiza el motor. Un disparo que llega durante un ciclo se anota y corre un ciclo más al terminar; no corren dos en paralelo. Los tests de `test/infra/sync/runtime/` lo comprueban con los disparadores reales (T-18).

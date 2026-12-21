@@ -31,7 +31,7 @@ Código: `lib/presentation/features/sync/`.
 
 ## Cuando el servidor pidió esperar (429)
 
-La espera de un 429 frena toda la subida, también al botón. El aviso del motor trae `SyncProgress.waitingUntil` (la hora hasta la que espera) y el indicador dice «El servidor pidió esperar. Próximo intento en N s», con la cuenta bajando cada segundo mientras está a la vista (`SyncIndicatorBar`). Al llegar a cero vuelve al texto sin cuenta hasta el próximo aviso. Así «Sincronizar ahora» nunca parece muerto: o manda lo que esperaba, o dice cuánto falta.
+La espera de un 429 frena toda la subida, también al botón. El aviso del motor trae `SyncProgress.waitingUntil` (la hora hasta la que espera) y el indicador suma debajo una segunda línea chica, «Próximo intento en N s», con la cuenta bajando cada segundo mientras está a la vista (`SyncIndicatorBar`). Es **sea cual sea el texto principal** (también con «Necesita atención» por un reporte inválido): ni el texto principal ni la prioridad del indicador cambian. Al llegar a cero la línea desaparece hasta el próximo aviso. Así «Sincronizar ahora» nunca parece muerto: o manda lo que esperaba, o dice cuánto falta.
 
 ## Casos que cubre (y prueban `test/presentation/features/sync/`)
 

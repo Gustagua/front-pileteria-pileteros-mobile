@@ -120,9 +120,9 @@ final class SyncIndicatorState {
   final SyncIndicatorKind kind;
   final String label;
 
-  /// Solo en [SyncIndicatorKind.waiting]: hasta cuándo el servidor pidió
-  /// esperar. El indicador cuenta los segundos que faltan (el [label] es el
-  /// texto sin cuenta, para quien no la dibuja).
+  /// Hasta cuándo el servidor pidió esperar (un 429), sea cual sea el texto
+  /// principal. Con esto el indicador dibuja una segunda línea chica,
+  /// «Próximo intento en N s», que baja sola; el [label] no cambia.
   final DateTime? waitingUntil;
 
   /// Reportes, visitas o productos que todavía no terminaron de llegar.
@@ -320,7 +320,29 @@ String formatSyncDateTime(DateTime localTime) {
 
 /// Qué dice el indicador global. Prioridad: sin sesión, necesita atención, sin
 /// conexión, el servidor pidió esperar, enviando y, al final, lo que espera.
+/// Ni el texto principal ni esa prioridad cambian cuando el servidor pidió
+/// esperar: solo se le suma [SyncIndicatorState.waitingUntil] (la segunda línea
+/// «Próximo intento en N s»), también con algo que necesita atención.
 SyncIndicatorState computeSyncIndicator(
+  SyncProgress progress,
+  List<SyncGroup> groups,
+) {
+  final base = _computeMainIndicator(progress, groups);
+  final until = progress.waitingUntil;
+  if (progress.phase != SyncPhase.waiting ||
+      until == null ||
+      base.kind == SyncIndicatorKind.allSent) {
+    return base;
+  }
+  return SyncIndicatorState(
+    kind: base.kind,
+    label: base.label,
+    count: base.count,
+    waitingUntil: until,
+  );
+}
+
+SyncIndicatorState _computeMainIndicator(
   SyncProgress progress,
   List<SyncGroup> groups,
 ) {
@@ -362,7 +384,6 @@ SyncIndicatorState computeSyncIndicator(
         kind: SyncIndicatorKind.waiting,
         label: kSyncWaiting,
         count: count,
-        waitingUntil: progress.waitingUntil,
       );
     case SyncPhase.syncing:
       final active = progress.active;

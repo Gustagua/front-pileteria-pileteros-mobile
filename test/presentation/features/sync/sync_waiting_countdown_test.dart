@@ -27,10 +27,7 @@ void main() {
     });
 
     test('«Próximo intento en N s»', () {
-      expect(
-        syncWaitingLabel(12),
-        'El servidor pidió esperar. Próximo intento en 12 s',
-      );
+      expect(syncNextAttemptLabel(12), 'Próximo intento en 12 s');
     });
   });
 
@@ -49,6 +46,51 @@ void main() {
       expect(overview.indicator.kind, SyncIndicatorKind.waiting);
       expect(overview.indicator.waitingUntil, until);
       expect(overview.indicator.label, kSyncWaiting);
+    });
+
+    test('con algo que necesita atención no cambia el texto ni la prioridad '
+        'y suma la hora de espera (mobile#94, P1)', () async {
+      final rig = SyncRig();
+      await rig.enqueueReport('r1', photos: 1);
+      await rig.makeInvalid('r1', 'pileta_no_asignada');
+      await rig.enqueueReport('r2');
+      final overview = SyncOverview.build(
+        jobs: await rig.store.list(ownerId: rig.ownerId),
+        progress: SyncProgress(
+          phase: SyncPhase.waiting,
+          pendingJobs: 1,
+          invalidJobs: 1,
+          waitingUntil: until,
+        ),
+      );
+      expect(overview.indicator.kind, SyncIndicatorKind.needsAttention);
+      expect(overview.indicator.label, kSyncNeedsAttention);
+      expect(overview.indicator.waitingUntil, until);
+    });
+
+    test('sin espera del servidor no hay hora de espera, ni con la cola '
+        'vacía', () async {
+      final rig = SyncRig();
+      await rig.enqueueReport('r1');
+      for (final progress in [
+        const SyncProgress(pendingJobs: 1),
+        SyncProgress(waitingUntil: until),
+        SyncProgress(phase: SyncPhase.waiting, waitingUntil: until),
+      ]) {
+        final overview = SyncOverview.build(
+          jobs: progress.pendingJobs == 0
+              ? const []
+              : await rig.store.list(ownerId: rig.ownerId),
+          progress: progress,
+        );
+        final shouldCount =
+            progress.phase == SyncPhase.waiting && progress.pendingJobs > 0;
+        expect(
+          overview.indicator.waitingUntil,
+          shouldCount ? until : isNull,
+          reason: '$progress',
+        );
+      }
     });
 
     test('un aviso con otra hora de espera es otro estado del indicador', () {
@@ -107,16 +149,42 @@ void main() {
       tester,
     ) async {
       await open(tester, waitingUntil: until);
-      expect(
-        find.text('El servidor pidió esperar. Próximo intento en 12 s'),
-        findsOneWidget,
-      );
+      expect(find.text(kSyncWaiting), findsOneWidget);
+      expect(find.text('Próximo intento en 12 s'), findsOneWidget);
 
       await pass(tester, 1);
-      expect(find.textContaining('Próximo intento en 11 s'), findsOneWidget);
+      expect(find.text('Próximo intento en 11 s'), findsOneWidget);
 
       await pass(tester, 10);
-      expect(find.textContaining('Próximo intento en 1 s'), findsOneWidget);
+      expect(find.text('Próximo intento en 1 s'), findsOneWidget);
+    });
+
+    testWidgets('con algo que necesita atención, el texto principal no cambia '
+        'y la cuenta se ve debajo', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SyncIndicatorBar(
+              now: () => clock,
+              state: SyncIndicatorState(
+                kind: SyncIndicatorKind.needsAttention,
+                label: kSyncNeedsAttention,
+                count: 1,
+                waitingUntil: until,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text(kSyncNeedsAttention), findsOneWidget);
+      expect(find.text('Próximo intento en 12 s'), findsOneWidget);
+      await pass(tester, 2);
+      expect(find.text('Próximo intento en 10 s'), findsOneWidget);
     });
 
     testWidgets('al llegar a cero vuelve al texto sin cuenta y deja de contar', (
@@ -146,7 +214,7 @@ void main() {
 
       await open(tester, waitingUntil: until.add(const Duration(seconds: 20)));
 
-      expect(find.textContaining('Próximo intento en 30 s'), findsOneWidget);
+      expect(find.text('Próximo intento en 30 s'), findsOneWidget);
     });
 
     testWidgets('el lector de pantalla oye la cuenta', (tester) async {

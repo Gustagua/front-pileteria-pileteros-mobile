@@ -36,11 +36,11 @@ class SyncIndicator extends StatelessWidget {
 /// La barra del indicador para un estado dado (sin controlador, para probarla
 /// o mostrarla en otros lugares).
 ///
-/// Cuando el servidor pidió esperar ([SyncIndicatorKind.waiting] con
-/// [SyncIndicatorState.waitingUntil]) dice «Próximo intento en N s» y baja la
-/// cuenta cada segundo mientras esté a la vista; al llegar a cero vuelve al
-/// texto sin cuenta hasta que el motor avise de nuevo. [now] es la hora con
-/// la que se cuenta (para probarla).
+/// Cuando el servidor pidió esperar ([SyncIndicatorState.waitingUntil]), sea
+/// cual sea el texto principal (también «Necesita atención»), suma debajo una
+/// segunda línea chica, «Próximo intento en N s», que baja cada segundo
+/// mientras esté a la vista y desaparece al llegar a cero. [now] es la hora
+/// con la que se cuenta (para probarla).
 class SyncIndicatorBar extends StatefulWidget {
   const SyncIndicatorBar({
     super.key,
@@ -78,13 +78,13 @@ class _SyncIndicatorBarState extends State<SyncIndicatorBar> {
     super.dispose();
   }
 
-  bool get _counting {
-    final state = widget.state;
-    final until = state.waitingUntil;
-    return state.kind == SyncIndicatorKind.waiting &&
-        until != null &&
-        syncSecondsLeft(until, widget.now()) > 0;
+  /// Segundos que faltan para el próximo intento, o `0` si no hay espera.
+  int get _secondsLeft {
+    final until = widget.state.waitingUntil;
+    return until == null ? 0 : syncSecondsLeft(until, widget.now());
   }
+
+  bool get _counting => _secondsLeft > 0;
 
   /// El segundero corre solo mientras hay una cuenta que mostrar.
   void _syncTicker() {
@@ -103,21 +103,13 @@ class _SyncIndicatorBarState extends State<SyncIndicatorBar> {
     }
   }
 
-  String get _label {
-    final state = widget.state;
-    final until = state.waitingUntil;
-    if (state.kind != SyncIndicatorKind.waiting || until == null) {
-      return state.label;
-    }
-    final seconds = syncSecondsLeft(until, widget.now());
-    return seconds > 0 ? syncWaitingLabel(seconds) : state.label;
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
     final onTap = widget.onTap;
-    final label = _label;
+    final label = state.label;
+    final seconds = _secondsLeft;
+    final nextAttempt = seconds > 0 ? syncNextAttemptLabel(seconds) : null;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final attention =
@@ -138,7 +130,11 @@ class _SyncIndicatorBarState extends State<SyncIndicatorBar> {
     return Semantics(
       container: true,
       button: onTap != null,
-      label: counter == null ? label : '$label. $counter',
+      label: [
+        label,
+        ?nextAttempt,
+        if (counter != null) '$counter',
+      ].join('. '),
       excludeSemantics: true,
       onTap: onTap,
       child: Material(
@@ -159,12 +155,25 @@ class _SyncIndicatorBarState extends State<SyncIndicatorBar> {
                   _IndicatorIcon(kind: state.kind, color: foreground),
                   const SizedBox(width: GustaguaSpacing.sm),
                   Expanded(
-                    child: Text(
-                      label,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: foreground,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          label,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: foreground,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (nextAttempt != null)
+                          Text(
+                            nextAttempt,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: foreground,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                   if (counter != null) ...[

@@ -338,10 +338,6 @@ void main() {
         // decirlo aunque «Necesita atención» sea el estado principal.
         expect(find.textContaining(waitingText), findsOneWidget);
       },
-      // QA #94: con un inválido y un 429 a la vez el indicador queda en
-      // «Necesita atención» y la cuenta «Próximo intento en N s» no se ve en
-      // ningún lado. Quien lo arregla saca la marca.
-      skip: true,
     );
   });
 }
