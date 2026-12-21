@@ -7,7 +7,7 @@
 import '../../../domain/core/result.dart';
 import '../../../domain/repositories/queue_repository.dart';
 import '../../../domain/repositories/catalog_repository.dart';
-import '../../../infra/sync/background_sync_service.dart';
+import '../../../infra/sync/immediate_sync_scheduler.dart';
 
 /// Use case para obtener estadísticas de la cola.
 class GetQueueStatsUseCase {
@@ -44,7 +44,7 @@ class FullSyncUseCase {
   FullSyncUseCase(this._catalogRepository, this._backgroundSyncService);
 
   final CatalogRepository _catalogRepository;
-  final BackgroundSyncService _backgroundSyncService;
+  final ImmediateSyncScheduler _backgroundSyncService;
 
   /// Ejecuta sincronización completa.
   ///
