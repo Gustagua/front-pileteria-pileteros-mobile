@@ -16,6 +16,8 @@ import '../domain/repositories/queue_repository.dart';
 import '../domain/repositories/report_repository.dart';
 import '../domain/repositories/visita_repository.dart';
 import '../infra/cache/visita_state_cache.dart';
+import '../infra/crash_reporting/crash_reporter.dart';
+import '../infra/logging/crash_reporting_logger.dart';
 import '../infra/logging/logger_port.dart';
 import '../infra/logging/console_logger.dart';
 import '../infra/logging/persistent_logger.dart';
@@ -54,6 +56,10 @@ class ServiceLocator {
   // ══════════════════════════════════════════════════════════════════════════
 
   late final LoggerPort _logger;
+
+  /// Reporte de errores (G-19). `main` lo reemplaza antes de inicializar los
+  /// servicios; sin DSN queda el reporter que no hace nada.
+  CrashReporter crashReporter = const NoopCrashReporter();
   late final ConnectivityService _connectivityService;
   late final FlutterSecureStorage _secureStorage;
 
@@ -190,12 +196,16 @@ class ServiceLocator {
     // Logger persistente: escribe a worker_logs_box y delega a consola.
     // runId nuevo cada sesion de la app — agrupa los logs del main isolate.
     final mainRunId = const Uuid().v4().substring(0, 8);
-    _logger = PersistentLogger(
-      inner: ConsoleLogger(tag: 'GPG'),
-      box: _workerLogsBox,
-      source: 'main',
-      runId: mainRunId,
-      tag: 'GPG/main',
+    // Todo `error(...)` además sale al reporte de errores (G-19).
+    _logger = CrashReportingLogger(
+      inner: PersistentLogger(
+        inner: ConsoleLogger(tag: 'GPG'),
+        box: _workerLogsBox,
+        source: 'main',
+        runId: mainRunId,
+        tag: 'GPG/main',
+      ),
+      reporter: crashReporter,
     );
     _logger.info('Inicializando servicios...', ctx: {'event': 'app_init_start'});
 

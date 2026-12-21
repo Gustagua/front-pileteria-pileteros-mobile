@@ -78,6 +78,7 @@ Variables (Secret text):
 - SUPABASE_URL_PROD
 - SUPABASE_ANON_KEY_PROD
 - SUPABASE_PUBLISHABLE_KEY_PROD
+- SENTRY_DSN (opcional: DSN del proyecto de Sentry para mobile; si falta, la app compila y corre sin reportar errores)
 
 Notas:
 

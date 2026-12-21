@@ -8,6 +8,8 @@ import 'package:provider/provider.dart';
 import 'core/service_locator.dart';
 import 'domain/repositories/auth_repository.dart';
 import 'domain/repositories/queue_repository.dart';
+import 'infra/crash_reporting/crash_reporting_config.dart';
+import 'infra/crash_reporting/sentry_crash_reporter.dart';
 import 'infra/notifications/active_visits_tracker.dart';
 import 'infra/notifications/notification_permission_adapters.dart';
 import 'infra/notifications/notification_permission_prompt.dart';
@@ -18,7 +20,7 @@ import 'presentation/features/notifications/viewmodels/supervisor_visits_viewmod
 import 'presentation/widgets/notification_permission_dialog.dart';
 import 'presentation/widgets/persistent_sync_banner.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Entorno resuelto centralmente desde core (dart-define/build mode).
@@ -55,8 +57,19 @@ void main() {
     return;
   }
 
-  // Ejecutar app inmediatamente - la inicialización pesada se hace en SplashScreen
-  runApp(const GpgApp());
+  // Reporte de errores (G-19): si hay SENTRY_DSN, el SDK engancha los errores
+  // de Flutter y las caídas nativas y arranca la app; si no, la app corre igual
+  // sin reportar. Ejecutar app inmediatamente - la inicialización pesada se
+  // hace en SplashScreen.
+  await SentryCrashReporter.start(
+    CrashReportingConfig.fromBuild(
+      environment: EnvironmentConfig.current.name,
+    ),
+    appRunner: (reporter) {
+      ServiceLocator.instance.crashReporter = reporter;
+      runApp(const GpgApp());
+    },
+  );
 }
 
 class GpgApp extends StatelessWidget {
@@ -188,10 +201,22 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     }
   }
 
+  /// Asocia los reportes de errores al ID de la cuenta (nunca correo ni nombre).
+  void _identifyForCrashReports() {
+    try {
+      final sl = ServiceLocator.instance;
+      final userId = sl.authRepository.currentUserId;
+      if (userId != null) sl.crashReporter.identifyUser(userId);
+    } catch (_) {
+      // Sin locator o sin sesión todavía: se asocia en el próximo ingreso.
+    }
+  }
+
   void _handleInitComplete(bool isAuthenticated) {
     if (mounted) {
       setState(() => _isAuthenticated = isAuthenticated);
       if (isAuthenticated) {
+        _identifyForCrashReports();
         _startAuthStateListener();
         _requestUploadOnColdStart();
         _askNotificationPermissionOnce();
@@ -218,6 +243,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
 
   void _handleLoginSuccess() {
     setState(() => _isAuthenticated = true);
+    _identifyForCrashReports();
     _startAuthStateListener();
     // Sincronizar token FCM con servidor después del login
     PushNotificationService.instance.syncTokenWithServer();
@@ -225,6 +251,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   }
 
   void _handleSignOut() {
+    ServiceLocator.instance.crashReporter.clearUser();
     _authStateSub?.cancel();
     _authStateSub = null;
     _syncStateSub?.cancel();

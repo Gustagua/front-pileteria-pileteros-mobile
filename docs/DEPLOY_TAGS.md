@@ -116,7 +116,7 @@ git push origin gpg@2.0.4
 
 ### Codemagic (Mobile)
 
-- Variable group `Supabase` con las keys de Supabase
+- Variable group `Supabase` con las keys de Supabase y, opcional, `SENTRY_DSN` (reporte de errores; sin él la app no reporta y no falla)
 - `GCLOUD_SERVICE_ACCOUNT_CREDENTIALS` - Credenciales de Google Play (Android)
 - App Store Connect integration `CodemagicApiKeyV2` (iOS)
 
