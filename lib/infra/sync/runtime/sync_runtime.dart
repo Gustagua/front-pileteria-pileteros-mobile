@@ -22,6 +22,9 @@ import 'enqueue_notifying_job_store.dart';
 /// mismo que se le dio al adaptador de sesión, así «sesión iniciada o renovada»
 /// y el resto llegan por el mismo cauce.
 ///
+/// El [SyncProgressPort] (opcional) es el de los avisos de avance: lo publica el
+/// motor y lo cierra quien lo creó.
+///
 /// Es dueño de lo que arma él (el motor, el puente de red y el envoltorio del
 /// almacén) y de [triggers]; los adaptadores de sesión y de conectividad los
 /// cierra quien los creó.
@@ -37,6 +40,7 @@ final class SyncRuntime {
     required SessionPort session,
     required ConnectivityPort connectivity,
     required SyncTriggerPort triggers,
+    SyncProgressPort? progress,
     SyncClock clock = const SystemClock(),
     LoggerPort logger = const NullLogger(),
     Duration enqueueDebounce = const Duration(seconds: 2),
@@ -52,6 +56,7 @@ final class SyncRuntime {
       transport: transport,
       session: session,
       clock: clock,
+      progress: progress,
       triggers: triggers,
       enqueueDebounce: enqueueDebounce,
       onError: _onEngineError,

@@ -8,7 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/service_locator.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
+import '../../../../infra/sync/foreground/app_back_gateway.dart';
 import '../../../widgets/drafts_recovery_dialog.dart';
+import '../../../widgets/keep_uploading_on_back.dart';
 import '../../../widgets/notification_badge.dart';
 import '../../hotels/hotels.dart';
 import '../../notifications/notifications.dart';
@@ -123,6 +125,15 @@ class _HomeViewState extends State<HomeView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
+    // Con subidas en curso, Atrás deja la app en segundo plano (mobile#70).
+    return KeepUploadingOnBack(
+      uploading: sl.uploadServiceRunning,
+      gateway: const PluginAppBackGateway(),
+      child: _buildScaffold(context, theme),
+    );
+  }
+
+  Widget _buildScaffold(BuildContext context, ThemeData theme) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Home'),

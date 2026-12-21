@@ -38,5 +38,5 @@ M-31c (SYNC-22, mobile#65). Cubre D-01 y D-02 (`sync-mobile.md` §5.5): lo pendi
 - El box `sync_jobs_box` se abre **sin cifrar**, igual que las demás colas (el `ServiceLocator` no usa `unlockEncryptedBoxes`).
 - Un fallo al armar el motor no impide abrir la app: reportes y visitas siguen por la cola vieja, agregar un producto avisa que no se pudo guardar, y el error sale por el logger (y al reporte de errores).
 - Los adaptadores de sesión y de conectividad los cierra el `ServiceLocator` en `dispose()`; el resto, el `SyncRuntime`.
-- No se publica el aviso de avance a ninguna pantalla: lo conecta M-39b (`SyncProgressPort`).
-- No se cablea la prórroga de iOS ni el servicio de Android: M-38b y M-37b.
+- El aviso de avance (`BroadcastSyncProgress`, `lib/infra/sync/runtime/`) lo publica el motor; hoy lo lee el servicio en primer plano de Android (M-37b, `servicio-primer-plano-android.md`). La pantalla «Sincronización» lo conecta M-39b.
+- No se cablea la prórroga de iOS: M-38b.
