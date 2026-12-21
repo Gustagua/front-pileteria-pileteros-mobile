@@ -460,7 +460,11 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         rangoWarningAlto: map['wa'],
         rangoCriticoAlto: map['ca'],
       );
-    } catch (_) {
+    } catch (e) {
+      // Rangos ilegibles: se trata la medición como sin rangos definidos.
+      _logger.warn('Could not parse medicion rangos', ctx: {
+        'error': e.toString(),
+      });
       return null;
     }
   }

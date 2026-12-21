@@ -186,7 +186,9 @@ class SignedUploadImageRepository implements ImageUploadRepository {
     try {
       final response = await _httpClient.head(Uri.parse(remoteUrl));
       return Result.success(response.statusCode == 200);
-    } catch (_) {
+    } catch (e) {
+      // Sin red o URL inválida: la imagen se considera ausente (se vuelve a subir).
+      _logger?.warn('imageExists falló', ctx: {'error': e.toString()});
       return const Result.success(false);
     }
   }

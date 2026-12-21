@@ -102,7 +102,15 @@ Future<SafeBoxOpenResult<T>> openBoxPreservingCorrupt<T>(
         quarantinedPath: aside,
         recoveredCount: rescued.length,
       );
-    } catch (_) {
+    } catch (rescueError) {
+      logger.warn(
+        'Box rescue failed: starting from a fresh box',
+        ctx: {
+          'event': 'box_rescue_failed',
+          'box': name,
+          'error': rescueError.toString(),
+        },
+      );
       final partial = File(base);
       if (await partial.exists()) await partial.delete();
     }

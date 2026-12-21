@@ -114,13 +114,19 @@ class SentryCrashReporter implements CrashReporter {
   void identifyUser(String userId) {
     try {
       Sentry.configureScope((scope) => scope.setUser(SentryUser(id: userId)));
-    } catch (_) {}
+    } catch (_) {
+      // El reporter no puede reportar su propio fallo (no hay a dónde): se
+      // ignora; el siguiente ingreso vuelve a asociar la cuenta.
+    }
   }
 
   @override
   void clearUser() {
     try {
       Sentry.configureScope((scope) => scope.setUser(null));
-    } catch (_) {}
+    } catch (_) {
+      // Igual que arriba: un fallo del SDK al limpiar la cuenta no se puede
+      // reportar al mismo SDK.
+    }
   }
 }

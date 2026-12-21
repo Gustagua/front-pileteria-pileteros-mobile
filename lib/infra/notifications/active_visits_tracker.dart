@@ -368,7 +368,10 @@ class ActiveVisitsTracker extends ChangeNotifier {
             .single();
         pileteroNombre =
             '${profile['nombre'] ?? ''} ${profile['apellido'] ?? ''}'.trim();
-      } catch (_) {}
+      } catch (e) {
+        // El nombre es decorativo: la visita se muestra igual sin él.
+        _logger.warn('Could not load piletero name', ctx: {'error': e.toString()});
+      }
 
       try {
         final cuenta = await supabase
@@ -378,7 +381,10 @@ class ActiveVisitsTracker extends ChangeNotifier {
             .eq('id', cuentaId)
             .single();
         cuentaNombre = cuenta['nombre'] as String? ?? '';
-      } catch (_) {}
+      } catch (e) {
+        // Igual que el nombre del piletero: se muestra la visita sin él.
+        _logger.warn('Could not load cuenta name', ctx: {'error': e.toString()});
+      }
 
       final visit = ActiveVisitState(
         visitaId: visitaId,

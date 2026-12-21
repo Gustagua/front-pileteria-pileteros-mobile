@@ -91,7 +91,12 @@ class AuthRepositoryImpl implements AuthRepository {
         _cachedUserId = userId;
         return userId;
       }
-    } catch (_) {}
+    } catch (e) {
+      // El SDK puede no estar listo; se sigue con el último id conocido.
+      _logger.warn('Auth SDK: no se pudo leer el usuario actual', ctx: {
+        'error': e.toString(),
+      });
+    }
     // Fallback 2: último userId leído desde Hive. Sobrevive eventos signedOut
     // del SDK para evitar vaciar pileteroId durante la ventana de reconexión.
     return _lastKnownUserId;

@@ -7,6 +7,7 @@ import '../../../../data/services/report_draft_service.dart';
 import '../../../../domain/core/result.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
+import '../../../../infra/logging/console_logger.dart';
 
 /// Estado de carga.
 enum HotelsState {
@@ -41,6 +42,8 @@ class HotelsListViewModel extends ChangeNotifier {
   final Map<String, int> _completedCountByCuenta = {};
   int _totalInProgress = 0;
 
+  final _logger = ConsoleLogger(tag: 'HotelsListVM');
+
   bool _disposed = false;
   Future<void>? _watchedSyncFuture;
 
@@ -64,11 +67,7 @@ class HotelsListViewModel extends ChangeNotifier {
 
   /// Obtiene una cuenta por ID.
   Cuenta? getCuentaById(String id) {
-    try {
-      return _cuentas.firstWhere((c) => c.id == id);
-    } catch (_) {
-      return null;
-    }
+    return _cuentas.where((c) => c.id == id).firstOrNull;
   }
 
   /// Cantidad de piscinas por cuenta.
@@ -205,11 +204,13 @@ class HotelsListViewModel extends ChangeNotifier {
         _piscinas = piscinasResult.value;
         _loadDraftStates();
         notifyListeners();
-      } catch (_) {
+      } catch (e) {
         // Refresh silencioso: si falla, mantener los datos locales mostrados.
+        _logger.warn('Background refresh failed', ctx: {'error': e.toString()});
       }
-    }).catchError((Object _) {
+    }).catchError((Object e) {
       // El sync falló: el caché local sigue siendo válido.
+      _logger.warn('Catalog sync failed', ctx: {'error': e.toString()});
     }));
   }
 
