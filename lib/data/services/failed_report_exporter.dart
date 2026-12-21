@@ -12,6 +12,7 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 
 import '../../domain/repositories/queue_repository.dart';
+import '../../infra/logging/console_logger.dart';
 import '../../infra/logging/models/log_entry.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
 import '../datasources/report_datasource.dart';
@@ -180,6 +181,7 @@ class FailedReportExporter {
   final String _exportDirectory;
   final DiagnosticsCollector? _diagnosticsCollector;
   final Box<LogEntry>? _workerLogsBox;
+  final _logger = ConsoleLogger(tag: 'FailedReportExporter');
 
   /// Estados que NO se consideran completados (incluye pendientes y fallidos).
   static const Set<QueueItemStatus> nonCompletedStatuses = {
@@ -359,8 +361,11 @@ class FailedReportExporter {
           logsTxt.length,
           utf8.encode(logsTxt),
         ));
-      } catch (_) {
+      } catch (e) {
         // No bloquear el export si los logs fallan
+        _logger.warn('Could not include worker logs in export', ctx: {
+          'error': e.toString(),
+        });
       }
     }
 
@@ -437,7 +442,11 @@ class FailedReportExporter {
     if (payload == null || payload.isEmpty) return const [];
     try {
       return ReportUploadPayload.deserialize(payload).fotosPaths;
-    } catch (_) {
+    } catch (e) {
+      // Payload ilegible: se exporta el reporte sin fotos y se deja constancia.
+      _logger.warn('Could not read photo paths from payload', ctx: {
+        'error': e.toString(),
+      });
       return const [];
     }
   }

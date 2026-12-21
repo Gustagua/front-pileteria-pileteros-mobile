@@ -164,8 +164,9 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
         },
         failure: (_) {},
       );
-    } catch (_) {
-      // Ignorar errores silenciosamente
+    } catch (e) {
+      // La notificación de pendientes es accesoria: no rompe el paso a segundo plano.
+      ServiceLocator.instance.logIgnored('pending_reports_notification', e);
     }
   }
 
@@ -178,14 +179,18 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
       unawaited(
         ServiceLocator.instance.syncTrigger.requestIfPending('app_resumed'),
       );
-    } catch (_) {}
+    } catch (e) {
+      ServiceLocator.instance.logIgnored('resume_sync_request', e);
+    }
 
     try {
       final sl = ServiceLocator.instance;
       
       // Refrescar notificaciones in-app
       unawaited(sl.notificationSync.resume());
-    } catch (_) {}
+    } catch (e) {
+      ServiceLocator.instance.logIgnored('resume_notifications', e);
+    }
   }
 
   /// Apertura en frío con sesión: pide la subida de lo que quedó pendiente.

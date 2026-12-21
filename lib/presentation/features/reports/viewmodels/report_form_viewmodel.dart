@@ -12,7 +12,8 @@ import '../../../../domain/services/photo_capture_service.dart';
 import '../../../../domain/services/task_scheduling_service.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../../infra/logging/console_logger.dart';
-import '../../../../infra/storage/adapters/report_draft_model.dart';
+import 'report_form_catalog_loader.dart';
+import 'report_form_values.dart';
 
 /// Estado del formulario de reporte.
 enum ReportFormState {
@@ -53,6 +54,10 @@ class ReportFormViewModel extends ChangeNotifier {
   final PhotoCaptureService _photoCaptureService = PhotoCaptureService();
   final ConsoleLogger _logger = ConsoleLogger(tag: 'ReportFormVM');
   final TaskSchedulingService _schedulingService = TaskSchedulingService();
+  late final ReportFormCatalogLoader _catalogLoader = ReportFormCatalogLoader(
+    catalogRepository: _catalogRepository,
+    schedulingService: _schedulingService,
+  );
 
   final String piscinaId;
   final String cuentaId;
@@ -76,19 +81,8 @@ class ReportFormViewModel extends ChangeNotifier {
   // Tareas agrupadas por clasificación de scheduling
   Map<TaskClassification, List<TareaPiscina>> _tareasAgrupadas = {};
 
-  // Productos usados en el reporte
-  final List<ProductoUsado> _productosUsados = [];
-
-  // Estado del formulario - keyed by medicionTipoId
-  final Map<String, double?> _medicionValues = {};
-  final Map<String, String?> _medicionObservaciones = {};
-  final Map<String, bool> _tareaCompletada = {};
-  final Map<String, String?> _tareaObservaciones = {};
-  String? _observacionGeneral;
-  int? _estadoPiscina; // 0=Muy malo, 1=Malo, 2=Regular, 3=Bueno, 4=Excelente
-
-  // Fotos
-  final List<PhotoItem> _fotos = [];
+  // Lo que cargó el piletero (mediciones, tareas, productos, fotos, estado)
+  final ReportFormValues _values = ReportFormValues();
 
   // Auto-save
   Timer? _autoSaveTimer;
@@ -156,10 +150,10 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Productos usados en el reporte.
   List<ProductoUsado> get productosUsados =>
-      List.unmodifiable(_productosUsados);
+      List.unmodifiable(_values.productosUsados);
 
   /// Fotos adjuntas.
-  List<PhotoItem> get fotos => List.unmodifiable(_fotos);
+  List<PhotoItem> get fotos => List.unmodifiable(_values.fotos);
 
   /// Si está cargando datos iniciales.
   bool get isLoading => _state == ReportFormState.loading;
@@ -177,17 +171,17 @@ class ReportFormViewModel extends ChangeNotifier {
   bool get isNew => reporteId == null;
 
   /// Observación general.
-  String? get observacionGeneral => _observacionGeneral;
+  String? get observacionGeneral => _values.observacionGeneral;
 
   /// Estado de la piscina (0-4).
-  int? get estadoPiscina => _estadoPiscina;
+  int? get estadoPiscina => _values.estadoPiscina;
 
   /// Lista de estados de piscina (usa enum de core).
   static List<String> get estadosPiscina => EstadoReporte.allLabels;
 
   /// Establece el estado de la piscina.
   void setEstadoPiscina(int? value) {
-    _estadoPiscina = value;
+    _values.estadoPiscina = value;
     _markChanged();
     notifyListeners();
   }
@@ -198,33 +192,14 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Agrega un producto usado al reporte.
   void agregarProducto(Item producto, Marca marca, double cantidad) {
-    final productoUsado = ProductoUsado(
-      producto: producto,
-      marca: marca,
-      cantidad: cantidad,
-    );
-
-    // Si ya existe el mismo producto+marca, actualizar cantidad
-    final existingIndex = _productosUsados.indexWhere(
-      (p) => p.producto.id == producto.id && p.marca.id == marca.id,
-    );
-
-    if (existingIndex >= 0) {
-      _productosUsados[existingIndex] = productoUsado.copyWith(
-        cantidad: _productosUsados[existingIndex].cantidad + cantidad,
-      );
-    } else {
-      _productosUsados.add(productoUsado);
-    }
-
+    _values.addProducto(producto, marca, cantidad);
     _markChanged();
     notifyListeners();
   }
 
   /// Elimina un producto usado del reporte.
   void eliminarProducto(int index) {
-    if (index >= 0 && index < _productosUsados.length) {
-      _productosUsados.removeAt(index);
+    if (_values.removeProductoAt(index)) {
       _markChanged();
       notifyListeners();
     }
@@ -246,17 +221,17 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Obtiene el valor de una medición por su tipo ID.
   double? getMedicionValue(int medicionTipoId) {
-    return _medicionValues[medicionTipoId.toString()];
+    return _values.medicionValues[medicionTipoId.toString()];
   }
 
   /// Obtiene la observación de una medición.
   String? getMedicionObservacion(int medicionTipoId) {
-    return _medicionObservaciones[medicionTipoId.toString()];
+    return _values.medicionObservaciones[medicionTipoId.toString()];
   }
 
   /// Verifica si una tarea está completada.
   bool isTareaCompletada(int tareaId) {
-    return _tareaCompletada[tareaId.toString()] ?? false;
+    return _values.tareaCompletada[tareaId.toString()] ?? false;
   }
 
   /// Obtiene la tarea del catálogo por su ID.
@@ -266,7 +241,7 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Obtiene la observación de una tarea.
   String? getTareaObservacion(String tareaPiscinaId) {
-    return _tareaObservaciones[tareaPiscinaId];
+    return _values.tareaObservaciones[tareaPiscinaId];
   }
 
   /// Verifica si el formulario tiene cambios sin guardar.
@@ -274,14 +249,7 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Verifica si el formulario tiene datos ingresados.
   /// Similar a _confirmarCancelar del legacy.
-  bool get hasData {
-    return _medicionValues.values.any((v) => v != null) ||
-        _tareaCompletada.values.any((v) => v) ||
-        (_observacionGeneral?.isNotEmpty ?? false) ||
-        _productosUsados.isNotEmpty ||
-        _fotos.isNotEmpty ||
-        _estadoPiscina != null;
-  }
+  bool get hasData => _values.hasData;
 
   /// Verifica si el formulario es válido para enviar.
   /// Requisitos:
@@ -289,16 +257,16 @@ class ReportFormViewModel extends ChangeNotifier {
   /// - Al menos una medición, tarea completada o foto
   bool get canSubmit {
     // Estado de piscina es obligatorio
-    if (_estadoPiscina == null) return false;
+    if (_values.estadoPiscina == null) return false;
 
     // Si hay mediciones obligatorias configuradas, deben estar completas.
     final faltantes = _getMissingRequiredMedicionTipos();
     if (faltantes.isNotEmpty) return false;
 
     // Debe tener al menos una medición, tarea completada o foto
-    return _medicionValues.values.any((v) => v != null) ||
-        _tareaCompletada.values.any((v) => v) ||
-        _fotos.isNotEmpty;
+    return _values.hasAnyMedicion ||
+        _values.hasAnyTareaCompletada ||
+        _values.fotos.isNotEmpty;
   }
 
   List<MedicionTipo> _getMissingRequiredMedicionTipos() {
@@ -306,7 +274,7 @@ class ReportFormViewModel extends ChangeNotifier {
 
     return _medicionTipos
         .where((tipo) => _medicionesObligatorias.contains(tipo.id))
-        .where((tipo) => _medicionValues[tipo.id.toString()] == null)
+        .where((tipo) => _values.medicionValues[tipo.id.toString()] == null)
         .toList();
   }
 
@@ -336,106 +304,20 @@ class ReportFormViewModel extends ChangeNotifier {
       await appInit.ensureCatalogsForReportForm();
 
       // ── Cargar datos específicos del formulario desde Hive ──
-      _setPhase('Cargando datos de piscina...');
-      final piscinaResult = await _catalogRepository.getPiscinaById(piscinaId);
-      if (piscinaResult.isFailure) {
-        _errorMessage = 'Error cargando piscina';
-        _state = ReportFormState.error;
-        notifyListeners();
-        return;
-      }
-      _piscina = piscinaResult.value;
-
-      // Validar que la cuenta/hotel siga activa antes de permitir crear/editar reporte.
-      final cuentaResult = await _catalogRepository.getCuentaById(cuentaId);
-      if (cuentaResult.isFailure) {
-        _errorMessage = 'No se pudo validar el estado del hotel';
-        _state = ReportFormState.error;
-        notifyListeners();
-        return;
-      }
-
-      if (!cuentaResult.value.activo) {
-        _errorMessage =
-            'Este hotel está inactivo. No se pueden crear reportes.';
-        _state = ReportFormState.error;
-        notifyListeners();
-        return;
-      }
-
-      // Cargar tipos de medición habilitados para esta piscina
-      // (basado en las propiedades de la piscina via propiedad_mediciones)
-      final medicionesResult =
-          await _catalogRepository.getMedicionesByPiscina(piscinaId);
-      if (medicionesResult.isSuccess) {
-        _medicionTipos = medicionesResult.value;
-      }
-
-      // Cargar qué mediciones son obligatorias para esta piscina.
-      final propiedadesPiscinaResult =
-          await _catalogRepository.getPropiedadesByPiscina(piscinaId);
-      final propiedadMedicionesResult =
-          await _catalogRepository.getPropiedadMediciones();
-
-      if (propiedadesPiscinaResult.isSuccess &&
-          propiedadMedicionesResult.isSuccess) {
-        final propiedadIds =
-            propiedadesPiscinaResult.value.map((p) => p.propiedadId).toSet();
-
-        final medicionesHabilitadasIds =
-            _medicionTipos.map((m) => m.id).toSet();
-
-        _medicionesObligatorias = propiedadMedicionesResult.value
-            .where((pm) => pm.obligatoria)
-            .where((pm) => propiedadIds.contains(pm.propiedadId))
-            .map((pm) => pm.medicionTipoId)
-            .where(medicionesHabilitadasIds.contains)
-            .toSet();
-      } else {
-        _medicionesObligatorias = {};
-      }
-
-      // Cargar tareas de la piscina
-      _setPhase('Cargando tareas...');
-      final tareasResult =
-          await _catalogRepository.getTareasByPiscina(piscinaId);
-      if (tareasResult.isSuccess) {
-        _tareas = tareasResult.value;
-        // Agrupar tareas por clasificación de scheduling
-        _tareasAgrupadas = _schedulingService.groupByClassification(
-          _tareas,
-          DateTime.now(),
-        );
-      }
-
-      // Cargar catálogo de tareas para lookup de nombres
-      final tareasLookupResult = await _catalogRepository.getTareas();
-      if (tareasLookupResult.isSuccess) {
-        _tareasLookup = {
-          for (final t in tareasLookupResult.value) t.id: t,
-        };
-      }
-
-      // Cargar productos
-      _setPhase('Cargando productos...');
-      final prodResult = await _catalogRepository.getItems();
-      if (prodResult.isSuccess) {
-        _productos = prodResult.value;
-      }
-
-      // Cargar marcas
-      final marcasResult = await _catalogRepository.getMarcas();
-      if (marcasResult.isSuccess) {
-        _marcas = marcasResult.value;
-      }
-
-      // Cargar unidades de medida para mostrar junto a cantidades
-      final unidadesResult = await _catalogRepository.getUnidades();
-      if (unidadesResult.isSuccess) {
-        _unidadesLookup = {
-          for (final u in unidadesResult.value) u.id: u,
-        };
-      }
+      final catalogs = await _catalogLoader.load(
+        piscinaId: piscinaId,
+        cuentaId: cuentaId,
+        onPhase: _setPhase,
+      );
+      _piscina = catalogs.piscina;
+      _medicionTipos = catalogs.medicionTipos;
+      _medicionesObligatorias = catalogs.medicionesObligatorias;
+      _tareas = catalogs.tareas;
+      _tareasAgrupadas = catalogs.tareasAgrupadas;
+      _tareasLookup = catalogs.tareasLookup;
+      _productos = catalogs.productos;
+      _marcas = catalogs.marcas;
+      _unidadesLookup = catalogs.unidadesLookup;
 
       // Si es edición explícita, cargar reporte existente
       if (reporteId != null) {
@@ -452,11 +334,15 @@ class ReportFormViewModel extends ChangeNotifier {
         // IMPORTANTE: Pasar cuentaId para que funcione clearCuentaDrafts
         final draft = _draftService.getOrCreateDraft(piscinaId, cuentaId);
         _currentDraftKey = draft.localId;
-        _loadFromDraftModel(draft);
+        _values.restoreFromDraft(draft, productos: _productos, marcas: _marcas);
       }
 
       _loadingPhase = null;
       _state = ReportFormState.ready;
+    } on ReportFormLoadException catch (e) {
+      // El formulario no se puede abrir (sin piscina, hotel inactivo, etc.).
+      _errorMessage = e.message;
+      _state = ReportFormState.error;
     } catch (e) {
       _loadingPhase = null;
       _errorMessage = 'Error inicializando formulario: $e';
@@ -471,72 +357,9 @@ class ReportFormViewModel extends ChangeNotifier {
 
   void _loadFromReporte(Reporte reporte) {
     // TODO: Cargar mediciones desde reporte_mediciones cuando se implemente
-    // edición de reportes existentes. Por ahora los reportes nuevos usan
-    // el sistema de medicionTipos dinámico.
-    //
-    // Para retrocompatibilidad, si el reporte tiene datos legacy flat,
-    // se podrían mapear usando el código de medicion_tipos, pero esto
-    // requeriría conocer los IDs dinámicamente desde la DB.
-
-    // Restaurar observaciones
-    _observacionGeneral = reporte.observaciones;
-  }
-
-  /// Carga los datos desde el ReportDraftModel del DraftService.
-  void _loadFromDraftModel(ReportDraftModel draft) {
-    // Restaurar mediciones (nuevo sistema v2 - usa medicionTipoId)
-    for (final medicion in draft.mediciones) {
-      final key = medicion.medicionTipoId.toString();
-      _medicionValues[key] = medicion.valorNumerico;
-      if (medicion.observacion != null) {
-        _medicionObservaciones[key] = medicion.observacion;
-      }
-    }
-
-    // Restaurar tareas
-    for (final tarea in draft.tareas) {
-      _tareaCompletada[tarea.tareaId] = tarea.completada;
-      if (tarea.observacion != null) {
-        _tareaObservaciones[tarea.tareaId] = tarea.observacion;
-      }
-    }
-
-    // Restaurar observación general
-    _observacionGeneral = draft.observacionGeneral;
-
-    // Restaurar estado de piscina
-    _estadoPiscina = draft.estadoPiscina;
-
-    // Restaurar fotos (paths)
-    for (final path in draft.fotosPaths) {
-      final file = File(path);
-      if (file.existsSync()) {
-        _fotos.add(PhotoItem.create(
-          file: file,
-          reportId: draft.localId,
-        ));
-      }
-    }
-
-    // Restaurar productos usados
-    // Nota: Necesitamos buscar el Item y Marca por ID en los catálogos
-    // Por ahora guardamos los IDs y cantidades para reconstruir después
-    for (final producto in draft.productos) {
-      final item = _productos
-          .where((p) => p.id.toString() == producto.productoId)
-          .firstOrNull;
-      if (item != null) {
-        // Buscar marca (usamos la primera disponible si no tenemos la original)
-        final marca = _marcas.isNotEmpty ? _marcas.first : null;
-        if (marca != null) {
-          _productosUsados.add(ProductoUsado(
-            producto: item,
-            marca: marca,
-            cantidad: producto.cantidad,
-          ));
-        }
-      }
-    }
+    // edición de reportes existentes (hoy los reportes nuevos usan medicionTipos
+    // dinámicos; mapear los datos legacy requeriría conocer los IDs desde la DB).
+    _values.observacionGeneral = reporte.observaciones;
   }
 
   /// Carga las tareas guardadas en el draft.
@@ -544,7 +367,7 @@ class ReportFormViewModel extends ChangeNotifier {
     final tareasResult = await _reportRepository.getReporteTareas(draftId);
     if (tareasResult.isSuccess) {
       for (final tarea in tareasResult.value) {
-        _tareaCompletada[tarea.tareaId.toString()] = true;
+        _values.tareaCompletada[tarea.tareaId.toString()] = true;
       }
     }
   }
@@ -555,32 +378,32 @@ class ReportFormViewModel extends ChangeNotifier {
       'medicionTipoId': medicionTipoId,
       'value': value,
     });
-    _medicionValues[medicionTipoId.toString()] = value;
+    _values.medicionValues[medicionTipoId.toString()] = value;
     _markChanged();
   }
 
   /// Actualiza la observación de una medición.
   void setMedicionObservacion(int medicionTipoId, String? observacion) {
-    _medicionObservaciones[medicionTipoId.toString()] = observacion;
+    _values.medicionObservaciones[medicionTipoId.toString()] = observacion;
     _markChanged();
   }
 
   /// Marca/desmarca una tarea como completada.
   void toggleTarea(String tareaPiscinaId) {
-    _tareaCompletada[tareaPiscinaId] =
-        !(_tareaCompletada[tareaPiscinaId] ?? false);
+    _values.tareaCompletada[tareaPiscinaId] =
+        !(_values.tareaCompletada[tareaPiscinaId] ?? false);
     _markChanged();
   }
 
   /// Actualiza la observación de una tarea.
   void setTareaObservacion(String tareaPiscinaId, String? observacion) {
-    _tareaObservaciones[tareaPiscinaId] = observacion;
+    _values.tareaObservaciones[tareaPiscinaId] = observacion;
     _markChanged();
   }
 
   /// Actualiza la observación general.
   void setObservacionGeneral(String? observacion) {
-    _observacionGeneral = observacion;
+    _values.observacionGeneral = observacion;
     _markChanged();
   }
 
@@ -625,7 +448,7 @@ class ReportFormViewModel extends ChangeNotifier {
   void _handlePhotoCaptureResult(PhotoCaptureResult result) {
     switch (result) {
       case PhotoCaptureSuccess(:final photo):
-        _fotos.add(photo);
+        _values.fotos.add(photo);
         _markChanged();
       case PhotoCaptureCancelled():
         // Usuario canceló, no hacer nada
@@ -638,22 +461,12 @@ class ReportFormViewModel extends ChangeNotifier {
 
   /// Elimina una foto.
   void removePhoto(int index) {
-    if (index >= 0 && index < _fotos.length) {
-      _fotos.removeAt(index);
-      _markChanged();
-    }
+    if (_values.removeFotoAt(index)) _markChanged();
   }
 
   /// Actualiza una foto (ej. después de editar/rotar).
   void updatePhoto(int index, File newFile) {
-    if (index >= 0 && index < _fotos.length) {
-      final current = _fotos[index];
-      _fotos[index] = current.copyWith(
-        file: newFile,
-        version: current.version + 1,
-      );
-      notifyListeners();
-    }
+    if (_values.replaceFoto(index, newFile)) notifyListeners();
   }
 
   /// Guarda el reporte como borrador usando el DraftService.
@@ -667,56 +480,22 @@ class ReportFormViewModel extends ChangeNotifier {
     try {
       // DEBUG: Log raw values
       _logger.debug('saveDraft: raw values', ctx: {
-        'medicionValues': _medicionValues.toString(),
-        'tareaCompletada': _tareaCompletada.toString(),
+        'medicionValues': _values.medicionValues.toString(),
+        'tareaCompletada': _values.tareaCompletada.toString(),
       });
 
-      // Construir listas de items actualizados
-      final mediciones = _medicionValues.entries
-          .where((e) => e.value != null)
-          .map((e) => DraftMedicionItem(
-                medicionTipoId: int.tryParse(e.key) ?? 0,
-                valorNumerico: e.value,
-                observacion: _medicionObservaciones[e.key],
-                medidoAt: DateTime.now(),
-              ))
-          .toList();
-
-      _logger.debug('saveDraft: mediciones built', ctx: {
-        'count': mediciones.length,
-      });
-
-      final tareas = _tareaCompletada.entries
-          .map((e) => DraftTareaItem(
-                tareaId: e.key,
-                completada: e.value,
-                observacion: _tareaObservaciones[e.key],
-                realizadaAt: e.value ? DateTime.now() : null,
-              ))
-          .toList();
-
-      // Construir lista de productos usados
-      final productos = _productosUsados
-          .map((p) => DraftProductoItem(
-                productoId: p.producto.id.toString(),
-                cantidad: p.cantidad,
-              ))
-          .toList();
-
-      final fotosPaths = _fotos.map((f) => f.path).toList();
-
-      // Guardar usando el servicio
+      // Guardar usando el servicio (listas de items armadas desde los valores)
       // IMPORTANTE: Capturar el draft retornado para obtener el localId real
       // (el DraftService puede generar un key diferente si no encuentra existente)
       final savedDraft = await _draftService.saveDraft(
         piscinaId: piscinaId,
         cuentaId: cuentaId,
-        mediciones: mediciones,
-        tareas: tareas,
-        productos: productos,
-        observacionGeneral: _observacionGeneral,
-        estadoPiscina: _estadoPiscina,
-        fotosPaths: fotosPaths,
+        mediciones: _values.toDraftMediciones(),
+        tareas: _values.toDraftTareas(),
+        productos: _values.toDraftProductos(),
+        observacionGeneral: _values.observacionGeneral,
+        estadoPiscina: _values.estadoPiscina,
+        fotosPaths: _values.fotosPaths,
       );
 
       // Actualizar _currentDraftKey con el localId real del draft guardado
@@ -729,10 +508,7 @@ class ReportFormViewModel extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Error guardando: $e';
-      _state = ReportFormState.error;
-      notifyListeners();
-      return false;
+      return _fail('Error guardando: $e');
     }
   }
 
@@ -740,21 +516,16 @@ class ReportFormViewModel extends ChangeNotifier {
   Future<bool> submit() async {
     _logger.debug('submit() called', ctx: {
       'canSubmit': canSubmit,
-      'medicionValues': _medicionValues.toString(),
+      'medicionValues': _values.medicionValues.toString(),
     });
 
     if (!canSubmit) {
       final faltantes = _getMissingRequiredMedicionTipos();
       if (faltantes.isNotEmpty) {
         final nombres = faltantes.map((m) => m.nombre).join(', ');
-        _errorMessage = 'Faltan mediciones obligatorias: $nombres';
-      } else {
-        _errorMessage =
-            'El reporte debe tener al menos una medición, tarea o foto';
+        return _fail('Faltan mediciones obligatorias: $nombres');
       }
-      _state = ReportFormState.error;
-      notifyListeners();
-      return false;
+      return _fail('El reporte debe tener al menos una medición, tarea o foto');
     }
 
     // Primero guardar
@@ -773,10 +544,7 @@ class ReportFormViewModel extends ChangeNotifier {
       _logger
           .debug('submit: determined target ID', ctx: {'targetId': targetId});
       if (targetId == null) {
-        _errorMessage = 'Error: no se pudo determinar el ID del reporte';
-        _state = ReportFormState.error;
-        notifyListeners();
-        return false;
+        return _fail('Error: no se pudo determinar el ID del reporte');
       }
 
       // Usar submitReporte que marca como enviado y encola
@@ -784,12 +552,7 @@ class ReportFormViewModel extends ChangeNotifier {
           .debug('submit: calling submitReporte', ctx: {'targetId': targetId});
       final result = await _reportRepository.submitReporte(targetId);
 
-      if (result.isFailure) {
-        _errorMessage = result.error.message;
-        _state = ReportFormState.error;
-        notifyListeners();
-        return false;
-      }
+      if (result.isFailure) return _fail(result.error.message);
 
       // NOTA: NO llamar markCompleted aquí - submitReporte ya marca como 'submitted'
       // y ese status es necesario para que clearCuentaDrafts no lo elimine
@@ -799,11 +562,16 @@ class ReportFormViewModel extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Error enviando: $e';
-      _state = ReportFormState.error;
-      notifyListeners();
-      return false;
+      return _fail('Error enviando: $e');
     }
+  }
+
+  /// Pasa el formulario a estado de error con [message]; devuelve `false`.
+  bool _fail(String message) {
+    _errorMessage = message;
+    _state = ReportFormState.error;
+    notifyListeners();
+    return false;
   }
 
   /// Limpia el error.
