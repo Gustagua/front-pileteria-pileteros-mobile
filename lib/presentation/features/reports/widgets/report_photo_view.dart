@@ -46,7 +46,7 @@ class ReportPhotoView extends StatelessWidget {
     return CachedNetworkImage(
       imageUrl: photo.url,
       fit: fit,
-      placeholder: (_, __) => switch (variant) {
+      placeholder: (_, _) => switch (variant) {
         ReportPhotoVariant.main => Container(
           color: theme.colorScheme.surfaceContainerHighest,
           child: const Center(child: CircularProgressIndicator()),
@@ -58,7 +58,7 @@ class ReportPhotoView extends StatelessWidget {
           child: CircularProgressIndicator(),
         ),
       },
-      errorWidget: (_, __, ___) => switch (variant) {
+      errorWidget: (_, _, _) => switch (variant) {
         ReportPhotoVariant.main => Container(
           color: theme.colorScheme.surface,
           child: Icon(

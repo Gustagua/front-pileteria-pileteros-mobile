@@ -94,7 +94,7 @@ class QueuedVisitaRepository implements VisitaRepository {
               registradoOffline: true,
             ),
           );
-        } on TimeoutException catch (e) {
+        } on TimeoutException {
           // Timeout de red: confiar en cache (modo offline).
           _logger.debug('Visita activa desde cache local (timeout)', ctx: {
             'visitaId': cached.visitaId,

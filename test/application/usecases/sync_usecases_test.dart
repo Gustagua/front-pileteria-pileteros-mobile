@@ -199,7 +199,7 @@ void main() {
     setUp(() => useCase = GetQueueStatsUseCase(queueRepo));
 
     test('delega al repositorio y retorna stats', () async {
-      queueRepo.statsResult = Result.success({
+      queueRepo.statsResult = const Result.success({
         QueueItemStatus.pending: 2,
         QueueItemStatus.completed: 5,
         QueueItemStatus.failed: 1,

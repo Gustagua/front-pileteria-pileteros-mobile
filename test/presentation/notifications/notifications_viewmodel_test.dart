@@ -245,7 +245,7 @@ void main() {
         await viewModel.init();
 
         // Start loading but don't await
-        viewModel.loadMore();
+        unawaited(viewModel.loadMore());
 
         // Try to load again immediately
         await viewModel.loadMore();

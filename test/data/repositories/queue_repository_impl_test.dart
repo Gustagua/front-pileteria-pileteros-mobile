@@ -135,20 +135,6 @@ void main() {
     );
   }
 
-  QueueItem createQueueItem(
-    String id,
-    String reporteId, {
-    QueueItemStatus status = QueueItemStatus.pending,
-  }) {
-    return QueueItem(
-      id: id,
-      reporteId: reporteId,
-      payload: '{"localId":"$reporteId"}',
-      status: status,
-      createdAt: DateTime.now(),
-    );
-  }
-
   // ══════════════════════════════════════════════════════════════════════════
   // CONSULTAS
   // ══════════════════════════════════════════════════════════════════════════

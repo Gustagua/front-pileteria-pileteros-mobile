@@ -205,7 +205,7 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
   // ══════════════════════════════════════════════════════════
 
   /// Mediciones del reporte usando el nuevo sistema flexible.
-  /// Map<medicionTipoId, DraftMedicionItem>
+  /// `Map<medicionTipoId, DraftMedicionItem>`
   @HiveField(13)
   final List<DraftMedicionItem> mediciones;
 

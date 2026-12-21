@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -152,7 +154,7 @@ class WorkerSupabaseClient {
 
   /// Cierra el cliente.
   static Future<void> close() async {
-    _client?.dispose();
+    unawaited(_client?.dispose());
     _client = null;
     await WorkerAuthStorage.close();
   }

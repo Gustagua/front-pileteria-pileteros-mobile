@@ -144,7 +144,7 @@ class ReportRepositoryImpl implements ReportRepository {
       // Cargar catálogos para resolver nombres
       await _ensureCatalogsLoaded();
 
-      final remotos = await _remoteDataSource!.fetchReportesFiltered(params);
+      final remotos = await _remoteDataSource.fetchReportesFiltered(params);
 
       // Resolver nombres de piscina/cuenta usando catálogos locales
       final remotosConNombres = _resolveNames(remotos);
@@ -242,7 +242,7 @@ class ReportRepositoryImpl implements ReportRepository {
       if (serverId != null && _remoteDataSource != null) {
         _logger.debug('Searching remote with serverId',
             ctx: {'serverId': serverId});
-        final remote = await _remoteDataSource!.fetchReporteById(serverId);
+        final remote = await _remoteDataSource.fetchReporteById(serverId);
         if (remote != null) {
           _logger.debug('Found in remote via serverId');
           final remoteConNombres = await _resolveSingleReportNames(remote);
@@ -260,7 +260,7 @@ class ReportRepositoryImpl implements ReportRepository {
       if (_remoteDataSource != null && !isLocalId) {
         _logger.debug('Searching remote with id', ctx: {'id': id});
         try {
-          final remote = await _remoteDataSource!.fetchReporteById(id);
+          final remote = await _remoteDataSource.fetchReporteById(id);
           if (remote != null) {
             _logger.debug('Found in remote', ctx: {
               'piscinaNombre': remote.piscinaNombre,
@@ -307,7 +307,7 @@ class ReportRepositoryImpl implements ReportRepository {
 
     try {
       final remotos =
-          await _remoteDataSource!.fetchReportesByPiscina(piscinaId);
+          await _remoteDataSource.fetchReportesByPiscina(piscinaId);
       return Result.success(_resolveNames(remotos));
     } catch (e, st) {
       _logger.error('Error in getReportesByPiscina',
@@ -754,7 +754,7 @@ class ReportRepositoryImpl implements ReportRepository {
 
     try {
       final response =
-          await _remoteDataSource!.canAddProductToReport(reporteId);
+          await _remoteDataSource.canAddProductToReport(reporteId);
 
       final canAdd = response['can_add'] as bool? ?? false;
       final reason = response['reason'] as String?;

@@ -40,9 +40,7 @@ class ActiveVisitState {
 
   bool get isActiva => salidaTimestamp == null;
 
-  Duration? get duracion => salidaTimestamp != null
-      ? salidaTimestamp!.difference(entradaTimestamp)
-      : null;
+  Duration? get duracion => salidaTimestamp?.difference(entradaTimestamp);
 
   String get horaEntrada =>
       '${entradaTimestamp.hour.toString().padLeft(2, '0')}:${entradaTimestamp.minute.toString().padLeft(2, '0')}';

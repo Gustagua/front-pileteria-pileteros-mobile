@@ -185,8 +185,8 @@ class _TareaItem extends StatelessWidget {
             if (schedulingInfo != null || frequencyInfo != null)
               Text(
                 [
-                  if (schedulingInfo != null) schedulingInfo,
-                  if (frequencyInfo != null) frequencyInfo,
+                  ?schedulingInfo,
+                  ?frequencyInfo,
                 ].join(' · '),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: isOverdue

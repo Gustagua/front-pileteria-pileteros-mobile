@@ -467,7 +467,7 @@ class AuthRepositoryImpl implements AuthRepository {
       
       // Login en Supabase
       _logger.debug('signInWithEmail: iniciando login remoto', ctx: {'step': 1});
-      final session = await _remoteDataSource!.signInWithEmail(
+      final session = await _remoteDataSource.signInWithEmail(
         email: email,
         password: password,
       );
@@ -479,7 +479,7 @@ class AuthRepositoryImpl implements AuthRepository {
 
       // Obtener perfil y roles
       _logger.debug('signInWithEmail: obteniendo perfil', ctx: {'step': 3});
-      final profile = await _remoteDataSource!.fetchWorkerProfile(session.userId);
+      final profile = await _remoteDataSource.fetchWorkerProfile(session.userId);
       _logger.debug('signInWithEmail: perfil obtenido', ctx: {
         'step': 4,
         'nombre': profile?.nombre,
@@ -491,7 +491,7 @@ class AuthRepositoryImpl implements AuthRepository {
       }
 
       _logger.debug('signInWithEmail: obteniendo roles', ctx: {'step': 5});
-      final roles = await _remoteDataSource!.fetchUserRoles(session.userId);
+      final roles = await _remoteDataSource.fetchUserRoles(session.userId);
       _logger.debug('signInWithEmail: roles obtenidos', ctx: {
         'step': 6,
         'count': roles.length,
@@ -499,7 +499,7 @@ class AuthRepositoryImpl implements AuthRepository {
       });
       
       _logger.debug('signInWithEmail: obteniendo cuentas', ctx: {'step': 7});
-      final cuentas = await _remoteDataSource!.fetchUserCuentas(session.userId);
+      final cuentas = await _remoteDataSource.fetchUserCuentas(session.userId);
       _logger.debug('signInWithEmail: cuentas obtenidas', ctx: {
         'step': 8,
         'count': cuentas.length,
@@ -639,7 +639,7 @@ class AuthRepositoryImpl implements AuthRepository {
       // Cerrar sesión remota si hay conexión
       if (_remoteDataSource != null) {
         try {
-          await _remoteDataSource!.signOut();
+          await _remoteDataSource.signOut();
         } catch (_) {
           // Ignorar errores de red en signOut
         }
@@ -700,7 +700,7 @@ class AuthRepositoryImpl implements AuthRepository {
     }
 
     try {
-      await _remoteDataSource!.resetPassword(email);
+      await _remoteDataSource.resetPassword(email);
       return const Result.success(null);
     } catch (e) {
       return Result.failure(AuthFailure(message: e.toString()));
@@ -717,7 +717,7 @@ class AuthRepositoryImpl implements AuthRepository {
     }
 
     try {
-      await _remoteDataSource!.changePassword(
+      await _remoteDataSource.changePassword(
         currentPassword: currentPassword,
         newPassword: newPassword,
       );
@@ -734,7 +734,7 @@ class AuthRepositoryImpl implements AuthRepository {
     }
 
     try {
-      final newSession = await _remoteDataSource!.refreshToken();
+      final newSession = await _remoteDataSource.refreshToken();
       await _localDataSource.saveSession(newSession);
 
       // Actualizar credenciales para workers
