@@ -1,0 +1,260 @@
+// lib/infra/sync/photo_cleanup/photo_file_sweeper.dart
+//
+// Limpieza de las fotos del teléfono (SYNC-23, mobile#68, D-27, T-25 y T-26).
+//
+// El trabajo de subida NO borra el archivo (`PhotoUploadTransport`). Lo borra
+// este barrido, y solo cuando se cumple todo esto:
+//
+// 1. el servidor informó la foto **vinculada a su reporte** (`estado:
+//    "vinculada"` al confirmar; `subida` o `ya_subida` no alcanzan);
+// 2. pasaron **más de 72 horas** desde que el trabajo quedó hecho (P-07,
+//    decisión de Cristian del 18/12/2026: «72 h al principio»);
+// 3. ningún borrador, trabajo del motor ni ítem de una cola vieja nombra el
+//    archivo (T-25);
+// 4. se pudo leer todo lo anterior y nadie pidió frenar el barrido (la
+//    migración de las colas viejas terminó bien, ningún almacén quedó
+//    ilegible).
+//
+// Ante la duda, no borra. Un archivo de más en el teléfono cuesta espacio; uno
+// de menos puede ser una foto del piletero que el servidor todavía necesita.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:sync_engine/sync_engine.dart';
+
+import '../../logging/logger_port.dart';
+import '../adapters/photo_job_payload.dart';
+import '../adapters/sign_upload_client.dart';
+import '../store/hive_job_store.dart';
+import 'photo_reference_source.dart';
+
+/// Cuánto queda una foto en el teléfono después de que el servidor la informó
+/// vinculada. Primeras versiones del motor nuevo; después se puede bajar a
+/// cero (P-07).
+const Duration kPhotoGracePeriod = Duration(hours: 72);
+
+/// Lo que hizo un barrido.
+final class PhotoSweepReport {
+  const PhotoSweepReport({
+    this.deleted = 0,
+    this.alreadyGone = 0,
+    this.keptByReference = 0,
+    this.waitingGrace = 0,
+    this.failed = 0,
+    this.blockedReason,
+  });
+
+  /// El barrido no corrió y no tocó nada: [blockedReason] dice por qué.
+  const PhotoSweepReport.blocked(String reason) : this(blockedReason: reason);
+
+  /// Archivos borrados.
+  final int deleted;
+
+  /// Fotos que ya no tenían archivo (alguien lo había borrado). No es un error.
+  final int alreadyGone;
+
+  /// Fotos vencidas que se dejaron porque algo todavía nombra su archivo.
+  final int keptByReference;
+
+  /// Fotos vinculadas que todavía no cumplieron el plazo.
+  final int waitingGrace;
+
+  /// Archivos que no se pudieron borrar (se reintenta en el próximo barrido).
+  final int failed;
+
+  /// Por qué el barrido no corrió, o `null` si corrió.
+  final String? blockedReason;
+
+  bool get wasBlocked => blockedReason != null;
+
+  @override
+  String toString() => wasBlocked
+      ? 'PhotoSweepReport(bloqueado: $blockedReason)'
+      : 'PhotoSweepReport(borradas=$deleted, ya no estaban=$alreadyGone, '
+            'nombradas=$keptByReference, en plazo=$waitingGrace, '
+            'fallaron=$failed)';
+}
+
+/// Dice si el barrido puede correr. Devuelve `null` si puede, o el motivo en
+/// una frase si no (por ejemplo, «la migración de las colas viejas no
+/// terminó»). Si lanza, el barrido tampoco corre.
+typedef PhotoSweepGate = Future<String?> Function();
+
+/// Un almacén del motor que se abrió dañado o con entradas ilegibles: lo que
+/// no se pudo leer podría nombrar archivos. Para pasar como [PhotoSweepGate].
+PhotoSweepGate hiveJobStoreSweepGate(HiveJobStoreOpening opening) =>
+    () async => opening.needsNotice
+    ? 'el almacén de trabajos tiene entradas ilegibles o se abrió dañado'
+    : null;
+
+/// El barrido de fotos. Es el único lugar donde se borran fotos del teléfono.
+///
+/// No sabe cuándo correr: lo llama quien arma el motor (después de un ciclo,
+/// al abrir la app). Se puede llamar las veces que haga falta: es idempotente
+/// y dos llamadas a la vez no se pisan (la segunda no hace nada).
+final class PhotoFileSweeper {
+  PhotoFileSweeper({
+    required JobStore store,
+    required PhotoPaths paths,
+    required SyncClock clock,
+    List<PhotoReferenceSource> references = const [],
+    List<PhotoSweepGate> gates = const [],
+    LoggerPort logger = const NullLogger(),
+    Duration gracePeriod = kPhotoGracePeriod,
+  }) : assert(gracePeriod >= Duration.zero, 'el plazo no puede ser negativo'),
+       _store = store,
+       _paths = paths,
+       _clock = clock,
+       _references = List.unmodifiable(references),
+       _gates = List.unmodifiable(gates),
+       _logger = logger,
+       _gracePeriod = gracePeriod;
+
+  final JobStore _store;
+  final PhotoPaths _paths;
+  final SyncClock _clock;
+  final List<PhotoReferenceSource> _references;
+  final List<PhotoSweepGate> _gates;
+  final LoggerPort _logger;
+  final Duration _gracePeriod;
+
+  bool _running = false;
+
+  /// Barre las fotos de [ownerId] (el usuario de la sesión). Los trabajos de
+  /// otro usuario no se tocan, pero sí protegen sus archivos.
+  Future<PhotoSweepReport> sweep({required String ownerId}) async {
+    if (_running) {
+      return const PhotoSweepReport.blocked('ya hay un barrido en curso');
+    }
+    _running = true;
+    try {
+      final report = await _sweep(ownerId);
+      if (report.wasBlocked) {
+        _logger.warn(
+          'Photo sweep did not run',
+          ctx: {'event': 'photo_sweep_blocked', 'reason': report.blockedReason},
+        );
+      } else {
+        _logger.info(
+          'Photo sweep finished',
+          ctx: {
+            'event': 'photo_sweep_done',
+            'deleted': report.deleted,
+            'already_gone': report.alreadyGone,
+            'kept_by_reference': report.keptByReference,
+            'waiting_grace': report.waitingGrace,
+            'failed': report.failed,
+          },
+        );
+      }
+      return report;
+    } finally {
+      _running = false;
+    }
+  }
+
+  Future<PhotoSweepReport> _sweep(String ownerId) async {
+    // 1. Quién puede frenar el barrido.
+    for (final gate in _gates) {
+      try {
+        final reason = await gate();
+        if (reason != null) return PhotoSweepReport.blocked(reason);
+      } on Object catch (e) {
+        return PhotoSweepReport.blocked('no se pudo comprobar el permiso ($e)');
+      }
+    }
+
+    // 2. Todos los trabajos del motor (de cualquier usuario).
+    final List<SyncJob> jobs;
+    try {
+      jobs = await _store.list();
+    } on Object catch (e) {
+      return PhotoSweepReport.blocked(
+        'no se pudo leer el almacén de trabajos ($e)',
+      );
+    }
+
+    // 3. Candidatas: foto hecha, vinculada y fuera de plazo.
+    final now = _clock.now();
+    final candidates = <SyncJob, PhotoJobPayload>{};
+    var waitingGrace = 0;
+    for (final job in jobs) {
+      if (!_isLinkedPhoto(job, ownerId)) continue;
+      final PhotoJobPayload payload;
+      try {
+        payload = PhotoJobPayload.fromJson(job.payload);
+      } on FormatException {
+        continue; // Datos dañados: no se sabe qué archivo es. No se toca.
+      }
+      final finishedAt = job.finishedAt;
+      if (finishedAt == null || now.difference(finishedAt) <= _gracePeriod) {
+        // Más de 72 h, no «72 h o más»: justo en el límite todavía no.
+        waitingGrace++;
+        continue;
+      }
+      candidates[job] = payload;
+    }
+    if (candidates.isEmpty) return PhotoSweepReport(waitingGrace: waitingGrace);
+
+    // 4. Todo lo que nombra archivos. Las candidatas mismas no cuentan (su
+    //    propio payload nombra su archivo); todo lo demás sí, esté en el
+    //    estado que esté.
+    final named = <String>[];
+    for (final job in jobs) {
+      if (candidates.containsKey(job)) continue;
+      named.add(jsonEncode(job.payload));
+    }
+    for (final source in _references) {
+      try {
+        named.addAll(await source.namedTexts());
+      } on PhotoReferenceUnavailable catch (e) {
+        return PhotoSweepReport.blocked(e.message);
+      } on Object catch (e) {
+        return PhotoSweepReport.blocked('${source.name}: no se pudo leer ($e)');
+      }
+    }
+
+    // 5. Borrar.
+    var deleted = 0;
+    var alreadyGone = 0;
+    var keptByReference = 0;
+    var failed = 0;
+    for (final payload in candidates.values) {
+      final relative = payload.relativePath;
+      if (named.any((text) => text.contains(relative))) {
+        keptByReference++;
+        continue;
+      }
+      try {
+        final file = File(await _paths.resolve(relative));
+        if (await file.exists()) {
+          await file.delete();
+          deleted++;
+        } else {
+          alreadyGone++;
+        }
+      } on Object catch (e) {
+        failed++;
+        _logger.warn(
+          'Photo sweep could not delete a file',
+          ctx: {'event': 'photo_sweep_delete_failed', 'error': '$e'},
+        );
+      }
+    }
+    return PhotoSweepReport(
+      deleted: deleted,
+      alreadyGone: alreadyGone,
+      keptByReference: keptByReference,
+      waitingGrace: waitingGrace,
+      failed: failed,
+    );
+  }
+
+  /// Una foto de [ownerId], hecha, que el servidor informó vinculada.
+  bool _isLinkedPhoto(SyncJob job, String ownerId) =>
+      job.type == JobType.photo &&
+      job.ownerId == ownerId &&
+      job.state == JobState.done &&
+      job.result?['estado'] == ConfirmedState.linked.wireName;
+}

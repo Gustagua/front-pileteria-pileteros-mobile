@@ -43,5 +43,5 @@ Por código, nunca por texto (D-04). En el `PUT`: 2xx y 412 → confirmar; 403 �
 
 - Cablear el transporte al motor (enrutar `photo` aquí y el resto a `SupabaseJobTransport`) y que el motor pase `onProgress` a `send` (#29, avisos de avance; #42 y #65, cableado).
 - La acción «descartar» (`accion: "descartar"`) y su pantalla: las issues de la pantalla de sincronización (#72 y #73).
-- Borrar el archivo local (vinculada + 72 h): #68.
+- Borrar el archivo local (vinculada + 72 h): hecho en #68, `PhotoFileSweeper`; ver `docs/limpieza-de-fotos.md`. Falta cablearlo (#65, #42).
 - Preferencia «Subir fotos solo con Wi-Fi»: la decide quien elige qué trabajos reclama el motor, no el transporte (#40).
