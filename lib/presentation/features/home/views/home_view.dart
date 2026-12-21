@@ -12,6 +12,7 @@ import '../../../../infra/sync/foreground/app_back_gateway.dart';
 import '../../../widgets/drafts_recovery_dialog.dart';
 import '../../../widgets/keep_uploading_on_back.dart';
 import '../../../widgets/notification_badge.dart';
+import '../../../widgets/sync_store_notice_dialog.dart';
 import '../../hotels/hotels.dart';
 import '../../notifications/notifications.dart';
 import '../../notifications/viewmodels/supervisor_visits_viewmodel.dart';
@@ -54,10 +55,23 @@ class _HomeViewState extends State<HomeView> {
   /// Muestra el aviso de borradores apartados si hay uno pendiente (D-20). La
   /// marca persiste hasta que el piletero toca «Entendido».
   void _noticeDraftsRecovery() {
+    unawaited(_showStartupNotices());
+  }
+
+  /// Los avisos de arranque, de a uno: primero el de borradores apartados (D-20)
+  /// y después el del almacén de envíos apartado (SYNC-26, P1). Cada marca
+  /// persiste hasta que el piletero toca «Entendido».
+  Future<void> _showStartupNotices() async {
     if (!mounted) return;
-    final store = sl.draftsRecoveryNoticeStore;
-    if (store == null) return;
-    showPendingDraftsRecoveryNotice(context, store);
+    final draftsStore = sl.draftsRecoveryNoticeStore;
+    if (draftsStore != null) {
+      await showPendingDraftsRecoveryNotice(context, draftsStore);
+    }
+    if (!mounted) return;
+    final syncStore = sl.syncStoreNoticeStore;
+    if (syncStore != null) {
+      await showPendingSyncStoreNotice(context, syncStore);
+    }
   }
 
   @override

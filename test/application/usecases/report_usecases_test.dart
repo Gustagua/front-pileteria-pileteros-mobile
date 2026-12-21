@@ -95,7 +95,10 @@ class _FakeReportRepository implements ReportRepository {
   }
 
   @override
-  Future<Result<void, Failure>> submitReporte(String id) async {
+  Future<Result<void, Failure>> submitReporte(
+    String id, {
+    Set<String> withoutPhotos = const {},
+  }) async {
     submitCallCount++;
     lastSubmit = id;
     return submitResult ??

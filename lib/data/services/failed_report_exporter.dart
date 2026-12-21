@@ -173,8 +173,8 @@ class FailedReportExporter {
         _diagnosticsCollector = diagnosticsCollector,
         _workerLogsBox = workerLogsBox;
 
-  /// Cola viva (`report_queue_modular_box`), la misma que procesa el worker y
-  /// que muestra la pantalla de debug. No se lee la cola legado (SYNC-08).
+  /// Cola viva: los reportes del motor nuevo (SYNC-26, mobile#42), la misma
+  /// que muestra la pantalla de debug. No se lee ninguna cola vieja.
   final QueueRepository _queueRepository;
   final ReportLocalDataSource _reportLocalDataSource;
   final Box<ReportDraftModel> _draftsBox;

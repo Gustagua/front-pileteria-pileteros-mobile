@@ -64,6 +64,17 @@ class _FakeApi implements SignUploadApi {
     if (reply is _Confirmed) return reply.state;
     throw reply;
   }
+
+  final List<String> discardRequests = [];
+  Object? discardFailure;
+
+  @override
+  Future<void> discard({required String photoId}) async {
+    calls.add('descartar');
+    discardRequests.add(photoId);
+    final failure = discardFailure;
+    if (failure != null) throw failure;
+  }
 }
 
 class _Confirmed {
@@ -414,6 +425,53 @@ void main() {
     });
   });
 
+  group('descartar con constancia («Enviar sin esa foto»)', () {
+    PhotoJobPayload discarded() => PhotoJobPayload.discarded(
+      photoId: '0192b6a0-1111-7000-8000-000000000001',
+      reportLocalId: 'rep-1',
+      relativePath: 'report_photos/perdida.jpg',
+    );
+
+    test('avisa al servidor y queda hecho, sin firmar, subir ni abrir el '
+        'archivo', () async {
+      final result = await transport.send(_job(discarded()));
+
+      expect(result, isA<JobDone>());
+      expect((result as JobDone).result?['estado'], 'descartada');
+      expect(api.calls, ['descartar']);
+      expect(api.discardRequests, ['0192b6a0-1111-7000-8000-000000000001']);
+      expect(put.calls, 0);
+    });
+
+    test('sin red se reintenta y no se da por descartada', () async {
+      api.discardFailure = const SocketException('sin señal');
+
+      final result = await transport.send(_job(discarded()));
+
+      expect(result, isA<JobRetry>());
+    });
+
+    test('sin sesión no suma intentos', () async {
+      api.discardFailure = const SignUploadException(
+        status: 401,
+        code: 'sin_sesion',
+      );
+
+      final result = await transport.send(_job(discarded()));
+
+      expect(result, isA<JobNeedsSession>());
+    });
+
+    test('el payload conserva la marca al guardarse y leerse', () {
+      final payload = PhotoJobPayload.fromJson(discarded().toJson());
+
+      expect(payload.discard, isTrue);
+      expect(payload.bytes, 0);
+      expect(payloadFor('report_photos/a.jpg').toJson(),
+          isNot(contains('descartar')));
+    });
+  });
+
   group('tamaño', () {
     test('declara el tamaño que tiene el archivo hoy, no el de la captura',
         () async {
@@ -669,4 +727,8 @@ class _HangingApi implements SignUploadApi {
   @override
   Future<ConfirmedState> confirm({required String photoId}) =>
       Completer<ConfirmedState>().future;
+
+  @override
+  Future<void> discard({required String photoId}) =>
+      Completer<void>().future;
 }

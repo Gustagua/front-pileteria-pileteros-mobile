@@ -19,7 +19,7 @@ Se vuelve a mirar al confirmar: si entró algo mientras tanto, se bloquea. `Sign
 
 ## Dueño por trabajo (T-13)
 
-Cada trabajo del motor nuevo guarda su `ownerId` y solo se envía con la sesión de ese usuario; los de otro quedan apartados, sin enviar ni borrar (`packages/sync_engine/test/engine/duenio_test.dart`). La cola vieja de reportes no tiene dueño: se retira con el cambio de vía (#42) (pendiente P4 del PR).
+Cada trabajo del motor nuevo guarda su `ownerId` y solo se envía con la sesión de ese usuario; los de otro quedan apartados, sin enviar ni borrar (`packages/sync_engine/test/engine/duenio_test.dart`). La cola vieja de reportes no tenía dueño: desde el cambio de vía (#42) los reportes y sus fotos son trabajos del motor, cada uno con su dueño, y la cola vieja ya no se lee al cerrar sesión (pendiente P4, cerrada).
 
 ## Sin worker token en el cliente (D-11)
 

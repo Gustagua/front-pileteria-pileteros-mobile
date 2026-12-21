@@ -21,7 +21,7 @@ Cada operación hace **una sola escritura** al box (`putAll` o `deleteAll`) y re
 - El resultado (`HiveJobStoreOpening`) trae `quarantinedPath`, `recoveredCount` y `unreadableKeys`; `needsNotice` dice si hay algo que avisar. También sale un `warn` por `LoggerPort` (`box_quarantined`, `job_store_unreadable`).
 - Una entrada que el box abrió pero no se puede leer (JSON roto, o un tipo de una versión más nueva) tampoco se borra: queda en el box, el almacén la saltea, la informa en `unreadableKeys` y no deja que un trabajo nuevo pise su id.
 
-Mostrarle el aviso al piletero («qué pasó y qué hacer») y reencolar lo que falte desde los borradores (reconciliación) no está hecho: el cableado (mobile#65) deja el dato a mano (`sl.syncStoreOpening.needsNotice`) y lo difiere a la pendiente escrita en el PR de #65, junto con el cambio de vía de reportes (#42).
+El aviso al piletero («No pudimos leer lo pendiente de envío») y la reconciliación con los borradores (reencolar lo que falte) están hechos en #42: ver `docs/cambio-de-via-reportes.md`.
 
 Aviso por si se cifra: hoy el box se abre sin cifrar, igual que las demás colas. Con un box cifrado, una clave equivocada hace fallar la apertura igual que un archivo dañado y dispararía la cuarentena. Abrir el box solo con la clave ya validada (`unlockEncryptedBoxes`).
 

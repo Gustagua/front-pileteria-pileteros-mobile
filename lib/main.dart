@@ -7,14 +7,12 @@ import 'package:provider/provider.dart';
 
 import 'core/service_locator.dart';
 import 'domain/repositories/auth_repository.dart';
-import 'domain/repositories/queue_repository.dart';
 import 'infra/crash_reporting/crash_reporting_config.dart';
 import 'infra/crash_reporting/sentry_crash_reporter.dart';
 import 'infra/notifications/active_visits_tracker.dart';
 import 'infra/notifications/notification_permission_adapters.dart';
 import 'infra/notifications/notification_permission_prompt.dart';
 import 'infra/notifications/push_notification_service.dart';
-import 'infra/notifications/worker_notification_service.dart';
 import 'infra/sync/runtime/sync_runtime.dart';
 import 'presentation/features/features.dart';
 import 'presentation/features/notifications/viewmodels/supervisor_visits_viewmodel.dart';
@@ -127,11 +125,6 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_isAuthenticated != true) return;
 
-    // Cuando la app va a background o se pausa
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
-      _showPendingReportsNotification();
-    }
     if (state == AppLifecycleState.paused) {
       // Lo que esperaba para agruparse sale ya: después de irse, la app puede
       // no volver a tener turno.
@@ -139,6 +132,16 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.resumed) {
       // Cuando la app vuelve (solo cancelar si no hay pendientes)
       _onAppResumed();
+    }
+  }
+
+  /// Reconcilia los borradores con el almacén del motor (SYNC-26, T-09). Nunca
+  /// lanza: si el motor no arrancó no hace nada.
+  Future<void> _reconcileReports() async {
+    try {
+      await ServiceLocator.instance.reconcileReports();
+    } catch (e) {
+      ServiceLocator.instance.logIgnored('report_reconcile_call', e);
     }
   }
 
@@ -153,54 +156,10 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     }
   }
 
-  /// Muestra notificación de reportes pendientes al salir de la app.
-  Future<void> _showPendingReportsNotification() async {
-    try {
-      final sl = ServiceLocator.instance;
-      final stats = await sl.queueRepository.getQueueStats();
-
-      stats.when(
-        success: (data) {
-          final pending = data[QueueItemStatus.pending] ?? 0;
-          final failed = data[QueueItemStatus.failed] ?? 0;
-          final total = pending + failed;
-
-          if (total > 0) {
-            // Usar servicio unificado para evitar notificaciones duplicadas
-            WorkerNotificationService.showProgress(
-              state: QueueNotificationState.waitingConnection,
-              pendingCount: pending,
-              failedCount: failed,
-              total: total,
-            );
-          } else {
-            // No hay pendientes - cancelar cualquier notificación previa
-            WorkerNotificationService.cancelProgress();
-          }
-        },
-        failure: (_) {},
-      );
-    } catch (e) {
-      // La notificación de pendientes es accesoria: no rompe el paso a segundo plano.
-      ServiceLocator.instance.logIgnored('pending_reports_notification', e);
-    }
-  }
-
   /// Cuando la app vuelve, pausar notificación de sync si no hay pendientes.
   Future<void> _onAppResumed() async {
     // El motor nuevo (mobile#65). Va primero y aparte, como el pedido viejo.
     _notifySyncRuntime((runtime) => runtime.appResumed());
-
-    // Si hay algo pendiente y la sesión vive, pedir la subida ahora (D-02).
-    // Va primero y aparte: que falle el refresco de notificaciones no debe
-    // dejar lo pendiente sin pedir.
-    try {
-      unawaited(
-        ServiceLocator.instance.syncTrigger.requestIfPending('app_resumed'),
-      );
-    } catch (e) {
-      ServiceLocator.instance.logIgnored('resume_sync_request', e);
-    }
 
     try {
       final sl = ServiceLocator.instance;
@@ -209,19 +168,6 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
       unawaited(sl.notificationSync.resume());
     } catch (e) {
       ServiceLocator.instance.logIgnored('resume_notifications', e);
-    }
-  }
-
-  /// Apertura en frío con sesión: pide la subida de lo que quedó pendiente.
-  /// Antes solo se registraba la tarea de fondo al ingresar con contraseña.
-  void _requestUploadOnColdStart() {
-    try {
-      unawaited(
-        ServiceLocator.instance.syncTrigger.requestIfPending('cold_start'),
-      );
-    } catch (_) {
-      // El locator todavía no armó los servicios de sync: la próxima apertura
-      // o el próximo regreso a primer plano lo piden.
     }
   }
 
@@ -242,8 +188,8 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
       if (isAuthenticated) {
         _identifyForCrashReports();
         _startAuthStateListener();
-        _requestUploadOnColdStart();
         _notifySyncRuntime((runtime) => runtime.appStarted());
+        unawaited(_reconcileReports());
         _askNotificationPermissionOnce();
       }
     }
@@ -272,6 +218,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     _startAuthStateListener();
     // El piletero acaba de iniciar sesión: lo pendiente de su usuario sale ya.
     _notifySyncRuntime((runtime) => runtime.sessionStarted());
+    unawaited(_reconcileReports());
     // Sincronizar token FCM con servidor después del login
     PushNotificationService.instance.syncTokenWithServer();
     _askNotificationPermissionOnce();

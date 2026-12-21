@@ -203,11 +203,11 @@ class PayloadProducto {
 
 /// Interfaz para gestión de la cola de upload.
 ///
-/// Los reportes se encolan para upload y se procesan en background
-/// por WorkManager (único procesador para evitar race conditions).
+/// Los reportes (con sus fotos) se encolan en el motor de sincronización, que
+/// los envía con la app abierta (SYNC-26, mobile#42). Ya no hay tarea de fondo.
 ///
 /// Esta interfaz solo maneja: encolar, consultar, gestionar (retry/cancel).
-/// El procesamiento real lo hace BackgroundSyncService.
+/// El procesamiento real lo hace el motor (`lib/infra/sync/runtime/`).
 abstract interface class QueueRepository {
   // ══════════════════════════════════════════════════════════════════════════
   // CONSULTAS
@@ -229,10 +229,17 @@ abstract interface class QueueRepository {
   // OPERACIONES
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Agrega un reporte a la cola de upload.
-  /// 
-  /// Esto automáticamente programa una tarea de WorkManager para procesar.
-  Future<Result<QueueItem, Failure>> enqueue(String reporteId);
+  /// Agrega un reporte (y sus fotos) a la cola de upload.
+  ///
+  /// El motor se despierta solo y lo envía.
+  ///
+  /// Si una foto del borrador ya no tiene su archivo, devuelve un
+  /// `MissingPhotosFailure` con sus rutas. Con esas rutas en [withoutPhotos] el
+  /// reporte se encola igual y esas fotos se descartan con constancia.
+  Future<Result<QueueItem, Failure>> enqueue(
+    String reporteId, {
+    Set<String> withoutPhotos = const {},
+  });
 
   /// Reintenta un item específico que falló.
   /// 
@@ -247,10 +254,8 @@ abstract interface class QueueRepository {
 
   /// Recarga el estado de la cola desde disco.
   ///
-  /// El WorkManager worker corre en un isolate separado. Cuando termina de
-  /// procesar items, cierra su instancia de Hive y persiste en disco.
-  /// Este método cierra y reabre el box del main isolate para que
-  /// [getQueueStats] refleje el estado real y no datos stale en memoria.
+  /// Con el motor nuevo no hay otro proceso que escriba la cola: no hace nada.
+  /// Queda por la cola vieja, que sí se escribía desde un isolate de fondo.
   Future<Result<void, Failure>> refreshFromDisk();
 
   // ══════════════════════════════════════════════════════════════════════════

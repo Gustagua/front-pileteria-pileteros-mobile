@@ -1,5 +1,9 @@
 // lib/infra/sync/queue/processors/report_processor.dart
 //
+// RETIRADO (SYNC-26, mobile#42): los reportes y sus fotos salen por el motor
+// nuevo (`lib/infra/sync/jobs/report_job_enqueuer.dart`) y el worker de fondo ya
+// no registra este procesador. Queda hasta que #44 retire la cola vieja.
+//
 // Processor para la cola de upload de reportes.
 
 import 'dart:io';

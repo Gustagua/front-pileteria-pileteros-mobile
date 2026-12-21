@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../settings/settings.dart';
 import '../viewmodels/report_form_viewmodel.dart';
+import 'widgets/missing_photos_dialog.dart';
 import 'widgets/report_form_widgets.dart';
 
 /// Vista de formulario de reporte.
@@ -404,8 +405,17 @@ class _ReportFormViewState extends State<ReportFormView> {
   }
 
   /// Envía el reporte directamente (como en legacy, sin confirmación).
-  Future<void> _submit(ReportFormViewModel viewModel) async {
-    final success = await viewModel.submit();
+  Future<void> _submit(
+    ReportFormViewModel viewModel, {
+    Set<String> withoutPhotos = const {},
+  }) async {
+    final success = await viewModel.submit(withoutPhotos: withoutPhotos);
+
+    // Fotos sin archivo: no es una falla, se le pregunta al piletero.
+    if (!success && mounted && viewModel.missingPhotos.isNotEmpty) {
+      await _askAboutMissingPhotos(viewModel);
+      return;
+    }
 
     if (!success && mounted) {
       // Mostrar error si falló
@@ -417,5 +427,24 @@ class _ReportFormViewState extends State<ReportFormView> {
       );
     }
     // La navegación se maneja en _onViewModelChanged cuando state == submitted
+  }
+
+  /// «Volver a sacarla» o «Enviar sin esa foto». Cerrar el aviso sin elegir deja
+  /// el reporte sin enviar y el borrador como está.
+  Future<void> _askAboutMissingPhotos(ReportFormViewModel viewModel) async {
+    final missing = viewModel.missingPhotos.toSet();
+    final choice = await showMissingPhotosDialog(
+      context,
+      count: missing.length,
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case MissingPhotosChoice.retake:
+        viewModel.removeMissingPhotos();
+      case MissingPhotosChoice.sendWithout:
+        await _submit(viewModel, withoutPhotos: missing);
+      case null:
+        break;
+    }
   }
 }

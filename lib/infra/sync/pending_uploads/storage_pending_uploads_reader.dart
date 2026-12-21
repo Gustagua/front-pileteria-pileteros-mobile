@@ -1,8 +1,10 @@
 // lib/infra/sync/pending_uploads/storage_pending_uploads_reader.dart
 //
 // Cuenta los reportes y las fotos que el piletero todavía no logró enviar
-// (SYNC-27). Mira las dos colas que conviven hasta el cambio de vía: la vieja
-// (reportes con sus fotos) y el almacén del motor nuevo.
+// (SYNC-27). Mira el almacén del motor nuevo y, mientras alguien se la pase, la
+// cola vieja de reportes. Desde el cambio de vía de reportes y fotos (SYNC-26,
+// mobile#42) la cola vieja no se escribe más ni se lee en la app: todo reporte
+// pendiente es un trabajo del motor, con su dueño.
 //
 // Los productos agregados y las visitas se cuentan desde que salen por el motor
 // nuevo (SYNC-25 y SYNC-24, mobile#33 y #34; decisión del orquestador,
@@ -24,14 +26,14 @@ import '../queue/queue_status.dart';
 /// ilegible nunca cuenta como vacía.
 class StoragePendingUploadsReader implements PendingUploadsReader {
   StoragePendingUploadsReader({
-    required Future<Iterable<ReportQueueItem>> Function() legacyReports,
     required JobStore? Function() jobStore,
     required String? Function() currentUserId,
+    Future<Iterable<ReportQueueItem>> Function()? legacyReports,
   })  : _legacyReports = legacyReports,
         _jobStore = jobStore,
         _currentUserId = currentUserId;
 
-  final Future<Iterable<ReportQueueItem>> Function() _legacyReports;
+  final Future<Iterable<ReportQueueItem>> Function()? _legacyReports;
   final JobStore? Function() _jobStore;
   final String? Function() _currentUserId;
 
@@ -43,11 +45,13 @@ class StoragePendingUploadsReader implements PendingUploadsReader {
   }
 
   Future<PendingUploads> _readLegacy() async {
+    final legacyReports = _legacyReports;
+    if (legacyReports == null) return const PendingUploads();
     var reports = 0;
     var photos = 0;
     var needAttention = 0;
 
-    for (final item in await _legacyReports()) {
+    for (final item in await legacyReports()) {
       if (item.status == QueueStatus.completed) continue;
       reports++;
       photos += _photosLeft(item);

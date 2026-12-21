@@ -44,13 +44,14 @@ Future<bool> showDraftsRecoveryDialog(
   final acknowledged = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
+      // Con texto grande o pantalla chica todo el diálogo (título, cuerpo y
+      // botón) scrollea: el botón siempre se alcanza.
+      scrollable: true,
       title: Text(partial ? kDraftsPartialRecoveryTitle : kDraftsRecoveryTitle),
-      content: SingleChildScrollView(
-        child: Text(
-          partial
-              ? draftsPartialRecoveryMessage(recoveredCount)
-              : kDraftsRecoveryMessage,
-        ),
+      content: Text(
+        partial
+            ? draftsPartialRecoveryMessage(recoveredCount)
+            : kDraftsRecoveryMessage,
       ),
       actions: [
         TextButton(

@@ -52,12 +52,16 @@ bool isReportConfirmedByServer({
 /// Borra los borradores de más de [maxAgeDays] días: los `empty` siempre y los
 /// `complete` solo si su reporte está confirmado por el servidor.
 ///
+/// [isSettled] (opcional) dice que un reporte ya no tiene nada que enviar aunque
+/// el servidor no lo haya confirmado: el piletero lo descartó (SYNC-26, mobile#42).
+///
 /// Devuelve cuántos borró.
 Future<int> cleanupOldDrafts({
   required Box<ReportDraftModel> draftsBox,
   required Box<ReportQueueItem> queueBox,
   required Box<dynamic>? mappingsBox,
   required LoggerPort logger,
+  bool Function(String localId)? isSettled,
   DateTime? now,
   int maxAgeDays = kDraftCleanupMaxAgeDays,
 }) async {
@@ -78,7 +82,7 @@ Future<int> cleanupOldDrafts({
         queueItems: queueBox.values,
         mappingsBox: mappingsBox,
       );
-      if (confirmed) {
+      if (confirmed || (isSettled?.call(draft.localId) ?? false)) {
         keysToDelete.add(key);
       } else {
         keptPending++;

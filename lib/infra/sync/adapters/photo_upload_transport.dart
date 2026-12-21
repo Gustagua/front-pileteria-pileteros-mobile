@@ -100,6 +100,10 @@ final class PhotoUploadTransport implements JobTransport {
       );
     }
 
+    // El piletero eligió enviar el reporte sin esta foto: no se sube nada, solo
+    // se le avisa al servidor que se descarta.
+    if (payload.discard) return _discard(payload, job);
+
     // Se mide el archivo de ahora (si está): es lo que se declara y lo que se
     // sube. Si falta, vale el tamaño de la captura, que alcanza para saber si
     // el servidor ya la tiene.
@@ -244,6 +248,15 @@ final class PhotoUploadTransport implements JobTransport {
       rethrow;
     }
     return classifyPutStatus(status);
+  }
+
+  Future<JobResult> _discard(PhotoJobPayload payload, SyncJob job) async {
+    try {
+      await _api.discard(photoId: payload.photoId).timeout(_signTimeout);
+    } on Object catch (error, stack) {
+      return _classifyFailure(error, stack, job);
+    }
+    return const JobDone(result: {'estado': 'descartada'});
   }
 
   JobResult _classifyFailure(Object error, StackTrace stack, SyncJob job) {

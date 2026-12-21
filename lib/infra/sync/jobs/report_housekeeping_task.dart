@@ -1,0 +1,96 @@
+// lib/infra/sync/jobs/report_housekeeping_task.dart
+//
+// Lo que el ciclo del motor hace después de subir con los reportes y sus fotos
+// (SYNC-26, mobile#42). Corre como [SyncCycleTask], con los mismos
+// disparadores que la subida, y hace tres cosas **en este orden**:
+//
+// 1. Deja constancia de los reportes que el servidor confirmó con todas sus
+//    fotos (`ReportMarkers.markConfirmed`). Va primero: después de purgar ya no
+//    hay de dónde saber que el reporte llegó.
+// 2. Barre las fotos del teléfono (`PhotoFileSweeper`): solo las que el
+//    servidor informó vinculadas hace más de 72 h y que nadie nombra (T-25).
+// 3. Purga los trabajos hechos hace más de 7 días (más que el plazo de las 72 h
+//    del barrido, que necesita el trabajo `done` para saber qué archivo es).
+// 4. Limpia los borradores viejos cuyo reporte ya llegó (o se descartó): antes
+//    lo hacía una tarea de fondo en otro proceso (D-03); ahora, acá.
+//
+// Cada paso se aísla: que falle uno no impide los demás ni corta el ciclo.
+
+import 'package:sync_engine/sync_engine.dart';
+
+import '../../logging/logger_port.dart';
+import '../photo_cleanup/photo_file_sweeper.dart';
+import 'report_reconciler.dart';
+
+/// Cuánto se tarda como mínimo entre dos limpiezas disparadas por el ciclo
+/// (salvo que el piletero pida sincronizar o inicie sesión).
+const reportHousekeepingMinInterval = Duration(minutes: 15);
+
+/// Cuánto se conserva un trabajo hecho antes de purgarlo. Tiene que ser mayor
+/// que `kPhotoGracePeriod` (72 h).
+const reportJobRetention = Duration(days: 7);
+
+final class ReportHousekeepingTask implements SyncCycleTask {
+  ReportHousekeepingTask({
+    required ReportReconciler reconciler,
+    required PhotoFileSweeper sweeper,
+    required JobStore store,
+    Future<int> Function()? cleanupDrafts,
+    SyncClock clock = const SystemClock(),
+    LoggerPort logger = const NullLogger(),
+    this.minInterval = reportHousekeepingMinInterval,
+    this.retention = reportJobRetention,
+  }) : assert(
+         retention > kPhotoGracePeriod,
+         'purgar antes del plazo del barrido deja fotos sin dueño',
+       ),
+       _reconciler = reconciler,
+       _sweeper = sweeper,
+       _store = store,
+       _cleanupDrafts = cleanupDrafts,
+       _clock = clock,
+       _logger = logger;
+
+  final ReportReconciler _reconciler;
+  final PhotoFileSweeper _sweeper;
+  final JobStore _store;
+  final Future<int> Function()? _cleanupDrafts;
+  final SyncClock _clock;
+  final LoggerPort _logger;
+  final Duration minInterval;
+  final Duration retention;
+
+  DateTime? _lastRunAt;
+
+  @override
+  Future<void> run(SyncCycleContext context) async {
+    final now = _clock.now();
+    final last = _lastRunAt;
+    if (!context.isUrgent && last != null && now.difference(last) < minInterval) {
+      return;
+    }
+    _lastRunAt = now;
+
+    await _step('confirmed', () => _reconciler.recordConfirmed());
+    await _step('sweep', () => _sweeper.sweep(ownerId: context.ownerId));
+    await _step(
+      'purge',
+      () => _store.purgeDone(before: now.subtract(retention)),
+    );
+    final cleanup = _cleanupDrafts;
+    if (cleanup != null) await _step('drafts', cleanup);
+  }
+
+  Future<void> _step(String name, Future<Object?> Function() action) async {
+    try {
+      await action();
+    } on Object catch (error, stackTrace) {
+      _logger.error(
+        'Limpieza de reportes: falló un paso',
+        exception: error,
+        stackTrace: stackTrace,
+        ctx: {'event': 'report_housekeeping_failed', 'step': name},
+      );
+    }
+  }
+}

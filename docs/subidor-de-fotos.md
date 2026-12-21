@@ -1,6 +1,6 @@
 # Subidor de fotos del motor nuevo
 
-Implementa M-32b (SYNC-23, `sync-mobile.md` §5.6 y §5.8). Es el `JobTransport` del carril de fotos del paquete `packages/sync_engine`: firma con `sign-upload` v3, hace el `PUT` leyendo el archivo por partes y confirma. El motor lo usa desde el cableado (#65, `docs/cableado-del-motor.md`: `RoutingJobTransport` manda `photo` acá), pero nadie encola fotos hasta el cambio de vía de reportes y fotos (#42). Contrato: `docs/contrato-sync.md` §4 de `docs-organizacion` y `docs/sign-upload-v3.md` de `backend-supabase`.
+Implementa M-32b (SYNC-23, `sync-mobile.md` §5.6 y §5.8). Es el `JobTransport` del carril de fotos del paquete `packages/sync_engine`: firma con `sign-upload` v3, hace el `PUT` leyendo el archivo por partes y confirma. El motor lo usa desde el cableado (#65, `docs/cableado-del-motor.md`: `RoutingJobTransport` manda `photo` acá), y las fotos se encolan desde el cambio de vía de reportes y fotos (#42, `docs/cambio-de-via-reportes.md`). Contrato: `docs/contrato-sync.md` §4 de `docs-organizacion` y `docs/sign-upload-v3.md` de `backend-supabase`.
 
 Reemplaza a `SignedUploadImageRepository` y a `image_uploader.dart` (las borra #44, no este issue).
 
@@ -41,7 +41,7 @@ Por código, nunca por texto (D-04). En el `PUT`: 2xx y 412 → confirmar; 403 �
 
 ## Qué falta (otros issues)
 
-- Hecho en #65: el transporte está cableado al motor (`RoutingJobTransport`) y el motor ya pasa `onProgress` a `send` (#29). Falta que algo encole fotos (#42).
+- Hecho en #65: el transporte está cableado al motor (`RoutingJobTransport`) y el motor ya pasa `onProgress` a `send` (#29). Hecho en #42: `ReportJobEnqueuer` encola cada foto junto con su reporte.
 - La acción «descartar» (`accion: "descartar"`) y su pantalla: las issues de la pantalla de sincronización (#72 y #73).
-- Borrar el archivo local (vinculada + 72 h): hecho en #68, `PhotoFileSweeper`; ver `docs/limpieza-de-fotos.md`. Falta cablearlo (#65, #42).
+- Borrar el archivo local (vinculada + 72 h): hecho en #68, `PhotoFileSweeper`; ver `docs/limpieza-de-fotos.md`. Cableado en #42, como tarea del ciclo (`ReportHousekeepingTask`).
 - Preferencia «Subir fotos solo con Wi-Fi»: la decide quien elige qué trabajos reclama el motor, no el transporte (#40).

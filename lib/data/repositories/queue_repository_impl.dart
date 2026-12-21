@@ -1,8 +1,13 @@
 // lib/data/repositories/queue_repository_impl.dart
 //
+// RETIRADO (SYNC-26, mobile#42): la app ya no usa esta cola. Los reportes y sus
+// fotos se encolan en el motor nuevo (`JobQueueRepository`) y
+// `report_queue_modular_box` deja de escribirse. Queda hasta que #44 retire la
+// cola vieja (sus tests siguen probando el box).
+//
 // Implementación simplificada de QueueRepository.
 // Solo maneja: encolar, consultar, gestionar (retry/cancel).
-// El procesamiento real lo hace BackgroundSyncService (WorkManager).
+// El procesamiento real lo hacía BackgroundSyncService (WorkManager).
 
 import 'dart:async';
 
@@ -128,7 +133,10 @@ class QueueRepositoryImpl implements QueueRepository {
   // ══════════════════════════════════════════════════════════════════════════
 
   @override
-  Future<Result<QueueItem, Failure>> enqueue(String reporteId) async {
+  Future<Result<QueueItem, Failure>> enqueue(
+    String reporteId, {
+    Set<String> withoutPhotos = const {},
+  }) async {
     try {
       // Verificar si ya está en cola (modular)
       for (final item in _reportQueueBox.values) {
