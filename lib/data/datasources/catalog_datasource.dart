@@ -1,5 +1,7 @@
 import 'package:gustagua_core/gustagua_core.dart';
 
+import 'catalog_changes_page.dart';
+
 /// DataSource remoto para catálogos (Supabase).
 ///
 /// Maneja la comunicación con el servidor para obtener datos de catálogos.
@@ -62,11 +64,17 @@ abstract interface class CatalogRemoteDataSource {
   // SYNC
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Obtiene cambios de un catálogo desde una fecha (delta sync).
-  Future<List<SyncChange>> fetchChanges(String catalog, DateTime since);
-
-  /// Obtiene la versión actual de un catálogo.
-  Future<CatalogVersion?> fetchCatalogVersion(String catalog);
+  /// Lee una página de cambios de catálogos con el cursor del servidor
+  /// (`pileteria.get_catalog_changes`). Sin [cursor] (primera vez o «forzar»)
+  /// el servidor responde «bajá todo» y trae desde dónde seguir.
+  ///
+  /// **Nunca devuelve una lista vacía para tapar un error**: la red, la sesión
+  /// o una respuesta ilegible se lanzan, para que quien llama no avance el
+  /// cursor (D-23).
+  Future<CatalogChangesPage> fetchCatalogChangesPage({
+    String? cursor,
+    int limit = 500,
+  });
 }
 
 /// DataSource local para catálogos (Hive).
@@ -218,8 +226,39 @@ abstract interface class CatalogLocalDataSource {
   /// Elimina una unidad de medida.
   Future<void> deleteUnidad(int id);
 
-  /// Limpia todo el caché de catálogos.
+  /// Elimina una cuenta (hotel).
+  Future<void> deleteCuenta(String id);
+
+  /// Elimina una piscina y sus relaciones con propiedades y tareas.
+  Future<void> deletePiscina(int id);
+
+  /// Elimina una propiedad.
+  Future<void> deletePropiedad(int id);
+
+  /// Elimina una tarea.
+  Future<void> deleteTarea(int id);
+
+  /// Limpia todo el caché de catálogos y los metadatos de la bajada
+  /// (cursor y dueño).
   Future<void> clearAll();
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // BAJADA CON CURSOR DEL SERVIDOR (SYNC-28)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Cursor del servidor y dueño de lo que hay guardado. Vacíos si nunca
+  /// bajó, o si el dato es de una versión vieja de la app.
+  Future<CatalogSyncMeta> getSyncMeta();
+
+  /// Guarda el cursor y el dueño juntos. `cursor: null` deja al teléfono sin
+  /// cursor: la próxima bajada será completa.
+  Future<void> setSyncMeta({String? cursor, String? ownerId});
+
+  /// Reemplaza los catálogos que trae [snapshot] por su contenido. Se llama
+  /// con todo ya descargado: lo que no está en el snapshot se borra recién
+  /// ahora, **después** de guardar lo nuevo, así no hay un instante sin
+  /// catálogo. Los catálogos que el snapshot no trae (`null`) no se tocan.
+  Future<void> replaceCatalogs(CatalogSnapshot snapshot);
 
   // ══════════════════════════════════════════════════════════════════════════
   // ESTADO LOCAL
@@ -228,4 +267,47 @@ abstract interface class CatalogLocalDataSource {
   /// True si el caché local tiene al menos cuentas y piscinas guardadas.
   /// Usado para decidir offline-first vs sync bloqueante.
   Future<bool> hasMinimalCatalog();
+}
+
+/// Qué guarda el teléfono de la bajada: hasta dónde leyó el servidor y de quién
+/// es lo que hay guardado.
+class CatalogSyncMeta {
+  const CatalogSyncMeta({this.cursor, this.ownerId});
+
+  /// Cursor del servidor (texto opaco), o `null` si hay que bajar todo.
+  final String? cursor;
+
+  /// Usuario al que pertenece lo guardado, o `null` si no se sabe (datos de
+  /// una versión anterior de la app).
+  final String? ownerId;
+}
+
+/// Catálogos ya descargados, en memoria, listos para reemplazar los locales.
+/// Un campo `null` es un catálogo que no se descargó (no se toca).
+class CatalogSnapshot {
+  const CatalogSnapshot({
+    this.cuentas,
+    this.piscinas,
+    this.propiedades,
+    this.propiedadesPiscina,
+    this.tareas,
+    this.tareasPiscina,
+    this.marcas,
+    this.items,
+    this.unidades,
+    this.medicionTipos,
+    this.propiedadMediciones,
+  });
+
+  final List<Cuenta>? cuentas;
+  final List<Piscina>? piscinas;
+  final List<Propiedad>? propiedades;
+  final List<PropiedadPiscina>? propiedadesPiscina;
+  final List<Tarea>? tareas;
+  final List<TareaPiscina>? tareasPiscina;
+  final List<Marca>? marcas;
+  final List<Item>? items;
+  final List<UnidadMedida>? unidades;
+  final List<MedicionTipo>? medicionTipos;
+  final List<PropiedadMedicion>? propiedadMediciones;
 }

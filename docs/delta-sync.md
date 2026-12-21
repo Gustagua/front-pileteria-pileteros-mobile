@@ -1,5 +1,7 @@
 # GPG Mobile - Delta Sync (Event-Driven)
 
+> **Reemplazado en parte por [`bajada-de-catalogos.md`](bajada-de-catalogos.md) (SYNC-28):** la marca ya no es la hora del teléfono sino el cursor del servidor, los borrados se aplican y la bajada corre dentro del ciclo del motor.
+
 Sincronización de catálogos mediante eventos, sin refresh completo destructivo.
 
 ---

@@ -174,36 +174,31 @@ class SettingsViewModel extends ChangeNotifier {
 
   /// Fuerza resincronización completa de todos los catálogos.
   /// Útil cuando hay problemas con datos faltantes.
+  ///
+  /// Baja todo primero y reemplaza al final: sin red, o si algo falla a mitad
+  /// de camino, el catálogo que ya está en el teléfono queda como estaba
+  /// (D-25) y se avisa qué hacer.
   Future<void> forceResync() async {
     if (_isSyncing) return;
 
     _isSyncing = true;
+    _syncError = null;
     notifyListeners();
 
-    // Invalidar TODOS los catálogos para forzar fullSync.
-    // Incluir catálogos de relación (propiedades_piscina, tareas_piscina, etc.)
-    // que se sincronizan de forma independiente.
-    for (final catalog in [
-      'cuentas',
-      'propiedades',
-      'medicion_tipos',
-      'propiedad_mediciones',
-      'piscinas',
-      'propiedades_piscina',
-      'tareas',
-      'tareas_piscina',
-      'marcas',
-      'unidades_medida',
-      'items',
-    ]) {
-      await _catalogRepository.invalidateCatalog(catalog);
+    try {
+      final result = await _syncEngine.forceResync();
+      if (result.skipped) {
+        _syncError = 'Ya hay una sincronización en curso. Esperá a que '
+            'termine y probá de nuevo.';
+      } else if (!result.success) {
+        _syncError = result.errorMessage;
+      }
+    } catch (e) {
+      _syncError = e.toString();
+    } finally {
+      _isSyncing = false;
+      await _loadData();
     }
-
-    // Ejecutar sync completo
-    await _syncEngine.syncCatalogs();
-
-    _isSyncing = false;
-    await _loadData();
   }
 
   /// Pregunta si se puede cerrar sesión, sin cerrarla. `null` si ya hay un

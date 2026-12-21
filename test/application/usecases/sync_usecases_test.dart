@@ -90,6 +90,10 @@ class _FakeCatalogRepository implements CatalogRepository {
   }
 
   @override
+  Future<Result<void, Failure>> forceResync() async =>
+      const Result.success(null);
+
+  @override
   Future<Result<void, Failure>> syncCatalog(String catalogName) async =>
       const Result.success(null);
 

@@ -73,9 +73,26 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     return model?.toEntity();
   }
 
+  @override
+  Future<void> deleteCuenta(String id) async {
+    await _accountsBox.delete(id);
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // PISCINAS
   // ══════════════════════════════════════════════════════════════════════════
+
+  @override
+  Future<void> deletePiscina(int id) async {
+    await _piscinasBox.delete(id.toString());
+    // Sus relaciones no tienen sentido sin ella.
+    await _propiedadesPiscinaBox.deleteAll(_propiedadesPiscinaBox.keys
+        .where((k) => _propiedadesPiscinaBox.get(k)?.piscinaId == id)
+        .toList());
+    await _tareasPiscinaBox.deleteAll(_tareasPiscinaBox.keys
+        .where((k) => _tareasPiscinaBox.get(k)?.piscinaId == id)
+        .toList());
+  }
 
   @override
   Future<void> savePiscinas(List<Piscina> piscinas) async {
@@ -108,6 +125,11 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       models[p.id.toString()] = PropiedadModel.fromEntity(p);
     }
     await _propiedadesBox.putAll(models);
+  }
+
+  @override
+  Future<void> deletePropiedad(int id) async {
+    await _propiedadesBox.delete(id.toString());
   }
 
   @override
@@ -158,6 +180,11 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       models[t.id.toString()] = TareaModel.fromEntity(t);
     }
     await _tareasBox.putAll(models);
+  }
+
+  @override
+  Future<void> deleteTarea(int id) async {
+    await _tareasBox.delete(id.toString());
   }
 
   @override
@@ -277,18 +304,21 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     for (final pm in items) {
       // Usamos compositeKey: propiedadId_medicionTipoId
       final key = '${pm.propiedadId}_${pm.medicionTipoId}';
-      models[key] = PropiedadMedicionModel(
-        propiedadId: pm.propiedadId,
-        medicionTipoId: pm.medicionTipoId,
-        obligatoria: pm.obligatoria,
-        orden: pm.orden,
-        rangosOverrideJson: pm.rangosOverride != null
-            ? _rangosToJson(pm.rangosOverride!)
-            : null,
-        updatedAt: DateTime.now(),
-      );
+      models[key] = _propiedadMedicionToModel(pm);
     }
     await _propiedadMedicionesBox.putAll(models);
+  }
+
+  PropiedadMedicionModel _propiedadMedicionToModel(PropiedadMedicion pm) {
+    return PropiedadMedicionModel(
+      propiedadId: pm.propiedadId,
+      medicionTipoId: pm.medicionTipoId,
+      obligatoria: pm.obligatoria,
+      orden: pm.orden,
+      rangosOverrideJson:
+          pm.rangosOverride != null ? _rangosToJson(pm.rangosOverride!) : null,
+      updatedAt: DateTime.now(),
+    );
   }
 
   @override
@@ -581,6 +611,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
 
   @override
   Future<void> clearAll() async {
+    await _accountsBox.clear();
     await _piscinasBox.clear();
     await _propiedadesBox.clear();
     await _tareasBox.clear();
@@ -592,7 +623,122 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     await _tareasPiscinaBox.clear();
     await _medicionTiposBox.clear();
     await _propiedadMedicionesBox.clear();
+    // También el cursor y el dueño: sin catálogo no hay desde dónde seguir.
     await _syncStateBox.clear();
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // BAJADA CON CURSOR DEL SERVIDOR (SYNC-28)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Clave de la fila de `sync_state` que guarda el cursor y el dueño. No es un
+  /// catálogo: ninguna lista de catálogos la nombra.
+  static const _metaKey = '__bajada_de_catalogos__';
+
+  @override
+  Future<CatalogSyncMeta> getSyncMeta() async {
+    final model = _syncStateBox.get(_metaKey);
+    return CatalogSyncMeta(
+      cursor: model?.serverCursor,
+      ownerId: model?.ownerId,
+    );
+  }
+
+  @override
+  Future<void> setSyncMeta({String? cursor, String? ownerId}) async {
+    await _syncStateBox.put(
+      _metaKey,
+      SyncStateModel(
+        catalogName: _metaKey,
+        updatedAt: DateTime.now(),
+        serverCursor: cursor,
+        ownerId: ownerId,
+      ),
+    );
+  }
+
+  @override
+  Future<void> replaceCatalogs(CatalogSnapshot snapshot) async {
+    final cuentas = snapshot.cuentas;
+    if (cuentas != null) {
+      await _replace(_accountsBox, {
+        for (final c in cuentas) c.id: AccountModel.fromEntity(c),
+      });
+    }
+    final piscinas = snapshot.piscinas;
+    if (piscinas != null) {
+      await _replace(_piscinasBox, {
+        for (final p in piscinas) p.id.toString(): PiscinaModel.fromEntity(p),
+      });
+    }
+    final propiedades = snapshot.propiedades;
+    if (propiedades != null) {
+      await _replace(_propiedadesBox, {
+        for (final p in propiedades)
+          p.id.toString(): PropiedadModel.fromEntity(p),
+      });
+    }
+    final propiedadesPiscina = snapshot.propiedadesPiscina;
+    if (propiedadesPiscina != null) {
+      await _replace(_propiedadesPiscinaBox, {
+        for (final p in propiedadesPiscina)
+          '${p.piscinaId}_${p.propiedadId}': PropiedadPiscinaModel.fromEntity(p),
+      });
+    }
+    final tareas = snapshot.tareas;
+    if (tareas != null) {
+      await _replace(_tareasBox, {
+        for (final t in tareas) t.id.toString(): TareaModel.fromEntity(t),
+      });
+    }
+    final tareasPiscina = snapshot.tareasPiscina;
+    if (tareasPiscina != null) {
+      await _replace(_tareasPiscinaBox, {
+        for (final t in tareasPiscina)
+          '${t.piscinaId}_${t.tareaId}': TareaPiscinaModel.fromEntity(t),
+      });
+    }
+    final marcas = snapshot.marcas;
+    if (marcas != null) {
+      await _replace(_marcasBox, {
+        for (final m in marcas) m.id.toString(): MarcaModel.fromEntity(m),
+      });
+    }
+    final items = snapshot.items;
+    if (items != null) {
+      await _replace(_productosBox, {
+        for (final i in items) i.id.toString(): ProductoModel.fromEntity(i),
+      });
+    }
+    final unidades = snapshot.unidades;
+    if (unidades != null) {
+      await _replace(_unidadesBox, {
+        for (final u in unidades)
+          u.id.toString(): UnidadMedidaModel.fromEntity(u),
+      });
+    }
+    final medicionTipos = snapshot.medicionTipos;
+    if (medicionTipos != null) {
+      await _replace(_medicionTiposBox, {
+        for (final t in medicionTipos) t.id.toString(): _medicionTipoToModel(t),
+      });
+    }
+    final propiedadMediciones = snapshot.propiedadMediciones;
+    if (propiedadMediciones != null) {
+      await _replace(_propiedadMedicionesBox, {
+        for (final pm in propiedadMediciones)
+          '${pm.propiedadId}_${pm.medicionTipoId}':
+              _propiedadMedicionToModel(pm),
+      });
+    }
+  }
+
+  /// Guarda [models] y recién después borra lo que sobra: la caja nunca queda
+  /// vacía en el medio.
+  Future<void> _replace<T>(Box<T> box, Map<String, T> models) async {
+    await box.putAll(models);
+    final stale = box.keys.where((k) => !models.containsKey(k)).toList();
+    if (stale.isNotEmpty) await box.deleteAll(stale);
   }
 
   @override

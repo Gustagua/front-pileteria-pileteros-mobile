@@ -588,10 +588,23 @@ class AppInitializationService {
         sl.logger.warn('Catalog sync skipped: no valid SDK session', ctx: {
           'event': 'catalog_sync_skip_no_session',
         });
-        return; // No setear _catalogHomeReady - se reintentará
+        // No setear _catalogHomeReady y permitir reintento (D-25): sin esto
+        // quedaba «ya arrancó» y la bajada no volvía hasta reabrir la app. El
+        // ciclo del motor también la reintenta con cada disparo.
+        _allowCatalogSyncRetry();
+        return;
       }
 
-      await sl.catalogRepository.syncAll();
+      final result = await sl.catalogRepository.syncAll();
+      if (result.isFailure) {
+        // El resultado se mira (D-25): un fallo no marca «listo».
+        sl.logger.warn('Catalog sync failed', ctx: {
+          'event': 'catalog_sync_failed',
+          'error': result.error.toString(),
+        });
+        _allowCatalogSyncRetry();
+        return;
+      }
       _catalogHomeReady = true;
       _catalogReportFormReady = true;
 
@@ -605,8 +618,16 @@ class AppInitializationService {
         'event': 'catalog_sync_error',
         'error': e.toString(),
       });
+      _allowCatalogSyncRetry();
       // No relanzar: los catálogos locales siguen disponibles
     }
+  }
+
+  /// Deja que `startCatalogSyncInBackground` / `ensureCatalogsForHome` vuelvan a
+  /// intentar la bajada (la que falló ya no cuenta como «arrancada»).
+  void _allowCatalogSyncRetry() {
+    _catalogSyncStarted = false;
+    _catalogSyncFuture = null;
   }
 
   /// Precarga catálogos necesarios para Home (piscinas asignadas).
@@ -657,7 +678,16 @@ class AppInitializationService {
     final t0 = DateTime.now();
     sl.logger.debug('Loading catalogs for Home (sync mode)...');
 
-    await sl.catalogRepository.syncAll();
+    final result = await sl.catalogRepository.syncAll();
+    if (result.isFailure) {
+      // Sin catálogo y sin poder bajarlo: no se marca «listo», así el próximo
+      // intento (volver a Home, el ciclo del motor) lo vuelve a pedir.
+      sl.logger.warn('Home catalogs sync failed', ctx: {
+        'event': 'catalog_home_sync_failed',
+        'error': result.error.toString(),
+      });
+      return;
+    }
 
     _catalogHomeReady = true;
 

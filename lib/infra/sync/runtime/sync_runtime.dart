@@ -31,6 +31,9 @@ import 'sync_exit_grace.dart';
 /// almacén) y de [triggers]; los adaptadores de sesión y de conectividad los
 /// cierra quien los creó.
 ///
+/// Las [cycleTasks] (opcionales) corren después de subir, en cada ciclo, con los
+/// mismos disparadores: hoy es la bajada de catálogos (SYNC-28).
+///
 /// El [BackgroundGrace] (opcional, solo iOS) es la prórroga al salir de la app:
 /// con él, [appPaused] pide la prórroga, manda primero los datos y, si está por
 /// vencer, corta limpio y deja el trabajo `pendiente` (M-38b). Sin él, salir es
@@ -49,6 +52,7 @@ final class SyncRuntime {
     required SyncTriggerPort triggers,
     SyncProgressPort? progress,
     BackgroundGrace? backgroundGrace,
+    List<SyncCycleTask> cycleTasks = const [],
     SyncClock clock = const SystemClock(),
     LoggerPort logger = const NullLogger(),
     Duration enqueueDebounce = const Duration(seconds: 2),
@@ -67,6 +71,7 @@ final class SyncRuntime {
       clock: clock,
       progress: progress,
       triggers: triggers,
+      cycleTasks: cycleTasks,
       enqueueDebounce: enqueueDebounce,
       onError: _onEngineError,
     );
