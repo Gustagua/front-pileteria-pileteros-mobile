@@ -42,6 +42,7 @@ Estado actual en el repositorio:
 1. Mantener un upload keystore estable (no regenerarlo por release).
 2. Confirmar alias y contraseñas del keystore.
 3. Convertir el .jks a base64 para subirlo como variable secreta en Codemagic.
+4. Un build de release (`assembleRelease`, `bundleRelease`) **falla** si no existe `android/key.properties` (o le falta `keyAlias`, `keyPassword`, `storeFile` o `storePassword`): ya no se firma con la clave de debug. Codemagic genera ese archivo antes de compilar (ver `codemagic.yaml`). Para correr en local sin keystore usá builds debug o profile.
 
 Ejemplo (macOS/Linux):
 
