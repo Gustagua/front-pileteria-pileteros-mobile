@@ -232,7 +232,16 @@ class FlakyJobStore implements JobStore {
     required DateTime now,
     JobLane? lane,
     int limit = 1,
-  }) => inner.claimReady(ownerId: ownerId, now: now, lane: lane, limit: limit);
+    bool ignoreWaits = false,
+    Set<String> exceptIds = const {},
+  }) => inner.claimReady(
+    ownerId: ownerId,
+    now: now,
+    lane: lane,
+    limit: limit,
+    ignoreWaits: ignoreWaits,
+    exceptIds: exceptIds,
+  );
 
   @override
   Future<SyncJob> markDone(

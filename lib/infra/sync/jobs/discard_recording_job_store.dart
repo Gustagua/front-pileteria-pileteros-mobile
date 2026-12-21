@@ -77,11 +77,15 @@ final class DiscardRecordingJobStore implements JobStore {
     required DateTime now,
     JobLane? lane,
     int limit = 1,
+    bool ignoreWaits = false,
+    Set<String> exceptIds = const {},
   }) => _inner.claimReady(
     ownerId: ownerId,
     now: now,
     lane: lane,
     limit: limit,
+    ignoreWaits: ignoreWaits,
+    exceptIds: exceptIds,
   );
 
   @override

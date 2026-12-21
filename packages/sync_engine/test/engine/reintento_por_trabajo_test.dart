@@ -39,7 +39,9 @@ void main() {
         ];
 
         for (var i = 0; i < waits.length; i++) {
-          await rig.engine.syncNow();
+          // El primer intento lo pide el piletero; los siguientes salen solos
+          // al vencer la espera (un «Sincronizar ahora» no la esperaría).
+          if (i == 0) await rig.engine.syncNow();
           final r1 = await job('r1');
           expect(r1.attempts, i + 1);
           expect(
@@ -184,9 +186,11 @@ void main() {
         await rig.engine.syncNow();
 
         for (final reason in [
+          SyncTriggerReason.appStarted,
           SyncTriggerReason.appResumed,
           SyncTriggerReason.networkRestored,
-          SyncTriggerReason.manual,
+          SyncTriggerReason.jobEnqueued,
+          SyncTriggerReason.sessionChanged,
         ]) {
           await rig.engine.trigger(reason);
         }
@@ -356,7 +360,7 @@ void main() {
 
     // La app arranca de nuevo sobre la misma cola y el mismo reloj.
     final restarted = EngineRig(store: rig.store, clock: rig.clock);
-    await restarted.engine.syncNow();
+    await restarted.engine.trigger(SyncTriggerReason.appStarted);
     expect(restarted.transport.sendsOf('r1'), 0, reason: 'todavía espera');
     expect(restarted.clock.pendingTasks, 1);
 

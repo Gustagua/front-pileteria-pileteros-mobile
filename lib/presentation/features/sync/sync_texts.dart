@@ -26,6 +26,19 @@ const String kSyncLoading = 'Revisando lo pendiente';
 const String kSyncSendingData = 'Enviando lo pendiente';
 const String kSyncWaiting = 'El servidor pidió esperar. Se reintenta solo';
 
+/// «Próximo intento en 12 s». Un 429 no se saltea con «Sincronizar ahora»: la
+/// segunda línea del indicador dice cuánto falta, sea cual sea el texto
+/// principal (también con algo que necesita atención), así el botón no parece
+/// muerto.
+String syncNextAttemptLabel(int seconds) => 'Próximo intento en $seconds s';
+
+/// Segundos que faltan para [until], redondeados hacia arriba (nunca «0 s»
+/// mientras falte algo). `0` si ya venció.
+int syncSecondsLeft(DateTime until, DateTime now) {
+  final ms = until.difference(now).inMilliseconds;
+  return ms <= 0 ? 0 : (ms + 999) ~/ 1000;
+}
+
 /// «Sin conexión: 2 reportes esperan».
 String syncOfflineLabel(int groups, {required bool onlyReports}) {
   final noun = onlyReports

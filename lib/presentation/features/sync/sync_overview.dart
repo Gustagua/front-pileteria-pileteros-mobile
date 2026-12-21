@@ -114,10 +114,16 @@ final class SyncIndicatorState {
     required this.kind,
     required this.label,
     this.count = 0,
+    this.waitingUntil,
   });
 
   final SyncIndicatorKind kind;
   final String label;
+
+  /// Hasta cuándo el servidor pidió esperar (un 429), sea cual sea el texto
+  /// principal. Con esto el indicador dibuja una segunda línea chica,
+  /// «Próximo intento en N s», que baja sola; el [label] no cambia.
+  final DateTime? waitingUntil;
 
   /// Reportes, visitas o productos que todavía no terminaron de llegar.
   final int count;
@@ -127,10 +133,11 @@ final class SyncIndicatorState {
       other is SyncIndicatorState &&
       other.kind == kind &&
       other.label == label &&
-      other.count == count;
+      other.count == count &&
+      other.waitingUntil == waitingUntil;
 
   @override
-  int get hashCode => Object.hash(kind, label, count);
+  int get hashCode => Object.hash(kind, label, count, waitingUntil);
 }
 
 /// Lo calculado de la cola y del último aviso del motor.
@@ -313,7 +320,29 @@ String formatSyncDateTime(DateTime localTime) {
 
 /// Qué dice el indicador global. Prioridad: sin sesión, necesita atención, sin
 /// conexión, el servidor pidió esperar, enviando y, al final, lo que espera.
+/// Ni el texto principal ni esa prioridad cambian cuando el servidor pidió
+/// esperar: solo se le suma [SyncIndicatorState.waitingUntil] (la segunda línea
+/// «Próximo intento en N s»), también con algo que necesita atención.
 SyncIndicatorState computeSyncIndicator(
+  SyncProgress progress,
+  List<SyncGroup> groups,
+) {
+  final base = _computeMainIndicator(progress, groups);
+  final until = progress.waitingUntil;
+  if (progress.phase != SyncPhase.waiting ||
+      until == null ||
+      base.kind == SyncIndicatorKind.allSent) {
+    return base;
+  }
+  return SyncIndicatorState(
+    kind: base.kind,
+    label: base.label,
+    count: base.count,
+    waitingUntil: until,
+  );
+}
+
+SyncIndicatorState _computeMainIndicator(
   SyncProgress progress,
   List<SyncGroup> groups,
 ) {

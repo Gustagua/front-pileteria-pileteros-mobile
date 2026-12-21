@@ -71,11 +71,19 @@ abstract interface class JobStore {
   /// [SyncJob.nextAttemptAt] es `null` o no es posterior a [now], y **todas**
   /// sus dependencias están `done`. Una dependencia `invalid` o ausente lo deja
   /// esperando. Con [lane] solo mira ese carril. No toca [SyncJob.attempts].
+  ///
+  /// Con [ignoreWaits] la espera de un reintento ([SyncJob.nextAttemptAt]) no
+  /// cuenta: sale ya lo que espera por una falla pasajera. No cambia nada más
+  /// (dueño, dependencias, estado) ni borra la espera guardada. [exceptIds]
+  /// deja afuera esos ids: el motor lo usa para no volver a tomar, en el mismo
+  /// ciclo, un trabajo que acaba de fallar.
   Future<List<SyncJob>> claimReady({
     required String ownerId,
     required DateTime now,
     JobLane? lane,
     int limit = 1,
+    bool ignoreWaits = false,
+    Set<String> exceptIds = const {},
   });
 
   /// `inFlight` → `done`, con [at] como [SyncJob.finishedAt] y [result] como

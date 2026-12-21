@@ -58,6 +58,25 @@ final class _ChaosTransport implements JobTransport {
   /// El próximo envío no vuelve nunca: la app se murió a mitad de camino.
   bool hangNext = false;
 
+  /// Cuántas respuestas hubo en total, y en qué número de respuesta falló cada
+  /// trabajo por última vez con una falla pasajera. «Sincronizar ahora» manda
+  /// ya lo que espera su próximo intento, pero un trabajo que acaba de fallar
+  /// no se retoma en el mismo ciclo: la auditoría de T-15 no lo cuenta como
+  /// «listo» si falló después del último pedido manual.
+  int _answers = 0;
+  final Map<String, int> _retriedAt = {};
+  int? lastManualAt;
+
+  JobRetry _transient(String id, String code) {
+    _retriedAt[id] = ++_answers;
+    return JobRetry(error: JobError(code: code));
+  }
+
+  bool retriedSinceManual(String id) {
+    final manual = lastManualAt;
+    return manual != null && (_retriedAt[id] ?? -1) > manual;
+  }
+
   @override
   Future<JobResult> send(SyncJob job, {TransferProgress? onProgress}) async {
     final world = _world;
@@ -92,13 +111,13 @@ final class _ChaosTransport implements JobTransport {
       if (roll < 8) {
         // El servidor lo aplicó y la respuesta se perdió.
         world.server.apply(job.id);
-        return const JobRetry(error: JobError(code: 'respuesta_perdida'));
+        return _transient(job.id, 'respuesta_perdida');
       }
       if (roll < 13 && !world.server.applied.contains(job.id)) {
         world.server.rejected.add(job.id);
         return const JobInvalid(error: JobError(code: 'rechazado'));
       }
-      if (roll < 18) return const JobRetry(error: JobError(code: 'http_503'));
+      if (roll < 18) return _transient(job.id, 'http_503');
       if (roll < 22) {
         return JobThrottled(
           retryAfter: Duration(seconds: 1 + world.random.nextInt(30)),
@@ -146,6 +165,7 @@ final class _ChaosTransport implements JobTransport {
         ))
           if ((candidate.nextAttemptAt == null ||
                   !candidate.nextAttemptAt!.isAfter(now)) &&
+              !retriedSinceManual(candidate.id) &&
               await _depsDone(candidate))
             candidate.id,
       ];
@@ -447,6 +467,7 @@ final class _World {
 
   Future<void> _syncNow() async {
     log.add('«Sincronizar ahora»');
+    transport.lastManualAt = transport._answers;
     unawaited(engine.syncNow());
   }
 

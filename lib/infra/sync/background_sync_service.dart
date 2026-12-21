@@ -53,9 +53,11 @@ class BackgroundSyncService implements ImmediateSyncScheduler {
     required LoggerPort logger,
     required ConnectivityService connectivityService,
     Future<void> Function()? requestSync,
+    Future<void> Function()? requestEnqueuedSync,
     this.config = const BackgroundSyncConfig(),
   })  : _logger = logger,
         _requestSync = requestSync,
+        _requestEnqueuedSync = requestEnqueuedSync,
         _connectivityService = connectivityService;
 
   static const String taskName = 'gpg_background_sync';
@@ -69,6 +71,9 @@ class BackgroundSyncService implements ImmediateSyncScheduler {
   /// Pide un ciclo al motor nuevo. Se lee de afuera porque el motor se arma
   /// después de este servicio (y puede no haber arrancado).
   final Future<void> Function()? _requestSync;
+
+  /// Pide un ciclo por haber encolado algo (no por un pedido del piletero).
+  final Future<void> Function()? _requestEnqueuedSync;
 
   bool _isInitialized = false;
 
@@ -94,9 +99,20 @@ class BackgroundSyncService implements ImmediateSyncScheduler {
 
   /// Pide un ciclo de sincronización al motor nuevo, ya. No programa ninguna
   /// tarea de fondo. Nunca lanza: un fallo queda en el log.
+  ///
+  /// Es un **pedido del piletero** (los botones de Ajustes, «Reintentar»): el
+  /// ciclo manda ya lo que espera su próximo intento por una falla pasajera.
+  /// Para avisar que se encoló algo nuevo (una visita) usar
+  /// [notifyJobEnqueued], que respeta esa espera.
   @override
-  Future<void> scheduleImmediateSync() async {
-    final request = _requestSync;
+  Future<void> scheduleImmediateSync() => _ask(_requestSync);
+
+  /// Avisa al motor que se encoló algo y que lo saque pronto, **respetando** la
+  /// espera de lo que falló hace poco (ADR-005, punto 2: encolar algo nuevo no
+  /// es «Sincronizar ahora»). Nunca lanza: un fallo queda en el log.
+  Future<void> notifyJobEnqueued() => _ask(_requestEnqueuedSync);
+
+  Future<void> _ask(Future<void> Function()? request) async {
     if (request == null) return;
     try {
       await request();

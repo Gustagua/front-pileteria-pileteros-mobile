@@ -97,7 +97,7 @@ void main() {
     await cycle;
     rig.transport.release('foto2');
     rig.engine.resume();
-    await rig.engine.syncNow();
+    await rig.engine.trigger(SyncTriggerReason.appResumed);
 
     expect(rig.transport.sendsOf('foto1'), 1, reason: 'sigue esperando');
     expect((await rig.store.get('foto1'))!.nextAttemptAt, waitUntil);

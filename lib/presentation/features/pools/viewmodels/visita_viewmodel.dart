@@ -165,8 +165,9 @@ class VisitaViewModel extends ChangeNotifier {
         'cuentaNombre': _cuentaNombre,
       });
 
-      // Disparar sync para que suba la entrada
-      unawaited(_backgroundSyncService.scheduleImmediateSync());
+      // Disparar sync para que suba la entrada (no es un pedido del piletero:
+      // respeta la espera de lo que falló hace poco).
+      unawaited(_backgroundSyncService.notifyJobEnqueued());
 
       notifyListeners();
       return true;
@@ -214,8 +215,9 @@ class VisitaViewModel extends ChangeNotifier {
         'duracion': duracionFormateada,
       });
 
-      // Disparar sync para que suba la salida
-      unawaited(_backgroundSyncService.scheduleImmediateSync());
+      // Disparar sync para que suba la salida (respeta la espera de lo que
+      // falló hace poco).
+      unawaited(_backgroundSyncService.notifyJobEnqueued());
 
       _visitaId = null;
       _entradaTimestamp = null;

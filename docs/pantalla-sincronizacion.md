@@ -27,7 +27,11 @@ Código: `lib/presentation/features/sync/`.
 - `discard`: descartar con **constancia** (P-10, `contrato-sync.md` §4): para una foto, `sign-upload` con `accion: "descartar"` y después `JobStore.discard(id)`; el reporte queda mostrando «1 foto no se pudo enviar». Los trabajos que dependen (las fotos y productos de un reporte descartado) los borra el almacén. La pantalla avisa de ellos antes, con el mismo cálculo.
 - `export`: el exportador (`FailedReportExporter`) del reporte o la visita del trabajo, y compartir el archivo.
 - `retakePhoto`: la cámara y el reemplazo de la foto en el reporte ya encolado (pendiente de decisión, ver `pendientes`).
-- `syncNow`: `SyncEngine.syncNow()`.
+- `syncNow`: `SyncEngine.syncNow()`. Ese disparo **manual** manda ya lo que espera su próximo intento por una falla pasajera (sin red, 5xx, tiempo agotado; una sola vez por ciclo). No se saltea la espera de un 429 ni toca lo inválido. Decisión del orquestador (21/12/2026) en el issue #28, hecha en #94.
+
+## Cuando el servidor pidió esperar (429)
+
+La espera de un 429 frena toda la subida, también al botón. El aviso del motor trae `SyncProgress.waitingUntil` (la hora hasta la que espera) y el indicador suma debajo una segunda línea chica, «Próximo intento en N s», con la cuenta bajando cada segundo mientras está a la vista (`SyncIndicatorBar`). Es **sea cual sea el texto principal** (también con «Necesita atención» por un reporte inválido): ni el texto principal ni la prioridad del indicador cambian. Al llegar a cero la línea desaparece hasta el próximo aviso. Así «Sincronizar ahora» nunca parece muerto: o manda lo que esperaba, o dice cuánto falta.
 
 ## Casos que cubre (y prueban `test/presentation/features/sync/`)
 

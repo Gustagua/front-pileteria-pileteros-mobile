@@ -6,7 +6,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:sync_engine/sync_engine.dart' show NetworkKind, SystemClock;
+import 'package:sync_engine/sync_engine.dart'
+    show NetworkKind, SyncTriggerReason, SystemClock;
 import 'package:uuid/uuid.dart';
 
 import 'di/hive_adapters.dart';
@@ -520,6 +521,20 @@ class ServiceLocator {
             (_) {},
             onError: (Object e) => logIgnored('sync_request', e),
           ),
+        );
+      },
+      // Avisos de que se encoló algo (una visita): no son «Sincronizar ahora»,
+      // respetan la espera de lo que falló hace poco (ADR-005, punto 2).
+      requestEnqueuedSync: () async {
+        final engine = _syncRuntime?.engine;
+        if (engine == null) return;
+        unawaited(
+          engine
+              .trigger(SyncTriggerReason.jobEnqueued)
+              .then<void>(
+                (_) {},
+                onError: (Object e) => logIgnored('sync_enqueued_request', e),
+              ),
         );
       },
     );
