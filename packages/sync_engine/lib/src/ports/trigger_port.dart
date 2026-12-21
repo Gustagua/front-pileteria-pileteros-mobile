@@ -18,6 +18,10 @@ enum SyncTriggerReason {
 
   /// El piletero tocó «Sincronizar ahora».
   manual,
+
+  /// Venció la espera de un reintento: lo arma el propio motor, con la app
+  /// abierta, para el trabajo que vuelve a poder salir primero.
+  retryTimer,
 }
 
 /// Los disparadores: quien los produce (el ciclo de vida de la app, la

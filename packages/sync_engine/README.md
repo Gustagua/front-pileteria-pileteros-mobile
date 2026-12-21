@@ -1,6 +1,6 @@
 # sync_engine
 
-Motor de sincronización del mobile de pileteros: **modelo de trabajo, puertos, suite de contrato del almacén, dobles en memoria y el núcleo del motor** (el ciclo portado de Colportores y recortado). Los contratos permiten programar el almacén, el transporte, la sesión, el subidor y la pantalla en paralelo; el motor los usa sin conocer a ninguno. Los reintentos por trabajo con espera creciente y los carriles con ciclo intercalado llegan en los issues siguientes del Ola S2 (#28 y #29).
+Motor de sincronización del mobile de pileteros: **modelo de trabajo, puertos, suite de contrato del almacén, dobles en memoria y el núcleo del motor** (el ciclo portado de Colportores y recortado). Los contratos permiten programar el almacén, el transporte, la sesión, el subidor y la pantalla en paralelo; el motor los usa sin conocer a ninguno. Los carriles con ciclo intercalado llegan en el issue siguiente del Ola S2 (#29).
 
 Dart puro: **no importa Flutter ni nada de la app** (lo verifica `test/boundaries_test.dart`). Esa frontera permite mudarlo a `lib-core` cuando haya un segundo consumidor. Declara la misma versión de Dart que el mobile (`>=3.9.0 <4.0.0`) y corre con `dart test`, sin emulador.
 
@@ -83,10 +83,14 @@ Es el núcleo del motor de Colportores portado sobre estos puertos. Sin respaldo
 | Nada queda en vuelo | El primer ciclo devuelve a `pending` todo lo `inFlight` (el proceso arrancó); los siguientes, lo que pasó 10 min. Un error inesperado del transporte devuelve el trabajo a `pending` antes de propagarse |
 | Sin sesión no es un error del trabajo | 401: `pending` sin sumar intentos, corta el ciclo y deja `unauthorizedSince` (aviso `needsSession`). Solo un ciclo que funcionó lo limpia: quedarse sin red no |
 | 429 frena toda la subida | Hasta el `Retry-After` (tope 60 s; sin encabezado, 5 s), en memoria; el motor despierta solo al vencer, a lo sumo un intento por espera. Un reloj que retrocede no la alarga |
+| Una falla pasajera es del trabajo | `JobRetry` deja al trabajo en `pending` con espera creciente (`RetryBackoff`: 15 s, 30 s, 1 min, 2 min, tope 5 min; o lo que pida el servidor, con el mismo tope) y el ciclo sigue con el próximo listo. **Sin máximo de intentos**: la espera nunca es abandono. Un reporte trabado no frena al siguiente; lo que depende de él espera |
+| Falla de red | Es la única que corta el ciclo. El trabajo no espera: sale con el próximo disparo (red que vuelve, volver a la app). Por si la red no avisa (portal cautivo), el motor deja una prueba armada con la misma espera creciente |
+| Un solo temporizador de reintento | Para lo que vence primero (la espera del trabajo más próximo o la prueba tras una falla de red); se rearma al terminar cada ciclo y se cancela con `dispose`. La espera vive en el almacén (`nextAttemptAt`): sobrevive a reiniciar la app |
+| Orden y dependencias | Entre los listos sale primero el de menor `sequence`; un trabajo no sale antes de que estén `done` los que declaró en `dependsOn`, aunque el reloj del teléfono retroceda (T-15). Un `invalid` deja esperando solo a sus dependientes |
 | Lo rechazado queda visible | `invalid` no se reintenta solo: `errorQueue()`, `requeue`, `requeueAllInvalid`, `discard` (arrastra a los dependientes) |
-| Dueño | Solo sale lo del usuario con sesión; si se cierra a mitad del ciclo, no sale más |
-| Sin timer periódico | Solo despiertan los disparos del puerto, la espera del 429 y los 2 s para agrupar lo encolado (`jobEnqueued`) |
+| Dueño por trabajo | Solo sale lo del usuario con sesión; si se cierra a mitad del ciclo, no sale más. Lo de otro usuario queda intacto: ni sale, ni se ve en `errorQueue()`, ni lo descarta o reencola otro (T-13) |
+| Sin timer periódico | Solo despiertan los disparos del puerto, la espera del 429, los 2 s para agrupar lo encolado (`jobEnqueued`) y el temporizador de reintento (`retryTimer`) |
 
-Qué **no** hace todavía: una falla pasajera (`JobRetry`) corta el ciclo y el trabajo sale en el próximo disparo (#28 lo reemplaza por espera creciente por trabajo y «reintentar solo este»); no separa los carriles ni intercala fotos (#29); los avisos no traen la transferencia en curso ni los bytes por subir (#29, con el subidor). `UuidV7` genera ids ordenables por tiempo.
+Qué **no** hace todavía: no separa los carriles ni intercala fotos (#29); los avisos no traen la transferencia en curso ni los bytes por subir (#29, con el subidor). `UuidV7` genera ids ordenables por tiempo.
 
-Tests portados (`test/engine/`): reinicio, 429, sesión, cola de error, ciclo de vida y concurrencia, con los dobles del paquete.
+Tests (`test/engine/`): reinicio, 429, sesión, cola de error, ciclo de vida y concurrencia (portados de Colportores), y los de #28: `reintento_por_trabajo_test` y `retry_backoff_test` (espera creciente, sin máximo, un temporizador), `dependencias_test` (T-15) y `duenio_test` (T-13), con los dobles del paquete.

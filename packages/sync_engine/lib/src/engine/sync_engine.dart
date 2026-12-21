@@ -9,6 +9,7 @@ import '../ports/job_transport.dart';
 import '../ports/progress_port.dart';
 import '../ports/session.dart';
 import '../ports/trigger_port.dart';
+import 'retry_backoff.dart';
 import 'sync_outcome.dart';
 
 /// El motor: toma de la cola los trabajos listos del usuario actual, los manda
@@ -34,14 +35,25 @@ import 'sync_outcome.dart';
 ///   despierta solo al vencer la espera. La espera es en memoria.
 /// - **Lo que el servidor rechaza para siempre queda visible** ([errorQueue])
 ///   y solo vuelve con [requeue] o se va con [discard]. Nada se reintenta solo.
-/// - **No hay timer periódico**: solo despiertan los disparos de
-///   [SyncTriggerPort], el temporizador de la espera de un 429 y la espera de
-///   [enqueueDebounce] para agrupar varios trabajos encolados seguidos.
+/// - **Una falla pasajera es del trabajo, no del ciclo.** Un [JobRetry] deja
+///   al trabajo en `pending` con una espera creciente ([RetryBackoff]: 15 s,
+///   30 s, 1 min, 2 min, tope 5 min) y el ciclo sigue con el próximo trabajo
+///   listo: un reporte trabado no frena al siguiente, y lo que depende de él
+///   espera a que salga. **No hay máximo de intentos.** Solo la falla de red
+///   ([JobRetry.networkDown]) corta el ciclo, y esa no pone espera al trabajo:
+///   sale apenas vuelve la red.
+/// - **El orden no depende del reloj.** Entre los listos sale primero el de
+///   menor secuencia, y lo que depende de otro no sale antes de que ese esté
+///   `done`, aunque la hora del teléfono retroceda.
+/// - **Cada trabajo es de un usuario.** Solo sale, se reintenta o se descarta
+///   lo del usuario con sesión; lo de otro queda intacto en la cola.
+/// - **Sin timer periódico**: despiertan los disparos de [SyncTriggerPort], el
+///   temporizador de la espera de un 429, la espera de [enqueueDebounce] para
+///   agrupar lo encolado y **un único temporizador de reintento** para el
+///   trabajo cuya espera vence primero (solo con el motor vivo).
 ///
-/// Lo que **no** hace todavía (llega en los issues siguientes del Ola S2):
-/// reintento por trabajo con espera creciente (acá una falla pasajera corta el
-/// ciclo y el trabajo sale en el próximo disparo), los dos carriles con ciclo
-/// intercalado y los avisos de transferencia en curso.
+/// Lo que **no** hace todavía (llega en el issue siguiente del Ola S2): los dos
+/// carriles con ciclo intercalado y los avisos de transferencia en curso.
 ///
 /// El motor no es dueño de los puertos que recibe: no los cierra al hacer
 /// [dispose].
@@ -57,6 +69,7 @@ final class SyncEngine {
     this.inFlightLease = const Duration(minutes: 10),
     this.maxRetryAfter = const Duration(seconds: 60),
     this.defaultRetryAfter = const Duration(seconds: 5),
+    this.retryBackoff = const RetryBackoff(),
     this.onError,
   }) : _store = store,
        _transport = transport,
@@ -90,6 +103,9 @@ final class SyncEngine {
   /// dijo que no da abasto.
   final Duration defaultRetryAfter;
 
+  /// La espera de un trabajo tras cada intento fallido. Nunca abandona.
+  final RetryBackoff retryBackoff;
+
   /// Se llama con lo que reventó en un ciclo que arrancó solo (un disparo, el
   /// temporizador del 429). Los que pide el código —[syncNow], [trigger]— lo
   /// reciben como excepción. Sin esto, un error inesperado de un adaptador
@@ -99,6 +115,7 @@ final class SyncEngine {
   StreamSubscription<SyncTriggerReason>? _triggerSub;
   ScheduledTask? _enqueueTask;
   ScheduledTask? _resumeTask;
+  ScheduledTask? _retryTask;
   Future<SyncOutcome>? _running;
   SyncTriggerReason? _pending;
   bool _disposed = false;
@@ -107,6 +124,11 @@ final class SyncEngine {
   DateTime? _throttledUntil;
   DateTime? _unauthorizedSince;
   bool _offline = false;
+
+  /// Cuándo volver a probar tras una falla de red, por si la red no avisa que
+  /// volvió (un portal cautivo, un Wi-Fi sin salida). Los trabajos no esperan:
+  /// salen apenas llega cualquier disparo.
+  DateTime? _networkProbeAt;
   DateTime? _lastFullSyncAt;
 
   /// Desde cuándo el servidor contesta 401, o `null` si la sesión funciona.
@@ -184,8 +206,19 @@ final class SyncEngine {
 
   /// `invalid` → `pending`, tras corregir el dato. No dispara un ciclo: la
   /// pantalla sigue con [syncNow] y el piletero ve el resultado de ese intento.
+  ///
+  /// Solo trabajos del usuario actual: uno ajeno se trata como inexistente
+  /// ([SyncStoreError] `notFound`).
   Future<void> requeue(String jobId) async {
     _verifyAlive();
+    final job = await _store.get(jobId);
+    final owner = _session.currentUserId;
+    if (job == null || owner == null || job.ownerId != owner) {
+      throw SyncStoreError(
+        SyncStoreErrorKind.notFound,
+        'no hay un trabajo $jobId del usuario actual',
+      );
+    }
     await _store.requeue(jobId);
     await _publish();
   }
@@ -204,17 +237,20 @@ final class SyncEngine {
 
   /// Saca de la cola de error, para siempre, lo que no tiene arreglo. Arrastra
   /// a lo que depende de cada uno (descartar un reporte descarta sus fotos).
-  /// Devuelve los ids borrados. Solo descarta trabajos `invalid`: lo demás se
-  /// ignora.
+  /// Devuelve los ids borrados. Solo descarta trabajos `invalid` **del usuario
+  /// actual**: lo demás se ignora (lo de otro usuario no se toca nunca).
   ///
   /// Borra, no archiva: el trabajo no subió y no va a subir. Lo que se pierde
   /// es el intento, no el dato de negocio.
   Future<List<String>> discard(Iterable<String> jobIds) async {
     _verifyAlive();
+    final owner = _session.currentUserId;
+    if (owner == null) return const [];
     final removed = <String>[];
     for (final id in jobIds) {
       final job = await _store.get(id);
-      if (job == null || job.state != JobState.invalid) continue;
+      if (job == null || job.ownerId != owner) continue;
+      if (job.state != JobState.invalid) continue;
       removed.addAll(await _store.discard(id));
     }
     if (removed.isNotEmpty) await _publish();
@@ -234,6 +270,8 @@ final class SyncEngine {
     _enqueueTask = null;
     _resumeTask?.cancel();
     _resumeTask = null;
+    _retryTask?.cancel();
+    _retryTask = null;
     await _triggerSub?.cancel();
     _triggerSub = null;
   }
@@ -327,6 +365,8 @@ final class SyncEngine {
 
     var sent = 0;
     var invalidated = 0;
+    var retried = 0;
+    DateTime? networkProbeAt;
     JobResult? failure;
     try {
       while (!_disposed) {
@@ -373,12 +413,27 @@ final class SyncEngine {
             _offline = false;
             _unauthorizedSince = null;
           case final JobRetry retry:
-            // Transitorio: vuelve a `pending` y el ciclo se corta acá. Lo que
-            // quedó sin intentar ya está en `pending`, así que sale en el
-            // próximo disparo.
-            await _store.markPending(job.id, error: retry.error);
-            _offline = retry.networkDown;
-            failure = retry;
+            // El intento que acaba de fallar es el número `attempts + 1`.
+            final attempt = job.attempts + 1;
+            if (retry.networkDown) {
+              // Sin red no tiene sentido probar con el próximo: se corta el
+              // ciclo. El trabajo no espera (sale apenas vuelva la red); el
+              // motor solo deja armada una prueba por si la red no avisa.
+              await _store.markPending(job.id, error: retry.error);
+              _offline = true;
+              networkProbeAt = _clock.now().add(retryBackoff.delayFor(attempt));
+              failure = retry;
+            } else {
+              // Falla de este trabajo: espera creciente (o la que pidió el
+              // servidor, con el mismo tope) y el ciclo sigue con el resto.
+              await _store.markPending(
+                job.id,
+                error: retry.error,
+                nextAttemptAt: _clock.now().add(_retryWait(retry, attempt)),
+              );
+              retried++;
+              _offline = false;
+            }
           case JobNeedsSession():
             await _store.markPending(job.id, countAttempt: false);
             _unauthorizedSince ??= _clock.now();
@@ -395,14 +450,58 @@ final class SyncEngine {
       // Siempre se avisa cómo quedó la cola, también si algo reventó.
       await _publish(cycleFinished: failure == null);
     }
+    _networkProbeAt = networkProbeAt;
+    await _armRetry();
 
     return SyncOutcome(
       reason: reason,
       sent: sent,
       invalidated: invalidated,
+      retried: retried,
       throttledUntil: _currentThrottle(),
       failure: failure,
     );
+  }
+
+  // --- los reintentos -------------------------------------------------------
+
+  /// Cuánto espera un trabajo que falló por el intento número [attempt]: lo que
+  /// pidió el servidor (con el tope del reintento) o, si no pidió nada, la
+  /// espera creciente.
+  Duration _retryWait(JobRetry retry, int attempt) {
+    final asked = retry.after;
+    if (asked == null || asked <= Duration.zero) {
+      return retryBackoff.delayFor(attempt);
+    }
+    return asked > retryBackoff.max ? retryBackoff.max : asked;
+  }
+
+  /// Deja armado **un solo** temporizador, para lo que venza primero: la espera
+  /// del trabajo que antes puede volver a salir o la prueba tras una falla de
+  /// red. Lo que entró durante la espera no vuelve a avisar: sin esto quedaría
+  /// `pending` hasta el próximo disparo.
+  Future<void> _armRetry() async {
+    _retryTask?.cancel();
+    _retryTask = null;
+    if (_disposed) return;
+    final now = _clock.now();
+    DateTime? next = _networkProbeAt;
+    final owner = _session.currentUserId;
+    if (owner != null) {
+      final waiting = await _store.list(state: JobState.pending, ownerId: owner);
+      for (final job in waiting) {
+        final at = job.nextAttemptAt;
+        if (at == null || !at.isAfter(now)) continue;
+        if (next == null || at.isBefore(next)) next = at;
+      }
+    }
+    // Mientras se leía la cola otro ciclo pudo armar el suyo: gana el último.
+    if (_disposed || next == null) return;
+    _retryTask?.cancel();
+    _retryTask = _clock.schedule(next.difference(now), () {
+      _retryTask = null;
+      _fire(SyncTriggerReason.retryTimer);
+    });
   }
 
   // --- el 429 -----------------------------------------------------------------

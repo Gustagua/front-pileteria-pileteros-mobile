@@ -39,7 +39,7 @@ void main() {
     await rig.engine.syncNow();
     expect(rig.transport.sendsOf('salida'), 0);
 
-    await rig.engine.syncNow();
+    await rig.advance(const Duration(seconds: 15));
     expect(rig.transport.sent.map((j) => j.id), [
       'entrada',
       'entrada',
@@ -67,7 +67,8 @@ void main() {
   });
 
   test(
-    'una falla pasajera suma un intento, vuelve a pending y corta el ciclo',
+    'una falla pasajera suma un intento y deja al trabajo esperando; el ciclo '
+    'sigue con el resto',
     () async {
       await rig.enqueue('r1');
       await rig.enqueue('r2');
@@ -76,19 +77,23 @@ void main() {
           error: JobError(code: 'http_503', message: 'Probá más tarde'),
         ),
       ]);
+      final at = rig.clock.now();
 
       final outcome = await rig.engine.syncNow();
 
-      expect(outcome.failure, isA<JobRetry>());
-      expect(rig.transport.sendsOf('r2'), 0, reason: 'el ciclo se cortó');
+      expect(outcome.ok, isTrue, reason: 'el ciclo no se cortó');
+      expect(outcome.sent, 1);
+      expect(outcome.retried, 1);
+      expect(rig.transport.sendsOf('r2'), 1);
       final r1 = (await rig.store.get('r1'))!;
       expect(r1.state, JobState.pending);
       expect(r1.attempts, 1);
       expect(r1.lastError!.code, 'http_503');
+      expect(r1.nextAttemptAt, at.add(const Duration(seconds: 15)));
 
-      // Sin tope de intentos: sale en el próximo disparo.
-      final next = await rig.engine.syncNow();
-      expect(next.sent, 2);
+      // Sin tope de intentos: sale cuando vence su espera.
+      await rig.advance(const Duration(seconds: 15));
+      expect(await rig.stateOf('r1'), JobState.done);
     },
   );
 

@@ -135,15 +135,19 @@ void main() {
 
     test('otras fallas transitorias no frenan la subida', () async {
       await rig.enqueue('r1');
+      await rig.enqueue('r2');
       rig.transport.script('r1', [
         const JobRetry(error: JobError(code: 'http_503')),
       ]);
-      final first = await rig.engine.syncNow();
-      expect(first.failure, isA<JobRetry>());
 
-      final second = await rig.engine.syncNow();
-      expect(rig.transport.sendsOf('r1'), 2, reason: 'reintenta ya');
-      expect(second.throttledUntil, isNull);
+      final first = await rig.engine.syncNow();
+
+      expect(first.throttledUntil, isNull);
+      expect(rig.transport.sendsOf('r2'), 1, reason: 'el resto sigue saliendo');
+
+      // Lo que falló espera lo suyo (15 s), no lo que espera un 429.
+      await rig.advance(const Duration(seconds: 15));
+      expect(rig.transport.sendsOf('r1'), 2);
       expect(await rig.stateOf('r1'), JobState.done);
     });
   });
