@@ -25,7 +25,26 @@ Reglas:
 - **Si el motor de Flutter se destruye** (la pantalla se destruye), `MainActivity.onDestroy` detiene el servicio y quita la notificación sin pasar por Dart (`UploadServiceCleaner.kt`). Un cambio de configuración no cuenta.
 - **Permiso de notificaciones** (Android 13+): `NotificationPermissionPrompt` lo pide **una sola vez**, después del login, con una explicación previa (`notification_permission_dialog.dart`). Si lo niegan, el envío funciona igual, pero la notificación no se ve.
 
-Lo que queda para M-37b: encender el servicio con subidas en curso y apagarlo al terminar, y que Atrás en la pantalla principal mande la app a segundo plano.
+## Conexión con el motor (M-37b, mobile#70)
+
+`SyncForegroundBridge` (`lib/infra/sync/foreground/sync_foreground_bridge.dart`) lee los avisos de avance del motor (`SyncProgressPort`, hoy `BroadcastSyncProgress` armado en `ServiceLocator._startSyncRuntime`) y maneja el servicio. Solo en Android.
+
+| Aviso del motor | Qué hace el servicio |
+|---|---|
+| Ciclo corriendo, pendientes > 0 y una transferencia andando | Se enciende (o actualiza la notificación). |
+| Entre un trabajo y el siguiente (sin transferencia) | Sigue encendido, sin cambios: no parpadea y no pide arrancar desde segundo plano. |
+| Ciclo sin nada que enviar (todo espera su reintento) | No se enciende. |
+| Terminó la última subida, sin conexión, sin sesión o en espera del servidor | Se apaga y la notificación desaparece. |
+
+La notificación cuenta envíos de la tanda («Foto 2 de 5»): el motor no sabe el nombre del reporte ni cuántas fotos tiene, así que el título es «Enviando reporte» y solo habla de «foto» cuando la que viaja es una foto.
+
+**Atrás en la pantalla principal** (`KeepUploadingOnBack` en `HomeView`): con el servicio encendido, Atrás llama a `MainActivity.moveTaskToBack` (canal `com.gustagua.gpg/app_back`) y la app queda en segundo plano con la subida andando; sin servicio, cierra como siempre. Si el sistema no puede, cierra (y `onDestroy` apaga el servicio).
+
+### Configurable y vuelta a lo seguro (decisión de Cristian, 21/12/2026)
+
+- `BackgroundUploadPreference` (`SharedPreferences`, clave `sync_background_upload_enabled`, **por defecto con segundo plano**). Sin segundo plano no se enciende nada y la subida corre solo con la app abierta; se respeta aunque lo cambien a mitad de una subida.
+- El **ajuste visible** para cambiarla y el **aviso** al piletero son de mobile#90 (usan `setEnabled` y `takePendingNotice`).
+- **Si el servicio falla** `maxConsecutiveFailures` (3) tandas seguidas, el puente lo apaga, deja la preferencia en «sin segundo plano», lo registra (`sync_foreground_fallback`), emite en `fallbacks` y deja el aviso pendiente. Cuenta como falla: (a) el sistema no deja iniciarlo con la app a la vista, (b) se corta solo por 5 minutos sin avance con la cola subiendo. No cuenta que no arranque con la app en segundo plano (Android 12+ no lo permite). Una tanda que termina bien corta la racha. Tras una falla no se reintenta hasta el próximo ciclo.
 
 ## Por qué un servicio en primer plano y no un trabajo de transferencia iniciado por el usuario
 
@@ -39,13 +58,13 @@ Queda como alternativa a evaluar si Google Play objeta la declaración del tipo 
 
 ## Prueba en dos teléfonos (pendiente)
 
-Quién la hace y la declaración del servicio en Google Play son una pendiente de Cristian (P1 §3, `estado/pendientes/gustagua-0-aud-261220-1758.md`). Para hacerla:
+Desde la decisión del 21/12/2026 la prueba **ya no es condición para publicar** (la vuelta automática a «sin segundo plano» cubre el riesgo). Quién la hace y la declaración del servicio en Google Play son una pendiente de Cristian (P1 §3, `estado/pendientes/gustagua-0-aud-261220-1758.md`). Para hacerla:
 
 1. Un APK de prueba con la simulación sin motor: `flutter build apk --debug -t lib/dev/upload_service_probe.dart` (o `flutter run -t …` con el teléfono conectado).
 2. En cada teléfono: abrir, tocar **Iniciar** (acepta el permiso de notificaciones), apagar la pantalla 10 minutos, volver.
 3. Anotar: ¿la notificación seguía?, ¿los avisos emitidos son ~20 (uno cada 30 s)? Probar también con la batería en ahorro y con la app sacada de «optimización de batería».
 4. Si en algún teléfono se corta con la pantalla apagada, se suma un bloqueo de CPU parcial (el permiso `WAKE_LOCK` ya está declarado).
-5. Probar además: Atrás en la pantalla principal y cerrar la app desde el selector de apps con el servicio activo (la notificación tiene que desaparecer).
+5. Probar además: Atrás en la pantalla principal (la app queda en segundo plano y la subida sigue) y cerrar la app desde el selector de apps con el servicio activo (la notificación tiene que desaparecer).
 
 | Teléfono | Android | Fabricante agresivo con la batería | Sigue con pantalla apagada (10 min) | Notificación al volver | Cierre desde el selector |
 |---|---|---|---|---|---|

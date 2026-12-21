@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
@@ -41,10 +43,14 @@ import '../infra/sync/adapters/routing_job_transport.dart';
 import '../infra/sync/adapters/sign_upload_client.dart';
 import '../infra/sync/adapters/supabase_job_transport.dart';
 import '../infra/sync/adapters/supabase_session_port.dart';
+import '../infra/sync/foreground/app_upload_foreground_service.dart';
+import '../infra/sync/foreground/background_upload_preference.dart';
+import '../infra/sync/foreground/sync_foreground_bridge.dart';
 import '../infra/sync/jobs/product_job_enqueuer.dart';
 import '../infra/sync/queue/models/report_queue_item.dart';
 import '../infra/sync/pending_uploads/storage_pending_uploads_reader.dart';
 import '../infra/sync/queue/models/visita_queue_item.dart';
+import '../infra/sync/runtime/broadcast_sync_progress.dart';
 import '../infra/sync/runtime/broadcast_sync_triggers.dart';
 import '../infra/sync/runtime/sync_runtime.dart';
 import '../infra/sync/store/hive_job_store.dart';
@@ -155,6 +161,11 @@ class ServiceLocator {
   HiveJobStoreOpening? _syncStoreOpening;
   SupabaseSessionPort? _syncSessionPort;
   PluginConnectivityPort? _syncConnectivityPort;
+  BroadcastSyncProgress? _syncProgress;
+
+  /// Enciende y apaga el servicio en primer plano de Android según los avisos
+  /// del motor (mobile#70). `null` fuera de Android o si no pudo armarse.
+  SyncForegroundBridge? _syncForegroundBridge;
 
   // ══════════════════════════════════════════════════════════════════════════
   // GETTERS
@@ -197,6 +208,16 @@ class ServiceLocator {
   /// El motor nuevo con sus disparadores conectados, o `null` si todavía no
   /// arrancó (o no pudo arrancar). La app le avisa de su ciclo de vida.
   SyncRuntime? get syncRuntime => _syncRuntime;
+
+  /// true mientras la subida corre con el servicio en primer plano (Android).
+  /// La pantalla principal lo mira: con subidas en curso, Atrás deja la app en
+  /// segundo plano en vez de cerrarla.
+  ///
+  /// Vive desde el arranque (la pantalla principal puede construirse antes de
+  /// que el motor esté armado): el servicio lo va mirando después.
+  ValueListenable<bool> get uploadServiceRunning => _uploadServiceRunning;
+
+  final ValueNotifier<bool> _uploadServiceRunning = ValueNotifier<bool>(false);
 
   /// Cerrar sesión (SYNC-27): se niega si quedan reportes o fotos sin enviar,
   /// da de baja el token de notificaciones y recién después cierra la sesión.
@@ -608,6 +629,7 @@ class ServiceLocator {
       );
       final connectivity = PluginConnectivityPort.fromPlugin();
       final store = opening.store;
+      final progress = BroadcastSyncProgress();
       final runtime = SyncRuntime(
         store: store,
         transport: RoutingJobTransport(
@@ -629,13 +651,16 @@ class ServiceLocator {
         session: session,
         connectivity: connectivity,
         triggers: triggers,
+        progress: progress,
         logger: _logger,
       );
+      _syncProgress = progress;
       _syncStoreOpening = opening;
       _syncSessionPort = session;
       _syncConnectivityPort = connectivity;
       _syncRuntime = runtime;
       await runtime.start();
+      _startForegroundBridge(progress);
       _logger.info('Motor de sincronización nuevo arrancado', ctx: {
         'event': 'sync_runtime_started',
         'store_needs_notice': opening.needsNotice,
@@ -643,6 +668,32 @@ class ServiceLocator {
     } catch (e, st) {
       _logger.error('El motor de sincronización nuevo no arrancó', ctx: {
         'event': 'sync_runtime_start_failed',
+        'error': e.toString(),
+        'stack': st.toString(),
+      });
+    }
+  }
+
+  /// Conecta el motor con el servicio en primer plano de Android. Fuera de
+  /// Android no hay servicio. Un fallo acá no frena el motor: la subida sigue
+  /// sin servicio.
+  void _startForegroundBridge(BroadcastSyncProgress progress) {
+    if (!Platform.isAndroid || _syncForegroundBridge != null) return;
+    try {
+      final bridge = SyncForegroundBridge(
+        progress: progress,
+        service: AppUploadForegroundService.instance(logger: _logger),
+        preference: const SharedPrefsBackgroundUploadPreference(),
+        isAppInForeground: SyncForegroundBridge.appInForeground,
+        logger: _logger,
+      )..start();
+      bridge.isServiceRunning.addListener(
+        () => _uploadServiceRunning.value = bridge.isServiceRunning.value,
+      );
+      _syncForegroundBridge = bridge;
+    } catch (e, st) {
+      _logger.error('El servicio en primer plano no se conectó al motor', ctx: {
+        'event': 'sync_foreground_bridge_start_failed',
         'error': e.toString(),
         'stack': st.toString(),
       });
@@ -692,7 +743,9 @@ class ServiceLocator {
     _authRepository.dispose();
     _connectivityService.dispose();
     unawaited(_notificationSyncService.dispose());
+    await _syncForegroundBridge?.dispose();
     await _syncRuntime?.dispose();
+    _syncProgress?.dispose();
     await _syncSessionPort?.dispose();
     await _syncConnectivityPort?.dispose();
 
