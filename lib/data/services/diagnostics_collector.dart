@@ -96,12 +96,8 @@ class DiagnosticsCollector {
 
   Future<Map<String, dynamic>> _collectAuthInfo() async {
     try {
-      final workerToken = await WorkerAuthStorage.getWorkerToken();
       final creds = await WorkerAuthStorage.getCredentials();
       return {
-        'has_worker_token': workerToken != null,
-        'worker_token_expires_at': workerToken?.expiresAt.toIso8601String(),
-        'worker_token_expired': workerToken?.isExpired,
         'has_credentials': creds != null,
         'access_token_expires_at': creds?.expiresAt?.toIso8601String(),
         'access_token_expired': creds?.isExpired,

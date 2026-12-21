@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../../application/usecases/auth/request_sign_out_use_case.dart';
 import '../../../../domain/repositories/auth_repository.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/queue_repository.dart';
 import '../../../../infra/sync/background_sync_service.dart';
 import '../../../../infra/sync/sync_engine.dart';
+import 'sign_out_controller.dart';
 
 /// ViewModel para la vista de configuración.
 class SettingsViewModel extends ChangeNotifier {
@@ -14,11 +16,14 @@ class SettingsViewModel extends ChangeNotifier {
     required QueueRepository queueRepository,
     required SyncEngine syncEngine,
     required BackgroundSyncService backgroundSyncService,
-  })  : _authRepository = authRepository,
+    required RequestSignOutUseCase requestSignOut,
+  })  : _signOut = SignOutController(requestSignOut),
+        _authRepository = authRepository,
         _catalogRepository = catalogRepository,
         _queueRepository = queueRepository,
         _syncEngine = syncEngine,
         _backgroundSyncService = backgroundSyncService {
+    _signOut.addListener(notifyListeners);
     _loadData();
   }
 
@@ -27,6 +32,7 @@ class SettingsViewModel extends ChangeNotifier {
   final QueueRepository _queueRepository;
   final SyncEngine _syncEngine;
   final BackgroundSyncService _backgroundSyncService;
+  final SignOutController _signOut;
 
   bool _disposed = false;
 
@@ -51,6 +57,9 @@ class SettingsViewModel extends ChangeNotifier {
 
   /// Si está sincronizando.
   bool get isSyncing => _isSyncing;
+
+  /// Si hay un pedido de cierre de sesión en curso (el botón queda apagado).
+  bool get isSigningOut => _signOut.isBusy;
 
   /// Mensaje del último intento de sync fallido (null si el último intento
   /// fue exitoso o aún no se intentó).
@@ -197,10 +206,13 @@ class SettingsViewModel extends ChangeNotifier {
     await _loadData();
   }
 
-  /// Cierra sesión.
-  Future<void> signOut() async {
-    await _authRepository.signOut();
-  }
+  /// Pregunta si se puede cerrar sesión, sin cerrarla. `null` si ya hay un
+  /// pedido en curso.
+  Future<SignOutOutcome?> checkSignOut() => _signOut.check();
+
+  /// Cierra sesión si no queda nada sin enviar. `null` si ya hay un pedido en
+  /// curso.
+  Future<SignOutOutcome?> signOut() => _signOut.signOut();
 
   @override
   void notifyListeners() {
@@ -210,6 +222,7 @@ class SettingsViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _signOut.dispose();
     super.dispose();
   }
 }

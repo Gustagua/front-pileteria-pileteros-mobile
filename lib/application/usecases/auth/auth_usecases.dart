@@ -26,19 +26,8 @@ class SignInUseCase {
   }
 }
 
-/// Use case para cerrar sesión.
-class SignOutUseCase {
-  SignOutUseCase(this._authRepository);
-
-  final AuthRepository _authRepository;
-
-  /// Ejecuta el cierre de sesión.
-  ///
-  /// Limpia la sesión local y remota.
-  Future<Result<void, Failure>> call() {
-    return _authRepository.signOut();
-  }
-}
+// El cierre de sesión vive en `request_sign_out_use_case.dart`: nunca se cierra
+// sin mirar antes lo que queda sin enviar (SYNC-27).
 
 /// Use case para obtener el usuario actual.
 class GetCurrentUserUseCase {

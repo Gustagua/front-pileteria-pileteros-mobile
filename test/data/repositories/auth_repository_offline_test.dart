@@ -117,10 +117,6 @@ void main() {
       logger: const NullLogger(),
       remoteDataSource: remote,
       authService: authService ?? FakeAuthService(() async => null),
-      workerTokenClient: WorkerTokenClient(
-        supabaseUrl: 'http://localhost:54321',
-        anonKey: 'anon',
-      ),
     );
   }
 

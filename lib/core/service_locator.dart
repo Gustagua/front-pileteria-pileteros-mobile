@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import 'di/hive_adapters.dart';
+import '../application/usecases/auth/request_sign_out_use_case.dart';
 import '../data/datasources/auth_remote_datasource_impl.dart';
 import '../data/datasources/impl/impl.dart';
 import '../data/repositories/repositories.dart';
@@ -27,6 +28,7 @@ import '../infra/logging/persistent_logger.dart';
 import '../infra/logging/models/log_entry.dart';
 import '../infra/network/connectivity_service.dart';
 import '../infra/notifications/notification_sync_service.dart';
+import '../infra/notifications/push_notification_service.dart';
 import '../infra/storage/adapters/adapters.dart';
 import '../infra/storage/drafts_recovery_notice.dart';
 import '../infra/storage/hive_config.dart';
@@ -41,6 +43,7 @@ import '../infra/sync/adapters/supabase_job_transport.dart';
 import '../infra/sync/adapters/supabase_session_port.dart';
 import '../infra/sync/queue/models/add_product_queue_item.dart';
 import '../infra/sync/queue/models/report_queue_item.dart';
+import '../infra/sync/pending_uploads/storage_pending_uploads_reader.dart';
 import '../infra/sync/queue/models/visita_queue_item.dart';
 import '../infra/sync/runtime/broadcast_sync_triggers.dart';
 import '../infra/sync/runtime/sync_runtime.dart';
@@ -195,6 +198,29 @@ class ServiceLocator {
   /// El motor nuevo con sus disparadores conectados, o `null` si todavía no
   /// arrancó (o no pudo arrancar). La app le avisa de su ciclo de vida.
   SyncRuntime? get syncRuntime => _syncRuntime;
+
+  /// Cerrar sesión (SYNC-27): se niega si quedan reportes o fotos sin enviar,
+  /// da de baja el token de notificaciones y recién después cierra la sesión.
+  ///
+  /// Lee la cola vieja de reportes **desde el disco** (la tarea de fondo la
+  /// escribe en otro proceso y la copia en memoria queda atrasada) y el almacén
+  /// del motor nuevo, solo con lo del usuario actual.
+  RequestSignOutUseCase get requestSignOut => RequestSignOutUseCase(
+        authRepository: _authRepository,
+        pendingUploads: StoragePendingUploadsReader(
+          legacyReports: () async {
+            final refreshed = await _queueRepository.refreshFromDisk();
+            if (refreshed.isFailure) {
+              throw StateError(refreshed.error.message);
+            }
+            return Hive.box<ReportQueueItem>(HiveBoxes.reportQueue).values;
+          },
+          jobStore: () => _syncRuntime?.jobStore,
+          currentUserId: () => _authRepository.currentUserId,
+        ),
+        pushTokens: PushNotificationService.instance,
+        logger: _logger,
+      );
 
   /// Cómo abrió el almacén de trabajos del motor nuevo (si se apartó un box
   /// dañado o hay entradas ilegibles, `needsNotice`). `null` si no arrancó.

@@ -1,0 +1,110 @@
+// lib/infra/sync/pending_uploads/storage_pending_uploads_reader.dart
+//
+// Cuenta los reportes y las fotos que el piletero todavía no logró enviar
+// (SYNC-27). Mira las dos colas que conviven hasta el cambio de vía: la vieja
+// (reportes con sus fotos) y el almacén del motor nuevo.
+//
+// Las visitas y los productos agregados no se cuentan: la decisión de Cristian
+// (18/12/2026, P-06) habla de «reportes o fotos», y la copia de esas colas en
+// el proceso principal queda atrasada respecto de la tarea de fondo (D-03), así
+// que contarlas bloquearía el cierre de sesión por envíos que ya salieron.
+
+import 'package:sync_engine/sync_engine.dart';
+
+import '../../../domain/services/pending_uploads.dart';
+import '../queue/models/report_queue_item.dart';
+import '../queue/queue_status.dart';
+
+/// Lee lo pendiente de las colas del teléfono.
+///
+/// Recibe de dónde leer como funciones, así se prueba sin Hive ni plataforma.
+/// Cualquier cola que no se pueda leer hace **lanzar** a [read]: una cola
+/// ilegible nunca cuenta como vacía.
+class StoragePendingUploadsReader implements PendingUploadsReader {
+  StoragePendingUploadsReader({
+    required Future<Iterable<ReportQueueItem>> Function() legacyReports,
+    required JobStore? Function() jobStore,
+    required String? Function() currentUserId,
+  })  : _legacyReports = legacyReports,
+        _jobStore = jobStore,
+        _currentUserId = currentUserId;
+
+  final Future<Iterable<ReportQueueItem>> Function() _legacyReports;
+  final JobStore? Function() _jobStore;
+  final String? Function() _currentUserId;
+
+  @override
+  Future<PendingUploads> read() async {
+    final legacy = await _readLegacy();
+    final engine = await _readEngine();
+    return legacy + engine;
+  }
+
+  Future<PendingUploads> _readLegacy() async {
+    var reports = 0;
+    var photos = 0;
+    var needAttention = 0;
+
+    for (final item in await _legacyReports()) {
+      if (item.status == QueueStatus.completed) continue;
+      reports++;
+      photos += _photosLeft(item);
+      if (item.status == QueueStatus.failed) needAttention++;
+    }
+    return PendingUploads(
+      reports: reports,
+      photos: photos,
+      needAttention: needAttention,
+    );
+  }
+
+  /// Fotos del reporte que todavía no subieron: las de la lista menos las ya
+  /// subidas y las que no tienen archivo (esas no hay nada que esperar).
+  int _photosLeft(ReportQueueItem item) {
+    final left =
+        item.imagePaths.length -
+        item.imageUrls.length -
+        item.missingPhotoPaths.length;
+    return left < 0 ? 0 : left;
+  }
+
+  Future<PendingUploads> _readEngine() async {
+    final store = _jobStore();
+    if (store == null) return const PendingUploads();
+
+    // Sin usuario conocido no se sabe de quién es cada trabajo: se cuenta todo
+    // lo que no terminó (ante la duda, se bloquea).
+    final owner = _currentUserId();
+    var reports = 0;
+    var photos = 0;
+    var needAttention = 0;
+
+    for (final state in const [
+      JobState.pending,
+      JobState.inFlight,
+      JobState.invalid,
+    ]) {
+      final jobs = await store.list(state: state, ownerId: owner);
+      for (final job in jobs) {
+        final stuck = state == JobState.invalid;
+        switch (job.type) {
+          case JobType.report:
+            reports++;
+            if (stuck) needAttention++;
+          case JobType.photo:
+            photos++;
+            if (stuck) needAttention++;
+          case JobType.product:
+          case JobType.visitEntry:
+          case JobType.visitExit:
+            break;
+        }
+      }
+    }
+    return PendingUploads(
+      reports: reports,
+      photos: photos,
+      needAttention: needAttention,
+    );
+  }
+}

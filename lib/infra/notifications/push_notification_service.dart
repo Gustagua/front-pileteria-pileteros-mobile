@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../domain/services/push_token_unregistrar.dart';
 import '../logging/console_logger.dart';
 import 'notification_service.dart';
 import 'visit_notification_service.dart';
@@ -91,7 +92,7 @@ Future<AuthorizationStatus?> requestPushPermissionAtInit({
 /// - Manejar mensajes en foreground
 /// - Sincronizar token con Supabase
 /// - Crear canal de notificaciones en Android
-class PushNotificationService {
+class PushNotificationService implements PushTokenUnregistrar {
   PushNotificationService._();
   
   static final PushNotificationService instance = PushNotificationService._();
@@ -337,28 +338,34 @@ class PushNotificationService {
     }
   }
   
-  /// Elimina el token del servidor al cerrar sesión.
-  Future<void> clearServerToken() async {
+  /// Da de baja el token de este teléfono en el servidor.
+  ///
+  /// Llama a `public.unregister_push_token` (la baja que ya existe en el
+  /// servidor: saca el token de la lista de dispositivos y del principal).
+  /// **Tiene que correr con la sesión viva**, antes de cerrarla: sin sesión el
+  /// servidor no sabe de quién es el token (SYNC-27, D-13).
+  ///
+  /// Devuelve `true` si el servidor confirmó la baja o si no había nada que
+  /// dar de baja (este teléfono no tiene token). Nunca lanza.
+  @override
+  Future<bool> unregister() async {
+    final token = _currentToken;
+    if (token == null) return true;
+
     try {
-      final supabase = Supabase.instance.client;
-      final userId = supabase.auth.currentUser?.id;
-      
-      if (userId == null) return;
-      
-      await supabase.schema('notifications').from('user_preferences').update({
-        'push_token': null,
-        'updated_at': DateTime.now().toIso8601String(),
-      }).eq('user_id', userId);
-      
-      _logger.info('FCM token cleared from server');
-      
+      await Supabase.instance.client
+          .rpc('unregister_push_token', params: {'p_token': token})
+          .timeout(const Duration(seconds: 10));
+      _logger.info('FCM token unregistered from server');
+      return true;
     } catch (e) {
-      _logger.error('Failed to clear FCM token', ctx: {
+      _logger.error('Failed to unregister FCM token', ctx: {
         'error': e.toString(),
       });
+      return false;
     }
   }
-  
+
   /// Suscribe al usuario a un topic de FCM.
   Future<void> subscribeToTopic(String topic) async {
     try {

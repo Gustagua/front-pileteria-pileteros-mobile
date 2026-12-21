@@ -53,7 +53,7 @@ group('[QUEUE] Report upload queue', () { ... });
 | `[RT]` | Realtime | Tests de Realtime |
 | `[FALLBACK]` | Fallback workers | Workers de recuperación |
 | `[HIVE]` | Hive storage | Persistencia local |
-| `[AUTH]` | Auth | AuthService, worker tokens, sesión y recovery |
+| `[AUTH]` | Auth | AuthService, credenciales del worker, sesión sin red |
 | `[INT]` | Integration | Tests de integración |
 | `[METRIC]` | Metrics | Instrumentación |
 

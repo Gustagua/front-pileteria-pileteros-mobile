@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/service_locator.dart';
 import '../viewmodels/settings_viewmodel.dart';
+import '../widgets/sign_out_dialogs.dart';
 import 'queue_debug_view.dart';
 
 /// Vista de configuración.
@@ -27,6 +28,7 @@ class SettingsView extends StatelessWidget {
             queueRepository: sl.queueRepository,
             syncEngine: sl.syncEngine,
             backgroundSyncService: sl.backgroundSync,
+            requestSignOut: sl.requestSignOut,
           ),
           child: SettingsView(onSignOut: onSignOut),
         ),
@@ -350,7 +352,9 @@ class SettingsView extends StatelessWidget {
     return SizedBox(
       width: double.infinity,
       child: OutlinedButton.icon(
-        onPressed: () => _confirmSignOut(context, viewModel),
+        onPressed: viewModel.isSigningOut
+            ? null
+            : () => _confirmSignOut(context, viewModel),
         icon: const Icon(Icons.logout),
         label: const Text('Cerrar Sesión'),
         style: OutlinedButton.styleFrom(
@@ -375,40 +379,15 @@ class SettingsView extends StatelessWidget {
     BuildContext context,
     SettingsViewModel viewModel,
   ) async {
-    final hasData = viewModel.pendingReports > 0;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Cerrar Sesión'),
-        content: Text(
-          hasData
-              ? 'Tienes ${viewModel.pendingReports} reporte(s) pendientes. '
-                  'Se perderán si cierras sesión. ¿Continuar?'
-              : '¿Estás seguro de cerrar sesión?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('Cerrar Sesión'),
-          ),
-        ],
-      ),
+    final signedOut = await runSignOutFlow(
+      context,
+      check: viewModel.checkSignOut,
+      signOut: viewModel.signOut,
     );
-
-    if (confirmed == true) {
-      await viewModel.signOut();
-      if (context.mounted) {
-        Navigator.of(context).popUntil((route) => route.isFirst);
-      }
-      onSignOut?.call();
+    if (!signedOut) return;
+    if (context.mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
     }
+    onSignOut?.call();
   }
 }

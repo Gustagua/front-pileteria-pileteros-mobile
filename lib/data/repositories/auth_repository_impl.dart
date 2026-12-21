@@ -1,14 +1,7 @@
 import 'dart:async';
 
 import 'package:gustagua_core/gustagua_core.dart'
-    show
-        AuthService,
-        AuthState,
-        AuthStateReason,
-        EnvironmentConfig,
-        WorkerAccessToken,
-        WorkerTokenClient,
-        WorkerTokenException;
+    show AuthService, AuthState, AuthStateReason, EnvironmentConfig;
 import 'package:supabase_flutter/supabase_flutter.dart'
     show AuthChangeEvent, AuthException, Supabase;
 
@@ -20,18 +13,6 @@ import '../../infra/logging/logger_port.dart';
 import '../../infra/storage/worker_auth_storage.dart';
 import '../datasources/auth_datasource.dart';
 
-/// Resultado del intento de recovery vía worker token.
-enum _RecoveryResult {
-  /// Recovery exitoso, sesión restaurada.
-  success,
-
-  /// Recovery falló por error transitorio (red, timeout, etc).
-  transientFailure,
-
-  /// Recovery falló por error permanente (worker token revocado/inválido).
-  permanentFailure,
-}
-
 /// Implementación de AuthRepository.
 class AuthRepositoryImpl implements AuthRepository {
   AuthRepositoryImpl({
@@ -39,19 +20,16 @@ class AuthRepositoryImpl implements AuthRepository {
     required LoggerPort logger,
     AuthRemoteDataSource? remoteDataSource,
     AuthService? authService,
-    WorkerTokenClient? workerTokenClient,
   })  : _localDataSource = localDataSource,
         _logger = logger,
         _remoteDataSource = remoteDataSource,
-        _authService = authService ?? AuthService(),
-        _workerTokenClient = workerTokenClient ?? WorkerTokenClient();
+        _authService = authService ?? AuthService();
 
   final LoggerPort _logger;
 
   final AuthLocalDataSource _localDataSource;
   final AuthRemoteDataSource? _remoteDataSource;
   final AuthService _authService;
-  final WorkerTokenClient _workerTokenClient;
 
   final _authStateController = StreamController<AuthUser?>.broadcast();
   final _syncStateController = StreamController<AuthState>.broadcast();
@@ -67,19 +45,6 @@ class AuthRepositoryImpl implements AuthRepository {
   String? _lastKnownUserId;
 
   StreamSubscription<dynamic>? _authStateSub;
-
-  /// Timer que dispara la re-canje del worker token antes de que el access
-  /// token actual expire. El access token es un JWT firmado (no tiene
-  /// refresh_token), así que la única forma de extender la sesión es
-  /// volver a llamar `exchange-worker-token` mientras el worker_token siga
-  /// vigente.
-  Timer? _accessTokenRenewalTimer;
-
-  /// Margen antes de la expiración del access token para disparar la
-  /// renovación. Lo suficientemente grande para tolerar variaciones de
-  /// reloj y latencia del exchange, lo suficientemente chico para no
-  /// renovar innecesariamente.
-  static const Duration _accessTokenRenewalLead = Duration(minutes: 5);
 
   @override
   String? get currentUserId {
@@ -106,37 +71,30 @@ class AuthRepositoryImpl implements AuthRepository {
   /// los tokens al WorkerAuthStorage para que los workers de background
   /// siempre tengan tokens frescos.
   ///
-  /// **Diseño nuevo (offline-first):** ante un evento `signedOut` o
-  /// `tokenRefreshed` con sesión null, NO se limpia local inmediatamente.
-  /// Primero se intenta recovery vía worker token (si está disponible).
-  /// Solo se transiciona a [AuthState.signedOut] si:
-  ///   - el usuario hizo signOut explícito, o
-  ///   - el recovery falla con error permanente (worker token revocado).
-  /// En errores transitorios (red, timeout) se transiciona a
-  /// [AuthState.unsynced] preservando perfil/roles locales.
+  /// La sesión la renueva **solo el SDK** (D-11): no hay «worker token» ni
+  /// canje alguno. Ante un evento `signedOut` o `tokenRefreshed` con sesión
+  /// null NO se limpia nada local: se pasa a [AuthState.unsynced] preservando
+  /// perfil y roles, y el banner avisa. Solo un cierre de sesión explícito del
+  /// piletero ([signOut]) o un rechazo explícito del servidor al renovar
+  /// ([refreshToken], [refreshSilently]) cierran la sesión.
   @override
   void startTokenSync() {
+    unawaited(_purgeLegacyWorkerToken());
     _authStateSub?.cancel();
     _authStateSub =
         Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
       // Sesión cerrada por el SDK (revocada, expirada irrecuperable)
       if (data.event == AuthChangeEvent.signedOut) {
-        _logger.warn('Auth SDK: signedOut detectado, intentando recovery');
-        await _handleSessionLossWithRecovery(
-          reason: AuthStateReason.sdkSignedOut,
-        );
+        _logger.warn('Auth SDK: signedOut detectado');
+        _handleSessionLoss(reason: AuthStateReason.sdkSignedOut);
         return;
       }
 
       if (data.event == AuthChangeEvent.tokenRefreshed) {
         final session = data.session;
         if (session == null) {
-          _logger.warn(
-            'Auth SDK: tokenRefreshed con session null, intentando recovery',
-          );
-          await _handleSessionLossWithRecovery(
-            reason: AuthStateReason.refreshTransientFailure,
-          );
+          _logger.warn('Auth SDK: tokenRefreshed con session null');
+          _handleSessionLoss(reason: AuthStateReason.refreshTransientFailure);
           return;
         }
         try {
@@ -172,156 +130,26 @@ class AuthRepositoryImpl implements AuthRepository {
     _logger.debug('Token sync listener started');
   }
 
-  /// Camino central para manejar pérdida de sesión: PRIMERO intenta recovery.
-  ///
-  /// Recovery flow:
-  ///   1. Si hay worker token guardado → intentar canjearlo y restaurar SDK.
-  ///   2. Si recovery exitoso → emitir [AuthState.synced].
-  ///   3. Si recovery falla con error permanente (worker token revocado) →
-  ///      [AuthState.unsynced] con reason workerTokenRevoked (NO signedOut).
-  ///   4. Si recovery falla con error transitorio → [AuthState.unsynced].
-  Future<void> _handleSessionLossWithRecovery({
-    required AuthStateReason reason,
-  }) async {
-    final recoveryResult = await _attemptRecovery();
-
-    if (recoveryResult == _RecoveryResult.success) {
-      _logger.info('Sesión recuperada vía worker token', ctx: {
-        'reason': reason.name,
-      });
-      _emitSyncState(AuthState.synced, AuthStateReason.workerTokenRecovery);
-      return;
-    }
-
-    // Recovery falló. Decidir entre unsynced (mantener offline) o signedOut
-    // (forzar re-login). Solo forzamos signedOut si el usuario hizo logout
-    // explícito o el refresh fue rechazado explícitamente por el servidor.
-    // Worker token revocado → unsynced con indicador especial para UI.
-    final shouldForceSignOut = reason == AuthStateReason.refreshRejected ||
-        reason == AuthStateReason.userSignOut;
-
-    if (shouldForceSignOut || recoveryResult == _RecoveryResult.permanentFailure) {
-      // Worker token explícitamente revocado por el servidor o signOut voluntario
-      // → el servidor rechazó la sesión de forma definitiva, re-login obligatorio.
-      if (recoveryResult == _RecoveryResult.permanentFailure) {
-        _logger.warn(
-          'Worker token revocado por el servidor, forzando re-login',
-          ctx: {'reason': reason.name},
-        );
-      }
-      await _hardSignOut();
-      _emitSyncState(
-        AuthState.signedOut,
-        recoveryResult == _RecoveryResult.permanentFailure
-            ? AuthStateReason.workerTokenRevoked
-            : reason,
-      );
-    } else {
-      // Error transitorio → modo offline normal.
-      _logger.warn(
-        'Recovery falló pero podría ser transitorio. Manteniendo modo offline.',
-        ctx: {'reason': reason.name},
-      );
-      _emitSyncState(AuthState.unsynced, reason);
-    }
-  }
-
-  /// Intenta recuperar la sesión usando el worker token.
-  ///
-  /// El access token devuelto es un JWT firmado (stateless), así que no
-  /// hay `refresh_token` ni session row asociada en el SDK. Lo inyectamos
-  /// como header global del cliente HTTP y programamos el timer de
-  /// auto-renovación para re-canjear el worker_token antes de la
-  /// expiración (1h).
-  ///
-  /// Limitación documentada: `Supabase.instance.client.auth.currentSession`
-  /// queda `null` después de un recovery. Los callers deben preferir
-  /// `AuthRepository.currentUserId` antes que leer directo del SDK.
-  Future<_RecoveryResult> _attemptRecovery() async {
+  /// Borra el «worker token» que guardaron versiones anteriores (ya no se usa).
+  Future<void> _purgeLegacyWorkerToken() async {
     try {
-      final workerStored = await WorkerAuthStorage.getWorkerToken();
-      if (workerStored == null || workerStored.isExpired) {
-        _logger.debug('Recovery: no worker token disponible o expirado');
-        return _RecoveryResult.transientFailure;
-      }
-
-      final exchanged = await _workerTokenClient.exchangeWorkerToken(
-        workerToken: workerStored.token,
-      );
-
-      _applyWorkerAccessToken(exchanged);
-      return _RecoveryResult.success;
-    } on WorkerTokenException catch (e) {
-      _logger.warn('Recovery: WorkerTokenException', ctx: {
-        'status': e.statusCode,
-        'permanent': e.isPermanent,
+      await WorkerAuthStorage.purgeLegacyWorkerToken();
+    } catch (e) {
+      _logger.warn('No se pudo borrar el worker token viejo', ctx: {
+        'error': e.toString(),
       });
-      if (e.isPermanent) {
-        // Token revocado/inválido — limpiar para que no se vuelva a intentar.
-        await WorkerAuthStorage.clearWorkerToken();
-        return _RecoveryResult.permanentFailure;
-      }
-      return _RecoveryResult.transientFailure;
-    } catch (e) {
-      _logger.warn('Recovery: error inesperado', ctx: {'error': e.toString()});
-      return _RecoveryResult.transientFailure;
     }
   }
 
-  /// Aplica un access token recién canjeado:
-  ///   1. Inyecta `Authorization` global en el SDK.
-  ///   2. Actualiza el caché de userId.
-  ///   3. Programa el timer de auto-renovación pre-expiración.
-  void _applyWorkerAccessToken(WorkerAccessToken token) {
-    Supabase.instance.client.headers['Authorization'] =
-        'Bearer ${token.accessToken}';
-    _cachedUserId = token.userId;
-    _lastKnownUserId = token.userId;
-    _scheduleAccessTokenRenewal(token.expiresAt);
-  }
-
-  /// Programa la renovación silenciosa del access token.
-  ///
-  /// Como el JWT no tiene refresh_token, la única forma de extender la
-  /// sesión sin re-login es volver a llamar `exchange-worker-token`
-  /// mientras el `worker_token` (90 días) siga vivo. Disparamos
-  /// [_accessTokenRenewalLead] antes de la expiración para tolerar
-  /// latencia del exchange y variación de reloj.
-  void _scheduleAccessTokenRenewal(DateTime expiresAt) {
-    _accessTokenRenewalTimer?.cancel();
-    final renewAt = expiresAt.subtract(_accessTokenRenewalLead);
-    final delay = renewAt.difference(DateTime.now());
-    if (delay.isNegative || delay == Duration.zero) {
-      // El access token ya está dentro del margen — re-canjear ya.
-      unawaited(_renewAccessTokenSilently());
-      return;
-    }
-    _accessTokenRenewalTimer = Timer(delay, _renewAccessTokenSilently);
-    _logger.debug('Access token renewal scheduled', ctx: {
-      'fires_in_seconds': delay.inSeconds,
-      'expires_at': expiresAt.toIso8601String(),
-    });
-  }
-
-  Future<void> _renewAccessTokenSilently() async {
-    try {
-      final result = await _attemptRecovery();
-      if (result != _RecoveryResult.success) {
-        // Recovery falló (worker_token revocado/expirado o red caída).
-        // Reintentar en 1 minuto sin escalar — el listener de
-        // onAuthStateChange manejará el caso terminal si Supabase rechaza.
-        _logger.warn(
-          'Access token renewal failed, reintentando en 60s',
-        );
-        _accessTokenRenewalTimer?.cancel();
-        _accessTokenRenewalTimer = Timer(
-          const Duration(minutes: 1),
-          _renewAccessTokenSilently,
-        );
-      }
-    } catch (e) {
-      _logger.warn('Access token renewal threw', ctx: {'error': e.toString()});
-    }
+  /// Camino central cuando el SDK avisa que perdió la sesión: modo offline
+  /// ([AuthState.unsynced]) conservando perfil y roles locales. No se fuerza
+  /// el re-login desde acá: lo decide el rechazo explícito del servidor.
+  void _handleSessionLoss({required AuthStateReason reason}) {
+    _logger.warn(
+      'Sesión del SDK perdida. Manteniendo modo offline.',
+      ctx: {'reason': reason.name},
+    );
+    _emitSyncState(AuthState.unsynced, reason);
   }
 
   /// Limpia toda la sesión local. Solo se invoca en signOut explícito o
@@ -335,8 +163,6 @@ class AuthRepositoryImpl implements AuthRepository {
         'error': e.toString(),
       });
     }
-    _accessTokenRenewalTimer?.cancel();
-    _accessTokenRenewalTimer = null;
     _cachedUserId = null;
     _authStateController.add(null);
   }
@@ -528,10 +354,6 @@ class AuthRepositoryImpl implements AuthRepository {
         supabaseAnonKey: EnvironmentConfig.supabaseAnonKey,
       );
 
-      // Emitir worker token dedicado (best-effort: no bloqueamos login si
-      // la edge function no responde — fallback al refresh token compartido).
-      unawaited(_issueWorkerTokenInBackground(userJwt: session.accessToken));
-
       // Cachear userId para acceso síncrono
       _cachedUserId = session.userId;
       _lastKnownUserId = session.userId;
@@ -650,7 +472,7 @@ class AuthRepositoryImpl implements AuthRepository {
         }
       }
 
-      // Limpiar datos locales + worker token
+      // Limpiar datos locales y credenciales del worker
       await _hardSignOut();
 
       // En signOut explícito, limpiar LUS también para que el próximo
@@ -664,37 +486,6 @@ class AuthRepositoryImpl implements AuthRepository {
       return const Result.success(null);
     } catch (e) {
       return Result.failure(UnexpectedFailure(message: e.toString()));
-    }
-  }
-
-  /// Emite un worker token best-effort después del login. Si la edge
-  /// function no responde, se reintenta en el próximo login.
-  Future<void> _issueWorkerTokenInBackground({
-    required String userJwt,
-  }) async {
-    try {
-      final issued = await _workerTokenClient.issueWorkerToken(
-        userJwt: userJwt,
-        deviceLabel: 'GPG Mobile worker',
-      );
-      await WorkerAuthStorage.saveWorkerToken(
-        workerToken: issued.workerToken,
-        expiresAt: issued.expiresAt,
-      );
-      _logger.info('Worker token emitido y guardado', ctx: {
-        'token_id': issued.tokenId,
-        'expires_at': issued.expiresAt.toIso8601String(),
-      });
-    } on WorkerTokenException catch (e) {
-      _logger.warn(
-        'No se pudo emitir worker token (continuando con fallback legacy)',
-        ctx: {'status': e.statusCode, 'message': e.message},
-      );
-    } catch (e) {
-      _logger.warn(
-        'Error inesperado emitiendo worker token (continuando)',
-        ctx: {'error': e.toString()},
-      );
     }
   }
 
@@ -772,16 +563,7 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<bool> refreshSilently() async {
-    // Estrategia: primero recovery vía worker token (no requiere red al
-    // SDK del main app, no consume refresh token), luego fallback al
-    // refreshSession del SDK.
-    final recovered = await _attemptRecovery();
-    if (recovered == _RecoveryResult.success) {
-      _emitSyncState(AuthState.synced, AuthStateReason.workerTokenRecovery);
-      return true;
-    }
-
-    // Fallback: refresh normal del SDK con mutex.
+    // Un solo dueño de la renovación: el SDK (con mutex).
     try {
       final session = await _authService.refreshSilently();
       if (session != null) {
@@ -847,7 +629,8 @@ class AuthRepositoryImpl implements AuthRepository {
             Supabase.instance.client.auth.currentSession;
         if (restoredSession != null) {
           _logger.info(
-              'ensureValidSdkSession: sesión SDK recuperada desde worker token');
+              'ensureValidSdkSession: sesión SDK recuperada desde las credenciales '
+              'guardadas');
           // Sincronizar tokens frescos de vuelta al worker storage
           await WorkerAuthStorage.updateTokens(
             accessToken: restoredSession.accessToken,
@@ -881,6 +664,5 @@ class AuthRepositoryImpl implements AuthRepository {
     _authStateSub?.cancel();
     _authStateController.close();
     _syncStateController.close();
-    _workerTokenClient.dispose();
   }
 }

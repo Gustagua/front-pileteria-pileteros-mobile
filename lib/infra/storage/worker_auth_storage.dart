@@ -23,11 +23,11 @@ class WorkerAuthStorage {
   static const String _expiresAtKey = 'expires_at';
   static const String _supabaseUrlKey = 'supabase_url';
   static const String _supabaseAnonKeyKey = 'supabase_anon_key';
-  // Worker token dedicado (emitido por issue-worker-token edge function).
-  // Permite que el worker se autentique sin compartir el refresh token de la
-  // sesión Supabase con el main app, evitando race conditions.
-  static const String _workerTokenKey = 'worker_token';
-  static const String _workerTokenExpiresAtKey = 'worker_token_expires_at';
+  // Claves del viejo «worker token» (un secreto de 90 días que emitía el
+  // servidor). El cliente ya no lo usa: solo se las conoce para borrarlas de
+  // los teléfonos que lo guardaron (SYNC-27).
+  static const String _legacyWorkerTokenKey = 'worker_token';
+  static const String _legacyWorkerTokenExpiresAtKey = 'worker_token_expires_at';
   // NOTA: Ya NO guardamos email/password por seguridad (Opción A)
 
   static Box<dynamic>? _box;
@@ -92,6 +92,9 @@ class WorkerAuthStorage {
       _supabaseUrlKey: supabaseUrl,
       _supabaseAnonKeyKey: supabaseAnonKey,
     });
+    // Un login nuevo no deja el viejo «worker token» de otra versión.
+    await _box!.delete(_legacyWorkerTokenKey);
+    await _box!.delete(_legacyWorkerTokenExpiresAtKey);
 
     // Asegurar que se persiste inmediatamente
     await _box!.flush();
@@ -146,48 +149,19 @@ class WorkerAuthStorage {
     await _box!.flush();
   }
 
-  /// Guarda el worker token (long-lived, 90 días) emitido por
-  /// `issue-worker-token`. Solo se llama después del primer login exitoso
-  /// en el dispositivo, o cuando se renueva manualmente.
-  ///
-  /// El plaintext del token solo se obtiene una vez del servidor; perderlo
-  /// requiere emitir uno nuevo.
-  static Future<void> saveWorkerToken({
-    required String workerToken,
-    required DateTime expiresAt,
-  }) async {
+  /// Borra el «worker token» que dejaron versiones anteriores de la app (un
+  /// secreto de 90 días que el cliente ya no usa). No toca el resto de las
+  /// credenciales. Es idempotente: sin nada guardado, no hace nada.
+  static Future<void> purgeLegacyWorkerToken() async {
     await initialize();
-    await _box!.putAll({
-      _workerTokenKey: workerToken,
-      _workerTokenExpiresAtKey: expiresAt.toIso8601String(),
-    });
-    await _box!.flush();
-  }
-
-  /// Lee el worker token guardado, o null si no existe.
-  static Future<WorkerTokenStored?> getWorkerToken() async {
-    await initialize();
-    final token = _box!.get(_workerTokenKey) as String?;
-    final expiresAtStr = _box!.get(_workerTokenExpiresAtKey) as String?;
-
-    if (token == null || token.isEmpty) return null;
-
-    DateTime? expiresAt;
-    if (expiresAtStr != null) {
-      expiresAt = DateTime.tryParse(expiresAtStr);
+    final box = _box!;
+    if (!box.containsKey(_legacyWorkerTokenKey) &&
+        !box.containsKey(_legacyWorkerTokenExpiresAtKey)) {
+      return;
     }
-    if (expiresAt == null) return null;
-
-    return WorkerTokenStored(token: token, expiresAt: expiresAt);
-  }
-
-  /// Limpia el worker token (sin tocar el resto de credenciales).
-  /// Útil cuando el servidor responde 401 al exchange (token revocado).
-  static Future<void> clearWorkerToken() async {
-    await initialize();
-    await _box!.delete(_workerTokenKey);
-    await _box!.delete(_workerTokenExpiresAtKey);
-    await _box!.flush();
+    await box.delete(_legacyWorkerTokenKey);
+    await box.delete(_legacyWorkerTokenExpiresAtKey);
+    await box.flush();
   }
 
   /// Limpia las credenciales (llamar en logout).
@@ -240,20 +214,4 @@ class WorkerAuthCredentials {
 
   /// Verifica si tenemos un access token válido.
   bool get hasValidAccessToken => !isExpired && accessToken != null;
-}
-
-/// Worker token guardado en storage.
-class WorkerTokenStored {
-  const WorkerTokenStored({
-    required this.token,
-    required this.expiresAt,
-  });
-
-  final String token;
-  final DateTime expiresAt;
-
-  /// True si el worker token ya expiró (margen de 1 día — los tokens son
-  /// long-lived de 90d, no necesitan margen tan corto como un access token).
-  bool get isExpired =>
-      DateTime.now().isAfter(expiresAt.subtract(const Duration(days: 1)));
 }
