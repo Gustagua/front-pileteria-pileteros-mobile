@@ -7,6 +7,7 @@
 /// `package:sync_engine/testing.dart`.
 library;
 
+export 'src/engine/retry_backoff.dart';
 export 'src/engine/sync_engine.dart';
 export 'src/engine/sync_outcome.dart';
 export 'src/model/job.dart';
