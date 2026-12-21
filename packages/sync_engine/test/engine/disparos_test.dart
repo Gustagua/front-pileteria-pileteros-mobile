@@ -45,8 +45,20 @@ void main() {
 
     await rig.advance(const Duration(milliseconds: 1));
     expect(rig.transport.sent.map((j) => j.id), ['r1', 'foto1', 'foto2']);
+    // Un ciclo = un aviso de arranque con los tres pendientes y un aviso de
+    // cierre. Tres ciclos de a uno habrían dejado tres cierres.
     expect(
-      rig.progress.published.where((p) => p.phase == SyncPhase.syncing),
+      rig.progress.published.where(
+        (p) =>
+            p.phase == SyncPhase.syncing &&
+            p.active == null &&
+            p.pendingJobs == 3,
+      ),
+      hasLength(1),
+      reason: 'un solo ciclo para los tres',
+    );
+    expect(
+      rig.progress.published.where((p) => p.phase == SyncPhase.idle),
       hasLength(1),
       reason: 'un solo ciclo para los tres',
     );
@@ -70,5 +82,59 @@ void main() {
 
     expect(rig.transport.sent, isEmpty);
     expect(rig.clock.pendingTasks, 0, reason: 'sin timer periódico');
+  });
+
+  group('la sesión', () {
+    test('iniciar sesión despierta al motor: lo pendiente de ese usuario sale',
+        () async {
+      final sinSesion = EngineRig(user: null);
+      await sinSesion.enqueue('r1');
+      await sinSesion.settle();
+      expect(sinSesion.transport.sent, isEmpty);
+
+      sinSesion.session.setUser(kUser);
+      await sinSesion.settle();
+
+      expect(await sinSesion.stateOf('r1'), JobState.done);
+      await sinSesion.dispose();
+    });
+
+    test('un cambio de usuario manda lo del nuevo y deja intacto lo del '
+        'anterior', () async {
+      await rig.enqueue('mio');
+      await rig.enqueue('de-otro', owner: 'u2');
+
+      rig.session.setUser('u2');
+      await rig.settle();
+
+      expect(rig.transport.sent.map((j) => j.id), ['de-otro']);
+      expect(await rig.stateOf('mio'), JobState.pending);
+    });
+
+    test('cerrar la sesión no dispara nada', () async {
+      await rig.enqueue('r1');
+
+      rig.session.setUser(null);
+      await rig.settle();
+
+      expect(rig.transport.sent, isEmpty);
+    });
+
+    test('una sesión que se inicia durante un ciclo corre uno más al '
+        'terminar', () async {
+      await rig.enqueue('r1');
+      rig.transport.hold('r1');
+      final cycle = rig.engine.syncNow();
+      await Future<void>.delayed(Duration.zero);
+
+      await rig.enqueue('r2');
+      rig.session.setUser('u1-renovada');
+      await rig.enqueue('r3', owner: 'u1-renovada');
+      rig.transport.release('r1');
+      await cycle;
+      await rig.settle();
+
+      expect(await rig.stateOf('r3'), JobState.done);
+    });
   });
 }

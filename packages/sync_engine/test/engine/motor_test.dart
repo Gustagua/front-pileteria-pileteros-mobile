@@ -12,15 +12,17 @@ void main() {
   setUp(() => rig = EngineRig());
   tearDown(() => rig.dispose());
 
-  test('manda los trabajos por orden de secuencia, de a uno', () async {
+  test('manda los trabajos de a uno: por orden de secuencia dentro de cada '
+      'carril, y los datos antes que las fotos', () async {
     await rig.enqueue('a');
     await rig.enqueue('b', type: JobType.photo);
     await rig.enqueue('c', type: JobType.visitEntry);
+    await rig.enqueue('d', type: JobType.photo);
 
     final outcome = await rig.engine.syncNow();
 
-    expect(rig.transport.sent.map((j) => j.id), ['a', 'b', 'c']);
-    expect(outcome.sent, 3);
+    expect(rig.transport.sent.map((j) => j.id), ['a', 'c', 'b', 'd']);
+    expect(outcome.sent, 4);
     expect(outcome.ok, isTrue);
   });
 
@@ -124,11 +126,15 @@ void main() {
 
     await rig.engine.syncNow();
 
-    expect(rig.progress.published.map((p) => p.phase), [
-      SyncPhase.syncing,
+    // Avisa al empezar, después de cada trabajo (lo que falta baja) y al cerrar.
+    final published = rig.progress.published;
+    expect(published.map((p) => p.phase), [
+      for (var i = 0; i < published.length - 1; i++) SyncPhase.syncing,
       SyncPhase.idle,
     ]);
-    expect(rig.progress.published.first.pendingJobs, 2);
+    expect(published.first.pendingJobs, 2);
+    final pendings = [for (final p in published) p.pendingJobs];
+    expect(pendings, orderedEquals([...pendings]..sort((a, b) => b.compareTo(a))));
     final last = rig.progress.latest!;
     expect(last.pendingJobs, 0);
     expect(last.invalidJobs, 1);

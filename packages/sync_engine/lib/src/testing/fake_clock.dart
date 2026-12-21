@@ -28,6 +28,13 @@ final class FakeClock implements SyncClock {
     return active.isEmpty ? null : active.first.at;
   }
 
+  /// Atrasa la hora [by], como cuando el teléfono vuelve a la hora automática.
+  /// No corre ninguna espera: las ya armadas conservan su hora de vencimiento y
+  /// por eso vencen más tarde.
+  void rewind(Duration by) {
+    _now = _now.subtract(by);
+  }
+
   /// Avanza la hora [by] y corre, en orden y a la hora que les toca, las
   /// esperas que vencen. Una espera que programa otra dentro del plazo también
   /// corre.
