@@ -48,8 +48,12 @@ cambiar de estado**: no fallaron, esperan. Salen solas:
   datos que el piletero pidió no gastar. Los datos del reporte no se ven
   afectados.
 - **El aviso dice qué pasa, cuánto falta y qué hacer**: «Quedan 12,4 MB de fotos
-  esperando Wi-Fi. Conectate a una red Wi-Fi para enviarlas.» Aparece en el
-  ajuste (solo si la preferencia está activa) y en la pantalla «Sincronización».
+  esperando Wi-Fi. Conectate a una red Wi-Fi o apagá esta opción para enviarlas.»
+  Aparece en el ajuste (solo si la preferencia está activa); en la pantalla
+  «Sincronización» dice dónde apagarla: «… o apagá «Subir fotos solo con Wi-Fi»
+  en Configuración para enviarlas.» (decisión §2 del 22/12/2026: la preferencia
+  también rige para «Sincronizar ahora»; solo Wi-Fi literal, cable y VPN sola
+  esperan).
 - **Guardar es un cambio a la vez**: mientras se guarda, el interruptor no se
   puede tocar; si no se pudo guardar, vuelve a lo guardado y se avisa.
 - **iOS:** la prórroga al salir de la app cuenta las fotos pendientes aunque

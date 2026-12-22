@@ -102,7 +102,7 @@ class _PhotoWifiOnlyTileState extends State<PhotoWifiOnlyTile> {
                     const SizedBox(width: GustaguaSpacing.sm),
                     Expanded(
                       child: Text(
-                        syncPhotosWaitForWifiText(c.waitingBytes),
+                        syncPhotosWaitForWifiText(c.waitingBytes, inSettings: true),
                         style: theme.textTheme.bodyMedium,
                       ),
                     ),

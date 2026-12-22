@@ -178,8 +178,8 @@ void main() {
 
       expect(
         find.text(
-          'Quedan 12,4 MB de fotos esperando Wi-Fi. Conectate a una red Wi-Fi '
-          'para enviarlas.',
+          'Quedan 12,4 MB de fotos esperando Wi-Fi. Conectate a una red Wi-Fi o '
+          'apagá esta opción para enviarlas.',
         ),
         findsOneWidget,
       );
@@ -219,7 +219,8 @@ void main() {
 
       expect(
         find.text(
-          'Hay fotos esperando Wi-Fi. Conectate a una red Wi-Fi para enviarlas.',
+          'Hay fotos esperando Wi-Fi. Conectate a una red Wi-Fi o apagá esta opción '
+          'para enviarlas.',
         ),
         findsOneWidget,
       );

@@ -154,11 +154,18 @@ const String kPhotosWifiOnlySaveFailed =
 
 /// El aviso de lo que espera el Wi-Fi: dice qué pasa, cuánto falta y qué hacer.
 /// Sin el peso de las fotos (no se conoce), no inventa una cifra.
-String syncPhotosWaitForWifiText(int bytes) {
+///
+/// En la pantalla «Sincronización» ([inSettings] en `false`) dice dónde se
+/// apaga la preferencia; en el propio ajuste ya se está ahí.
+String syncPhotosWaitForWifiText(int bytes, {bool inSettings = false}) {
   final left = bytes > 0
       ? 'Quedan ${formatSyncBytes(bytes)} de fotos esperando Wi-Fi.'
       : 'Hay fotos esperando Wi-Fi.';
-  return '$left Conectate a una red Wi-Fi para enviarlas.';
+  final what = inSettings
+      ? 'Conectate a una red Wi-Fi o apagá esta opción para enviarlas.'
+      : 'Conectate a una red Wi-Fi o apagá «$kPhotosWifiOnlyTitle» en '
+            'Configuración para enviarlas.';
+  return '$left $what';
 }
 
 // ---------------------------------------------------------------------------

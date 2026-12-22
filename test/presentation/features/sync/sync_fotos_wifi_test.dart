@@ -60,8 +60,8 @@ void main() {
     expect(find.text(waiting), findsOneWidget);
     expect(
       waiting,
-      'Quedan 8,0 MB de fotos esperando Wi-Fi. Conectate a una red Wi-Fi para '
-      'enviarlas.',
+      'Quedan 8,0 MB de fotos esperando Wi-Fi. Conectate a una red Wi-Fi o apagá '
+      '«Subir fotos solo con Wi-Fi» en Configuración para enviarlas.',
     );
   });
 
