@@ -37,6 +37,13 @@ class PoolCard extends StatelessWidget {
   /// dependa solo del color.
   final bool isHighlighted;
 
+  /// El reporte de la piscina está completo pero su envío necesita atención:
+  /// no se dice «Reporte completado» ni se muestra la insignia verde; el
+  /// estado real va en la fila de envío (el mismo que en «Reportes»).
+  bool get _completedButNeedsAttention =>
+      state == PiscinaReportState.completed &&
+      syncGroup?.status == SyncGroupStatus.needsAttention;
+
   @override
   Widget build(BuildContext context) {
     final card = _buildCard(context);
@@ -186,16 +193,18 @@ class PoolCard extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        Flexible(
-                          child: Text(
-                            _getActionText(state),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.primary,
-                              fontWeight: FontWeight.w600,
+                        if (!_completedButNeedsAttention) ...[
+                          Flexible(
+                            child: Text(
+                              _getActionText(state),
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 4),
+                          const SizedBox(width: 4),
+                        ],
                         Icon(
                           Icons.arrow_forward,
                           size: 18,
@@ -210,7 +219,8 @@ class PoolCard extends StatelessWidget {
           ),
 
           // Icono de estado en esquina superior derecha
-          if (state != PiscinaReportState.notStarted)
+          if (state != PiscinaReportState.notStarted &&
+              !_completedButNeedsAttention)
             Positioned(
               top: 8,
               right: 8,

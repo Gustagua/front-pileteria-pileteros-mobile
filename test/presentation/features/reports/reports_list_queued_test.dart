@@ -358,7 +358,12 @@ void main() {
       serverList = [for (var i = 0; i < 5; i++) _server(100 + i)];
 
       await pump(tester);
-      await tester.drag(find.byType(ListView).first, const Offset(0, -3000));
+      await tester.scrollUntilVisible(
+        find.text('#100'),
+        500,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 100,
+      );
       await tester.pump();
 
       expect(tester.takeException(), isNull);
