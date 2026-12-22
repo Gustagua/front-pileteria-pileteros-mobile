@@ -66,20 +66,7 @@ class PoolsListViewModel extends ChangeNotifier {
   SyncGroup? syncGroupOfToday(String piscinaId) {
     final id = int.tryParse(piscinaId);
     if (id == null) return null;
-    final today = _now();
-    SyncGroup? found;
-    for (final group in queuedReportGroups(_syncStatus?.overview).values) {
-      final job = reportJobOf(group);
-      if (job == null || job.payload['p_piscina_id'] != id) continue;
-      final at = group.createdAt;
-      if (at.year != today.year ||
-          at.month != today.month ||
-          at.day != today.day) {
-        continue;
-      }
-      found = group; // el último de la cola es el más nuevo
-    }
-    return found;
+    return queuedReportOfPoolToday(_syncStatus?.overview, id, _now());
   }
 
   final CatalogRepository _catalogRepository;

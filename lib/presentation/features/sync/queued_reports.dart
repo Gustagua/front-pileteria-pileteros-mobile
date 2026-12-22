@@ -27,6 +27,44 @@ Map<String, SyncGroup> queuedReportGroups(SyncOverview? overview) {
   };
 }
 
+/// El reporte de hoy de la piscina [poolId] en la cola (el más nuevo), o `null`
+/// si ya llegó completo o no se mandó nada. «Hoy» es la fecha local de [now].
+SyncGroup? queuedReportOfPoolToday(
+  SyncOverview? overview,
+  int poolId,
+  DateTime now,
+) {
+  SyncGroup? found;
+  for (final group in queuedReportGroups(overview).values) {
+    final job = reportJobOf(group);
+    if (job == null || job.payload['p_piscina_id'] != poolId) continue;
+    final at = group.createdAt;
+    if (at.year != now.year || at.month != now.month || at.day != now.day) {
+      continue;
+    }
+    found = group; // el último de la cola es el más nuevo
+  }
+  return found;
+}
+
+/// Cuántas de las piscinas [poolIds] tienen hoy un reporte cuyo envío
+/// «Necesita atención». Lo usa la tarjeta del hotel para no decir «todo
+/// completado» (mobile#125).
+int poolsNeedingAttentionToday(
+  SyncOverview? overview,
+  Iterable<int> poolIds,
+  DateTime now,
+) {
+  var count = 0;
+  for (final id in poolIds) {
+    if (queuedReportOfPoolToday(overview, id, now)?.status ==
+        SyncGroupStatus.needsAttention) {
+      count++;
+    }
+  }
+  return count;
+}
+
 /// El trabajo de datos de un grupo de reporte, o `null` si ya no está (una
 /// foto suelta cuyo reporte se purgó).
 SyncJob? reportJobOf(SyncGroup group) {

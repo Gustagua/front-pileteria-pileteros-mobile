@@ -45,7 +45,8 @@ Las acciones las implementa `EngineSyncActions` (`lib/infra/sync/runtime/engine_
 ## Estado real en las listas (D-26)
 
 - **Reportes** (`ReportsListViewModel`, `reports_list_view.dart`): los reportes que solo están en el teléfono aparecen **arriba** de los del servidor, armados desde su comando (`reporteFromQueuedJob`), sin número, con su estado real: «En el teléfono», «Enviando», «Enviado, faltan 2 fotos», «Necesita atención». Un reporte que ya llegó al servidor pero tiene fotos por enviar (o algo que necesita atención) lleva el mismo estado: se cruzan por `client_local_id` (el id del trabajo del reporte). Cuando un reporte termina de llegar, se vuelve a leer la primera página (sin vaciar la lista) y aparece con su número. Con **filtros activos** solo se ven los del servidor (un filtro lo resuelve el servidor). **Sin conexión** (o con un error), los pendientes se ven igual y el aviso va debajo.
-- **Piletas** (`PoolsListViewModel`): la pileta con un reporte de hoy en la cola muestra su estado real debajo del nombre (`ReportSyncStatusRow`).
+- **Piletas** (`PoolsListViewModel`): la pileta con un reporte de hoy en la cola muestra su estado real debajo del nombre (`ReportSyncStatusRow`). Con el reporte completado y su envío en «Necesita atención», la tarjeta no dice «Reporte completado» ni lleva la insignia verde (mobile#118).
+- **Hoteles** (`HotelsListViewModel`, `HotelCard`): con todas las piletas cargadas y alguna con el envío en «Necesita atención» (`poolsNeedingAttentionToday`, mobile#125), la tarjeta no muestra el tilde verde de «todo completado»: va el mismo estado, con su ícono y color de error. El contador «N/M» y el cierre de la visita (`completedCount`, `allCompleted`) no cambian.
 - **Al enviar un reporte**: «Reporte guardado. Se está enviando.» en lugar de «¡Reporte enviado!».
 
 ## Cuando el servidor pidió esperar (429)
