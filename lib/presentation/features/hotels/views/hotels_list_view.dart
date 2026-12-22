@@ -25,6 +25,7 @@ class HotelsListView extends StatelessWidget {
         catalogRepository: sl.catalogRepository,
         draftService: sl.draftService,
         catalogSyncStates: sl.syncEngine.stateChanges,
+        syncStatus: safeSyncStatus(),
       ),
       child: const _HotelsListContent(),
     );
@@ -187,6 +188,9 @@ class _HotelsListContent extends StatelessWidget {
             piscinasCount: piscinasCount,
             inProgressCount: inProgressCount,
             completedCount: completedCount,
+            needsAttentionCount: viewModel.needsAttentionCountByCuenta(
+              cuenta.id,
+            ),
             hasActiveSession: hasActiveSession,
             onTap: () => _navigateToPoolsList(context, viewModel, cuenta),
           );

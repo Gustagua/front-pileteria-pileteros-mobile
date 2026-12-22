@@ -9,6 +9,8 @@ import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../../infra/logging/console_logger.dart';
 import '../../../../infra/sync/sync_engine.dart';
+import '../../sync/queued_reports.dart';
+import '../../sync/viewmodels/sync_status_controller.dart';
 
 /// Estado de carga.
 enum HotelsState {
@@ -24,8 +26,13 @@ class HotelsListViewModel extends ChangeNotifier {
     required CatalogRepository catalogRepository,
     required ReportDraftService draftService,
     Stream<SyncEngineState>? catalogSyncStates,
+    SyncStatusController? syncStatus,
+    DateTime Function()? now,
   })  : _catalogRepository = catalogRepository,
-        _draftService = draftService {
+        _draftService = draftService,
+        _syncStatus = syncStatus,
+        _now = now ?? DateTime.now {
+    _syncStatus?.addListener(_onQueueChanged);
     loadHotels();
     // La bajada de catálogos corre dentro del ciclo del motor (SYNC-28): si
     // termina con la lista abierta (un hotel recién asignado, una baja), se
@@ -37,6 +44,15 @@ class HotelsListViewModel extends ChangeNotifier {
 
   final CatalogRepository _catalogRepository;
   final ReportDraftService _draftService;
+
+  /// El estado de la cola de envío (SYNC-32). Sin él, el hotel no sabe si algún
+  /// reporte necesita atención.
+  final SyncStatusController? _syncStatus;
+  final DateTime Function() _now;
+
+  void _onQueueChanged() {
+    if (!_disposed) notifyListeners();
+  }
 
   HotelsState _state = HotelsState.initial;
   String? _loadingPhase;
@@ -92,6 +108,20 @@ class HotelsListViewModel extends ChangeNotifier {
   /// Cantidad de reportes completados por cuenta.
   int completedCountByCuenta(String cuentaId) {
     return _completedCountByCuenta[cuentaId] ?? 0;
+  }
+
+  /// Cuántas piscinas del hotel tienen hoy un reporte cuyo envío «Necesita
+  /// atención». Con alguna, la tarjeta del hotel no dice «todo completado»
+  /// (mobile#125).
+  int needsAttentionCountByCuenta(String cuentaId) {
+    return poolsNeedingAttentionToday(
+      _syncStatus?.overview,
+      [
+        for (final p in _piscinas)
+          if (p.cuentaId == cuentaId) p.id,
+      ],
+      _now(),
+    );
   }
 
   /// Si una cuenta tiene drafts en progreso.
@@ -233,6 +263,7 @@ class HotelsListViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _syncStatus?.removeListener(_onQueueChanged);
     unawaited(_catalogSyncSub?.cancel());
     super.dispose();
   }

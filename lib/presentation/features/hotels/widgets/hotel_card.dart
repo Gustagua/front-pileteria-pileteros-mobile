@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 
+import '../../sync/sync_texts.dart';
+
 /// Card de hotel (similar a legacy).
 class HotelCard extends StatelessWidget {
   const HotelCard({
@@ -11,6 +13,7 @@ class HotelCard extends StatelessWidget {
     required this.onTap,
     this.inProgressCount = 0,
     this.completedCount = 0,
+    this.needsAttentionCount = 0,
     this.hasActiveSession = false,
   });
 
@@ -18,6 +21,11 @@ class HotelCard extends StatelessWidget {
   final int piscinasCount;
   final int inProgressCount;
   final int completedCount;
+
+  /// Piscinas del hotel cuyo reporte de hoy tiene el envío en «Necesita
+  /// atención». Con alguna, en lugar del tilde de «todo completado» va ese
+  /// mismo estado, igual que en la lista de piscinas (mobile#125).
+  final int needsAttentionCount;
   final bool hasActiveSession;
   final VoidCallback onTap;
 
@@ -153,10 +161,17 @@ class HotelCard extends StatelessWidget {
 
           // Badge de estado en esquina superior derecha
           if (inProgressCount > 0 || completedCount > 0 || hasActiveSession)
+            // Con `left` y `right` la insignia tiene el ancho de la tarjeta como
+            // tope: con texto grande «Necesita atención» baja de renglón en vez
+            // de salirse.
             Positioned(
               top: 8,
+              left: 8,
               right: 8,
-              child: _buildStatusBadge(context, theme),
+              child: Align(
+                alignment: Alignment.topRight,
+                child: _buildStatusBadge(context, theme),
+              ),
             ),
         ],
       ),
@@ -200,6 +215,14 @@ class HotelCard extends StatelessWidget {
           ],
         ),
       );
+    }
+
+    // Todos cargados, pero un envío necesita atención: no hay tilde, va el
+    // mismo estado que muestra la piscina.
+    if (completedCount == piscinasCount &&
+        completedCount > 0 &&
+        needsAttentionCount > 0) {
+      return _buildNeedsAttentionBadge(theme);
     }
 
     // Si todos completados, mostrar tilde verde
@@ -259,6 +282,49 @@ class HotelCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// «Necesita atención» con su ícono y en negrita, en el color de error: el
+  /// estado no depende solo del color.
+  Widget _buildNeedsAttentionBadge(ThemeData theme) {
+    final color = theme.colorScheme.error;
+    return Semantics(
+      container: true,
+      label: 'Estado del envío: $kSyncStatusNeedsAttention',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.5)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.1),
+              blurRadius: 4,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.error_outline, size: 14, color: color),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                kSyncStatusNeedsAttention,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
