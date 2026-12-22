@@ -73,6 +73,15 @@ String syncSentMissingPhotosLabel(int missing) =>
     missing == 1 ? 'Enviado, falta 1 foto' : 'Enviado, faltan $missing fotos';
 
 // ---------------------------------------------------------------------------
+// Detalle de un reporte (mobile#140)
+// ---------------------------------------------------------------------------
+
+/// «1 foto todavía no se envió» / «3 fotos todavía no se enviaron».
+String syncUnsentPhotosLabel(int count) => count == 1
+    ? '1 foto todavía no se envió'
+    : '$count fotos todavía no se enviaron';
+
+// ---------------------------------------------------------------------------
 // Pantalla
 // ---------------------------------------------------------------------------
 
