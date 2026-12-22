@@ -66,7 +66,7 @@ class UploadProgress {
     if (total == 0) {
       return UploadNotificationContent(
         title: title,
-        body: 'Enviando los datos',
+        body: 'Enviando datos…',
       );
     }
 

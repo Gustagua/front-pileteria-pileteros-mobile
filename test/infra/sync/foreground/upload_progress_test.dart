@@ -41,7 +41,7 @@ void main() {
     test('solo datos (sin fotos): sin barra medible', () {
       final c = const UploadProgress(reportLabel: 'Pileta Sur').toContent();
       expect(c.title, 'Enviando reporte de Pileta Sur');
-      expect(c.body, 'Enviando los datos');
+      expect(c.body, 'Enviando datos…');
       expect(c.percent, isNull);
     });
 

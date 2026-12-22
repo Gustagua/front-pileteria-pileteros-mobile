@@ -695,6 +695,7 @@ final class SyncEngine {
         pendingJobs: _counts.pending,
         invalidJobs: _counts.invalid,
         pendingBytes: _counts.pendingBytesLeft(_active),
+        pendingPhotos: _counts.pendingPhotos,
         active: _active,
         lastFullSyncAt: _lastFullSyncAt,
         photosWaitForWifi: _counts.photosWaitForWifi,
@@ -856,6 +857,7 @@ final class SyncEngine {
       pending: pending,
       invalid: invalid,
       pendingBytes: pendingBytes,
+      pendingPhotos: pendingPhotos,
       photosWaitForWifi: photosWait,
     );
     if (cycleFinished && pending == 0) _lastFullSyncAt = _clock.now();
@@ -879,6 +881,7 @@ final class SyncEngine {
       pendingJobs: pending,
       invalidJobs: invalid,
       pendingBytes: _counts.pendingBytesLeft(syncing ? _active : null),
+      pendingPhotos: pendingPhotos,
       active: syncing ? _active : null,
       lastFullSyncAt: _lastFullSyncAt,
       waitingUntil: phase == SyncPhase.waiting ? throttledUntil : null,
@@ -893,6 +896,7 @@ final class _QueueCounts {
     this.pending = 0,
     this.invalid = 0,
     this.pendingBytes = 0,
+    this.pendingPhotos = 0,
     this.photosWaitForWifi = false,
   });
 
@@ -902,6 +906,9 @@ final class _QueueCounts {
   /// Lo que pesan las fotos que faltan, **enteras** (la que está subiendo
   /// incluida).
   final int pendingBytes;
+
+  /// Cuántas fotos faltan (la que está subiendo incluida).
+  final int pendingPhotos;
 
   /// Hay fotos pendientes y la política las deja esperando.
   final bool photosWaitForWifi;

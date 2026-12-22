@@ -308,6 +308,7 @@ final class PhotoUploadTransport implements JobTransport {
         pendingJobs: current.pendingJobs,
         invalidJobs: current.invalidJobs,
         pendingBytes: current.pendingBytes,
+        pendingPhotos: current.pendingPhotos,
         active: active,
         lastFullSyncAt: current.lastFullSyncAt,
       ),

@@ -114,9 +114,12 @@ SyncProgress _syncing({
   JobType? type = JobType.photo,
   int sent = 0,
   int total = 0,
+  int? photos,
 }) => SyncProgress(
   phase: SyncPhase.syncing,
   pendingJobs: pending,
+  // Por defecto, todo lo pendiente son fotos.
+  pendingPhotos: photos ?? pending,
   active: type == null
       ? null
       : ActiveTransfer(
@@ -211,11 +214,86 @@ void main() {
       expect(bridge.isServiceRunning.value, isTrue);
     });
 
-    test('un dato (no una foto) dice «Enviando los datos»', () async {
+    test('un dato (no una foto) dice «Enviando datos…»', () async {
       await publish(_syncing(pending: 2, type: JobType.report));
 
-      expect(gateway.shown.single.body, 'Enviando los datos');
+      expect(gateway.shown.single.body, 'Enviando datos…');
       expect(gateway.shown.single.percent, isNull);
+    });
+
+    test('cuenta solo fotos: los datos pendientes no suman al total', () async {
+      // 1 reporte + 3 fotos pendientes: 4 trabajos, 3 fotos.
+      await publish(_syncing(pending: 4, photos: 3, sent: 0, total: 10));
+
+      expect(gateway.shown.single.body, 'Foto 1 de 3');
+    });
+
+    test('mientras sube el dato de una tanda con fotos dice «Enviando datos…» '
+        'y después cuenta las fotos', () async {
+      await publish(_syncing(pending: 4, photos: 3, type: JobType.report));
+      await publish(_syncing(pending: 3, photos: 3, total: 10));
+      await publish(_syncing(pending: 2, photos: 2, total: 10));
+
+      expect(gateway.shown.map((c) => c.body), [
+        'Enviando datos…',
+        'Foto 1 de 3',
+        'Foto 2 de 3',
+      ]);
+    });
+
+    test('una tanda sin fotos (visita y producto) no habla de fotos', () async {
+      await publish(_syncing(pending: 2, photos: 0, type: JobType.visitEntry));
+      await publish(_syncing(pending: 1, photos: 0, type: JobType.product));
+
+      expect(gateway.shown.map((c) => c.body), everyElement('Enviando datos…'));
+      expect(gateway.shown.map((c) => c.percent), everyElement(isNull));
+    });
+
+    test('si entra una foto a mitad de la tanda el total crece y el número no '
+        'retrocede', () async {
+      await publish(_syncing(pending: 3, total: 10));
+      await publish(_syncing(pending: 2, total: 10));
+      // Mientras sube la segunda se guarda otro reporte con una foto.
+      await publish(_syncing(pending: 3, sent: 5, total: 10));
+      await publish(_syncing(pending: 2, total: 10));
+      await publish(_syncing(pending: 1, total: 10));
+
+      expect(gateway.shown.map((c) => c.body), [
+        'Foto 1 de 3',
+        'Foto 2 de 3',
+        'Foto 2 de 4',
+        'Foto 3 de 4',
+        'Foto 4 de 4',
+      ]);
+    });
+
+    test('al encolar entre dos fotos (sin transferencia) tampoco retrocede', () async {
+      await publish(_syncing(pending: 2, total: 10));
+      // La primera terminó: entre trabajos no hay transferencia y entra otra.
+      await publish(_syncing(pending: 1, type: null));
+      await publish(_syncing(pending: 2, type: null));
+      await publish(_syncing(pending: 2, total: 10));
+
+      expect(gateway.shown.map((c) => c.body), ['Foto 1 de 2', 'Foto 2 de 3']);
+    });
+
+    test('una tanda nueva, después de apagarse, vuelve a «Foto 1»', () async {
+      await publish(_syncing(pending: 2, total: 10));
+      await publish(_syncing(pending: 1, total: 10));
+      await publish(_idle);
+      await publish(_syncing(pending: 2, total: 10));
+
+      expect(gateway.shown.map((c) => c.body), [
+        'Foto 1 de 2',
+        'Foto 2 de 2',
+        'Foto 1 de 2',
+      ]);
+    });
+
+    test('un aviso que no cuenta la foto que viaja no deja «0 de 0»', () async {
+      await publish(_syncing(pending: 1, photos: 0, total: 10));
+
+      expect(gateway.shown.single.body, 'Foto 1 de 1');
     });
 
     test('actualiza con cada foto y el avance de la foto', () async {
