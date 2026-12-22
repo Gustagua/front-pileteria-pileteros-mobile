@@ -1,393 +1,111 @@
 # GPG Mobile - Pipeline de Reportes
 
-> **Obsoleto (SYNC-40, mobile#44).** Este documento describe la cola vieja y el worker de Workmanager, que ya se retiraron: hoy la cola es una sola, la del motor de sincronización ([`cableado-del-motor.md`](./cableado-del-motor.md), [`almacen-hive.md`](./almacen-hive.md), [`subidor-de-fotos.md`](./subidor-de-fotos.md)). Se conserva por su historia; su reescritura es SYNC-45.
-
-> **Versión**: 2.0 (Consolidación WorkManager)
-> **Última actualización**: 25/01/2026
-
-Pipeline completo para el ciclo de vida de un reporte: draft → cola → upload → submit → disponibilidad remota.
-
-> **Importante**: El procesamiento de cola se maneja EXCLUSIVAMENTE por WorkManager
-> (`BackgroundSyncService`), eliminando race conditions y permitiendo uploads con app cerrada.
-> Ver [upload-system.md](upload-system.md) para detalles de implementación.
+El ciclo de vida de un reporte: borrador → encolado → envío por el motor → confirmación → limpieza. La subida la hace el motor de sincronización con la app abierta ([`upload-system.md`](./upload-system.md)); acá se cuenta el recorrido del reporte y lo que lo rodea. El detalle del encolado, la reconciliación y la limpieza está en [`cambio-de-via-reportes.md`](./cambio-de-via-reportes.md).
 
 ---
 
-## 1. Representaciones del Reporte
+## 1. Dónde vive un reporte en cada etapa
 
-El reporte tiene múltiples representaciones según su estado:
+| Etapa | Qué es | Dónde | Quién lo toca |
+|---|---|---|---|
+| Borrador | `ReportDraftModel`: mediciones, tareas, productos, observación y rutas de las fotos | box `report_drafts_box` (Hive) | el formulario, con autoguardado a los 800 ms de cada cambio |
+| Trabajos | un `SyncJob` `report` y uno `photo` por foto | box `sync_jobs_box` (`HiveJobStore`) | el encolado y el motor |
+| Marcas | `report_enqueued_<id>`, `report_<id>`, `report_discarded_<id>` | box `mappings` | encolado, limpieza del ciclo y descarte |
+| Servidor | el reporte y sus fotos | Postgres (`pileteria`) y el almacenamiento de fotos, detrás de Supabase | `submit_reporte_v2` y `sign-upload` |
+| Listados | los reportes ya enviados se leen siempre del servidor (RF5, sin caché persistente) | remoto | `ReportsListViewModel` |
 
-| Tipo | Descripción | Mutabilidad | Almacenamiento |
-|------|-------------|-------------|----------------|
-| `ReportDraft` | Estado offline, en progreso | Mutable | Hive cifrado |
-| `ReportUploadPayload` | Snapshot final para envío | Inmutable | Cola Hive (serializado) |
-| `QueueItem` | Estado en cola de subida | Mutable | Hive cifrado |
-| `ReportSummary` | Versión ligera para listados | Inmutable | Solo remoto (RF5) |
-| `ReportDetailRaw` | DTO remoto completo | Inmutable | Temporal |
-| `ReportDetail` | Raw + catálogos resueltos | Inmutable | LRU cache |
-
----
-
-## 2. Arquitectura de Upload
-
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                    PROCESADOR ÚNICO: WorkManager                         │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  BackgroundSyncService                                                   │
-│  ├── _callbackDispatcher()      → Entry point del isolate              │
-│  ├── _processReportUploadTask() → Procesa cola completa                │
-│  ├── _processItem()             → Procesa un item individual           │
-│  └── _processDraftCleanupTask() → Limpieza diaria de drafts            │
-│                                                                          │
-│  Módulos auxiliares:                                                     │
-│  ├── ImageUploader              → Subida con clasificación de errores  │
-│  ├── ConnectivityWaiter         → Espera conexión con backoff          │
-│  └── _WorkerNotifications       → Notificaciones desde isolate         │
-│                                                                          │
-│  QueueRepository (NO procesa, solo encola)                              │
-│  ├── enqueue()                  → Serializa draft + agenda WorkManager │
-│  ├── retry()                    → Reagenda procesamiento               │
-│  └── getQueueItems()            → Solo consultas                       │
-│                                                                          │
-└─────────────────────────────────────────────────────────────────────────┘
-```
+Los boxes de Hive **no están cifrados**: ver [`offline-storage.md`](./offline-storage.md). Los reportes que todavía solo están en el teléfono aparecen arriba de los del servidor, armados desde su trabajo, con su estado real ([`pantalla-sincronizacion.md`](./pantalla-sincronizacion.md)).
 
 ---
 
-## 3. Flujo Draft → Submit
+## 2. Flujo
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│                           FLUJO DE CREACIÓN                               │
-├──────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  ┌─────────┐   ┌─────────────┐   ┌──────────────┐   ┌────────────────┐  │
-│  │  UI     │──►│ CreateDraft │──►│ UpdateDraft  │──►│ FinalizeDraft  │  │
-│  │  Form   │   │  UseCase    │   │  UseCase     │   │  UseCase       │  │
-│  └─────────┘   └─────────────┘   └──────────────┘   └───────┬────────┘  │
-│                                                              │           │
-│                                                              ▼           │
-│                                                    ┌─────────────────┐   │
-│                                                    │ Validar         │   │
-│                                                    │ → status=complete│   │
-│                                                    │ → Enqueue       │   │
-│                                                    └────────┬────────┘   │
-│                                                              │           │
-└──────────────────────────────────────────────────────────────┼───────────┘
-                                                               │
-                            scheduleImmediateSync()            │
-                                                               ▼
-┌──────────────────────────────────────────────────────────────────────────┐
-│                      FLUJO DE SUBIDA (WorkManager - Isolate)             │
-├──────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  ┌─────────┐   ┌─────────────┐   ┌──────────────┐   ┌────────────────┐  │
-│  │ Wait    │──►│ Upload      │──►│ Submit via   │──►│ Mark Done +    │  │
-│  │ Connect │   │ Images (R2) │   │ RPC atómica  │   │ Delete Images  │  │
-│  └─────────┘   └─────────────┘   └──────────────┘   └────────────────┘  │
-│       │               │                                      │           │
-│       │ Timeout       │ Error transitorio                    │           │
-│       ▼               ▼                                      ▼           │
-│  ┌─────────┐   ┌─────────────┐                      ┌────────────────┐  │
-│  │ return  │   │ status=     │                      │ Notificación:  │  │
-│  │ false   │   │ retrying    │                      │ "X enviados"   │  │
-│  └─────────┘   └─────────────┘                      └────────────────┘  │
-│       │                                                                  │
-│       └────► WorkManager reintenta automáticamente                      │
-│                                                                          │
-└──────────────────────────────────────────────────────────────────────────┘
+Formulario ──► borrador (report_drafts_box, con dueño)
+                  │  «Enviar»
+                  ▼
+        ReportRepositoryImpl.submitReporte
+                  │  enqueueThenMarkComplete
+                  ▼
+   JobQueueRepository.enqueue ── ReportJobEnqueuer ──► 1 trabajo report + N trabajos photo
+                  │              (una sola escritura, ids derivados del borrador)    │
+                  │                                                                  ▼
+                  │                                                    sync_jobs_box (JobStore)
+                  ▼                                                                  │
+   marca report_enqueued_<id>                                                        │ disparo: jobEnqueued
+   borrador ► status = complete                                                      ▼
+                                                                          SyncEngine (un ciclo a la vez)
+                                                                                     │
+                       carril de datos: submit_reporte_v2 ◄──────────────────────────┤
+                       carril de fotos: sign-upload v3 (firmar, PUT, confirmar) ◄────┘
+                                                                                     │
+                   reporte y todas sus fotos `done` ──► limpieza del ciclo ──► marca report_<id>
 ```
+
+1. **Borrador.** El piletero completa el reporte de a poco. `DraftStatus`: `empty` (recién creado), `inProgress` (con datos) y `complete` (enviado a la cola). Cada borrador tiene **dueño** (`ownerId`): solo ese usuario lo ve, lo edita y lo envía ([`borradores-con-dueno.md`](./borradores-con-dueno.md)). Si el box de borradores no abre, nunca se borra: se aparta una copia y Home avisa (`openBoxPreservingCorrupt`, `drafts_recovery_notice.dart`).
+2. **Enviar.** `enqueueThenMarkComplete` (`lib/data/services/report_submission.dart`) **primero guarda los trabajos y recién después marca el borrador** como `complete`. Si encolar falla, el borrador queda como estaba y el formulario dice «No se pudo preparar el envío del reporte. Tu borrador sigue guardado: intentá enviarlo de nuevo.». Si la app muere entre los dos pasos, reintentar es seguro: los ids salen del borrador y encolar dos veces deja los mismos trabajos.
+3. **Fotos sin archivo.** Si una foto del borrador ya no está (o está vacía), el envío se frena y se le pregunta al piletero: «Volver a sacarla» o «Enviar sin esa foto» (esta última la descarta con constancia: el supervisor ve «1 foto no se pudo enviar»).
+4. **Envío.** El motor saca primero el reporte (carril de datos) y después sus fotos (cada foto espera a su reporte con `dependsOn`). Si el reporte es rechazado, sus fotos esperan; una foto rechazada no frena al reporte.
+5. **Confirmación.** Cuando el reporte y todas sus fotos están `done`, la limpieza del ciclo deja la marca `report_<id>` con el id del servidor.
 
 ---
 
-## 4. Estados del Draft
+## 3. Los trabajos de un reporte
 
-```dart
-enum DraftStatus {
-  empty,       // Recién creado, sin datos
-  inProgress,  // Editando, tiene datos
-  complete,    // Validado, listo para encolar / encolado
-  @Deprecated('Use complete instead')
-  submitted,   // Mantenido para compatibilidad Hive
-}
-```
+| | Reporte | Foto |
+|---|---|---|
+| `id` | la clave local del borrador (`<piscina>_<ms>`): es el `client_local_id` | UUID v5 de `<id del reporte>/<ruta relativa>` |
+| Carril | datos | fotos |
+| `group` | el id del reporte | el id del reporte |
+| `dependsOn` | nada | el reporte |
+| `ownerId` | el usuario de la sesión | ídem |
+| `payload` | los parámetros `p_*` de `pileteria.submit_reporte_v2`; la hora (`p_realizado_en`) en UTC con zona; `p_fotos` = ids de sus fotos | `PhotoJobPayload`: `fotoId`, `reporteLocalId`, `ruta` relativa a la carpeta de documentos, `bytes`, `tipo` |
 
-> **Cambio v2.0**: El draft pasa a `complete` al encolar (no `submitted`).
-> El estado de envío real se maneja en `QueueItemStatus`, no en el draft.
+Estados de un trabajo (`JobState`): `pending`, `inFlight`, `done` e `invalid`. «Esperar a otro» es un `pending` con dependencias sin cumplir. El estado de un reporte que ve el piletero combina el de sus trabajos: «En el teléfono», «Enviando», «Enviado, faltan 2 fotos», «Necesita atención». Detalle del modelo: [`queue-architecture.md`](./queue-architecture.md).
 
----
-
-## 5. Estados del QueueItem
-
-```dart
-enum QueueItemStatus {
-  pending,     // En cola, esperando procesamiento
-  uploading,   // Subiendo ahora mismo (imágenes o reporte)
-  retrying,    // Falló, esperando próximo intento (nextRetryAt)
-  completed,   // Subido exitosamente
-  failed,      // Falló permanentemente (error definitivo o max retries)
-}
-```
+El reporte **no espera a que las fotos estén subidas**: declara sus ids y el servidor responde el estado de cada una (`vinculada`, `pendiente`, `faltante`, `descartada`). La web de supervisores muestra «faltan N fotos» mientras haya pendientes. El orden «primero el reporte» es ADR-006.
 
 ---
 
-## 6. Estructura Hive
+## 4. Idempotencia y fallas
 
-### Box: `report_drafts_box` (cifrada)
+- **Idempotencia** por `client_local_id` (por piletero): repetir el envío devuelve el mismo reporte. Las fotos tienen su propia clave (`foto_id`) y el servidor arma siempre la misma clave de objeto. Ver [`retry-system.md`](./retry-system.md).
+- **Sin red, 5xx, tiempo agotado, conflicto de la base**: el reporte queda pendiente y reintenta con espera creciente, sin límite de intentos.
+- **Rechazo definitivo** (`pileta_no_asignada`, `producto_inexistente`, `tarea_inexistente`, `dato_repetido`, `valor_fuera_de_rango`): queda `invalid`, visible, con «Reintentar» y «Descartar».
+- **Sesión vencida o de otro usuario**: nada se envía a nombre de otro. Cerrar sesión se bloquea mientras haya algo sin enviar ([`cierre-de-sesion.md`](./cierre-de-sesion.md)).
+- **Reconciliación** (`ReportReconciler`, al arrancar con sesión y al iniciarla): si hay trabajo y el borrador no está marcado, completa la marca; si el borrador está marcado y falta el trabajo (el box del almacén se apartó), lo vuelve a encolar, solo si **este usuario lo encoló**, no está confirmado y no fue descartado.
 
-```dart
-class ReportDraftModel {
-  final String localId;
-  final DraftStatus status;
-  final String piscinaId;
-  final String cuentaId;
-  final List<DraftMedicionItem> mediciones;
-  final List<DraftTareaItem> tareas;
-  final List<DraftProductoItem> productos;
-  final List<String> fotosPaths;    // Paths locales
-  final String? observacionGeneral;
-  final DateTime createdAt;
-  final DateTime updatedAt;
-}
-```
+### Las tres marcas (box `mappings`)
 
-> **Nota**: `pileteroId` no se almacena. Se establece en servidor via `auth.uid()`.
-
-### Box: `report_queue_modular_box` (cifrada)
-
-```dart
-class ReportQueueItem {
-  final String id;               // 'queue_<timestamp>'
-  final String localId;          // ID del reporte local
-  final String payload;          // JSON serializado de ReportUploadPayload
-  final QueueStatus status;
-  final int retryCount;
-  final int maxRetries;          // Default: 10
-  final DateTime? nextRetryAt;   // Para status=retrying
-  final DateTime? lastAttemptAt;
-  final String? errorMessage;
-  final String? remoteId;        // ID del servidor cuando completed
-  final DateTime createdAt;
-}
-```
+| Marca | La escribe | Significa |
+|---|---|---|
+| `report_enqueued_<id>` | `JobQueueRepository.enqueue`, después de guardar los trabajos | este usuario lo encoló con el motor |
+| `report_<id>` | la limpieza del ciclo | el servidor lo confirmó, con todas sus fotos |
+| `report_discarded_<id>` | el almacén, al descartar el trabajo del reporte | el piletero lo descartó: no se vuelve a encolar |
 
 ---
 
-## 7. Serialización del Payload
+## 5. Limpieza (`ReportHousekeepingTask`)
 
-Al encolar, el draft se serializa completamente en el `QueueItem.payload`:
+Corre dentro del ciclo del motor, después de subir bien, a lo sumo cada 15 min (o ya, si el piletero pide sincronizar o inicia sesión). En este orden:
 
-```dart
-class ReportUploadPayload {
-  final String localId;
-  final String piscinaId;
-  final String cuentaId;
-  final DateTime fechaVisita;
-  final List<PayloadMedicion> mediciones;
-  final List<PayloadTarea> tareas;
-  final List<PayloadProducto> productos;
-  final List<String> fotosPaths;    // Paths locales (se subirán a R2)
-  final String? observacionGeneral;
-  final String? estadoPiscina;
+1. Deja la marca `report_<id>` de los reportes confirmados con todas sus fotos.
+2. **Barre las fotos** del teléfono: solo las que el servidor informó `vinculada` hace **más de 72 h** y que ningún borrador ni trabajo nombra ([`limpieza-de-fotos.md`](./limpieza-de-fotos.md)). No corre si el almacén se abrió dañado.
+3. **Purga** los trabajos hechos hace más de **7 días**.
+4. **Limpia los borradores** de más de 7 días: los `empty` siempre, y los `complete` solo si su reporte está confirmado (`report_<id>`) o el piletero lo descartó. Un borrador `complete` sin confirmación se conserva.
 
-  String serialize() => jsonEncode(toJson());
-  static ReportUploadPayload deserialize(String json) => ...;
-}
-```
-
-> **Importante**: El payload es INMUTABLE una vez serializado. El worker
-> deserializa y procesa sin depender del draft original.
+Un paso que falla no impide los demás ni corta el ciclo. Lo que antes hacía una tarea de fondo en otro proceso ahora corre en el proceso principal.
 
 ---
 
-## 8. Reintentos y Backoff
+## 6. Métricas
 
-## 8. Reintentos y Backoff
-
-### Política de Reintentos (Report Submissions)
-
-```dart
-// Backoff para submit de reportes (en BackgroundSyncService)
-const _retryDelays = [30, 60, 120, 240, 300]; // segundos
-
-Duration _getRetryDelay(int retryCount) {
-  if (retryCount >= _retryDelays.length) {
-    return Duration(seconds: _retryDelays.last); // cap 5 min
-  }
-  return Duration(seconds: _retryDelays[retryCount]);
-}
-```
-
-### Espera de Conectividad (ConnectivityWaiter)
-
-```dart
-// Backoff para esperar conexión
-const baseDelay = Duration(seconds: 10);
-const maxDelay = Duration(seconds: 60);
-const multiplier = 1.5;
-const jitterPercent = 0.3;  // ±30%
-const timeout = Duration(minutes: 5);
-```
-
-### Clasificación de Errores
-
-| Error | Clasificación | Acción |
-|-------|---------------|--------|
-| Sin conexión | `TransientError` | WorkManager reintenta |
-| Timeout conexión | `TransientError` | WorkManager reintenta |
-| 401 Unauthorized | `AuthFailure` | Refresh JWT, reintentar |
-| 409 Conflict | **Éxito** | Idempotente: ya existe |
-| 400 Bad Request | `PermanentError` | Marcar failed |
-| 5xx Server Error | `TransientError` | Retry con backoff |
-
-### Errores de Imágenes (ImageUploader)
-
-> **Regla superada (20/12/2026)**: «error permanente = saltar la imagen y seguir» ya no es la regla. Una foto nunca se omite en silencio: queda **inválida y visible**, con su reporte en «necesita atención», y el piletero puede volver a sacarla o **descartarla con constancia**. Ver `docs-organizacion` (`docs/decisiones/ADR-006` punto 6, `ADR-007` y `docs/contrato-sync.md`) y [upload-system.md](upload-system.md#41-clasificación-de-errores). La tabla describe lo que hace hoy el código; el motor nuevo ([#31](http://localhost:3000/Gustagua/front-pileteria-pileteros-mobile/issues/31)) lo reemplaza.
-
-| Error | Clasificación | Acción |
-|-------|---------------|--------|
-| Archivo no existe | `Permanent` | Hoy: skip imagen, continuar (superado) |
-| Archivo corrupto/vacío | `Permanent` | Hoy: skip imagen, continuar (superado) |
-| Network timeout | `Transient` | Abort ALL, retry todo |
-| Storage permission | `Permanent` | Hoy: skip imagen, continuar (superado) |
-| 5xx Server Error | `Transient` | Abort ALL, retry todo |
-
-> **Diferencia clave (hoy)**: Errores transitorios en imágenes abortan TODAS las
-> imágenes y reintentan. Errores permanentes solo saltan ESA imagen (regla
-> superada: ver la nota de arriba).
+El motor mide cuánto tarda en salir un reporte y cuánto en subir cada foto (`SyncMeasurementRecorder`, agrupado y enviado al reporte de errores): ver [`observabilidad.md`](./observabilidad.md), sección 9.
 
 ---
 
-## 9. Idempotencia
+## 7. Referencias
 
-Cada payload incluye `client_local_id` para garantizar idempotencia:
-
-```dart
-class ReportUploadPayload {
-  final String localId;  // UUID generado al crear draft (= client_local_id)
-  // ...
-}
-```
-
-La RPC `submit_reporte` en Supabase detecta duplicados:
-
-```sql
--- Primero busca existente
-SELECT idreporte INTO existing_id
-FROM pileteria.reportes
-WHERE client_local_id = p_client_local_id;
-
-IF existing_id IS NOT NULL THEN
-  -- Ya existe: retornar ID (409 Conflict en HTTP)
-  RETURN jsonb_build_object('idreporte', existing_id);
-END IF;
-```
-
-**En el cliente**, 409 se trata como éxito:
-```dart
-} on PostgrestException catch (e) {
-  if (e.code == '409') {
-    // Idempotente: ya se subió antes
-    final remoteId = e.details?['idreporte'];
-    await _markCompleted(item, remoteId);
-    return true;
-  }
-}
-```
-
----
-
-## 10. Configuración WorkManager
-
-```dart
-// En BackgroundSyncService.initialize()
-await Workmanager().initialize(
-  _callbackDispatcher,
-  isInDebugMode: kDebugMode,
-);
-
-// Tarea periódica (backup cada 15 min)
-await Workmanager().registerPeriodicTask(
-  taskNamePeriodic,           // 'periodic_report_upload'
-  taskNamePeriodic,
-  frequency: const Duration(minutes: 15),
-  constraints: Constraints(
-    networkType: NetworkType.connected,
-    requiresBatteryNotLow: true,
-  ),
-  backoffPolicy: BackoffPolicy.exponential,
-  initialDelay: const Duration(seconds: 30),
-);
-```
-
-**Tarea inmediata** (al encolar):
-```dart
-// En scheduleImmediateSync()
-await Workmanager().registerOneOffTask(
-  'immediate_upload_${DateTime.now().millisecondsSinceEpoch}',
-  taskNameOneOff,            // 'one_off_report_upload'
-  initialDelay: const Duration(seconds: 5),
-  constraints: Constraints(networkType: NetworkType.connected),
-  backoffPolicy: BackoffPolicy.exponential,
-);
-```
-
----
-
-## 11. Métricas del Pipeline
-
-| Métrica | Descripción | Umbral |
-|---------|-------------|--------|
-| `report_enqueue_total` | Reportes encolados | - |
-| `report_queue_length` | Tamaño actual de cola | Alerta si > 10 |
-| `report_upload_success_total` | Subidas exitosas | - |
-| `report_upload_retry_total{reason}` | Reintentos por motivo | - |
-| `report_submit_duration_ms` | Latencia de submit RPC | p95 < 5000ms |
-| `image_upload_duration_ms` | Latencia por imagen | p95 < 30000ms |
-| `draft_to_submit_latency_ms` | Tiempo finalizar → submit OK | - |
-
----
-
-## 12. Limpieza de Drafts
-
-Worker diario (`_processDraftCleanupTask`):
-
-```dart
-Future<bool> _processDraftCleanupTask() async {
-  final drafts = await draftRepo.getAll();
-  final now = DateTime.now();
-  
-  for (final draft in drafts) {
-    // Limpiar drafts completados con más de 24h
-    if (draft.status == DraftStatus.complete) {
-      // Verificar si está en cola como completed
-      final queueItem = await queueRepo.findByLocalId(draft.localId);
-      if (queueItem?.status == QueueItemStatus.completed &&
-          queueItem!.lastAttemptAt!.isBefore(now.subtract(Duration(hours: 24)))) {
-        await draftRepo.delete(draft.localId);
-        await queueRepo.delete(queueItem.id);
-      }
-    }
-    
-    // Limpiar drafts empty/inProgress con más de 30 días
-    if ((draft.status == DraftStatus.empty || 
-         draft.status == DraftStatus.inProgress) &&
-        draft.updatedAt.isBefore(now.subtract(Duration(days: 30)))) {
-      await draftRepo.delete(draft.localId);
-    }
-  }
-  
-  return true;
-}
-```
-
----
-
-## 13. Referencias
-
-- [upload-system.md](upload-system.md) - Implementación detallada del sistema
-- [retry-system.md](retry-system.md) - Sistema de reintentos y backoff
-- [offline-storage.md](offline-storage.md) - Almacenamiento local Hive
-      }
+- [`upload-system.md`](./upload-system.md), [`retry-system.md`](./retry-system.md), [`queue-architecture.md`](./queue-architecture.md)
+- [`cambio-de-via-reportes.md`](./cambio-de-via-reportes.md), [`subidor-de-fotos.md`](./subidor-de-fotos.md), [`almacen-hive.md`](./almacen-hive.md)
+- Contrato de sincronización y ADR-005, ADR-006 y ADR-007 en `docs-organizacion`; `docs/submit-reporte-v2.md` y `docs/sign-upload-v3.md` en `backend-supabase`.

@@ -70,7 +70,7 @@ Un archivo apartado avisa una sola vez. Las mismas entradas ilegibles (que queda
 `ReportHousekeepingTask` corre en el ciclo del motor, después de subir bien (a lo sumo cada 15 min, o ya si el piletero pide sincronizar o inicia sesión). En este orden:
 
 1. Deja constancia (`report_<id>`) de los reportes confirmados con todas sus fotos.
-2. **Barre las fotos** (`PhotoFileSweeper`, `docs/limpieza-de-fotos.md`): solo las vinculadas hace más de 72 h que ningún borrador, trabajo ni ítem de la cola vieja nombra. No corre si el almacén se abrió dañado o con entradas ilegibles (`hiveJobStoreSweepGate`).
+2. **Barre las fotos** (`PhotoFileSweeper`, `docs/limpieza-de-fotos.md`): solo las vinculadas hace más de 72 h que ningún borrador ni trabajo del motor nombra. No corre si el almacén se abrió dañado o con entradas ilegibles (`hiveJobStoreSweepGate`).
 3. **Purga** los trabajos hechos hace más de 7 días (más que las 72 h del barrido).
 4. **Limpia los borradores** de más de 7 días cuyo reporte llegó o fue descartado (`cleanupOldDrafts`; antes lo hacía una tarea de fondo en otro proceso).
 

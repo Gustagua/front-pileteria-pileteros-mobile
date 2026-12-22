@@ -1,386 +1,140 @@
-# Arquitectura de Colas - GPG Mobile
+# Arquitectura de la cola de sincronización - GPG Mobile
 
-> **Obsoleto (SYNC-40, mobile#44).** Este documento describe la cola vieja y el worker de Workmanager, que ya se retiraron: hoy la cola es una sola, la del motor de sincronización ([`cableado-del-motor.md`](./cableado-del-motor.md), [`almacen-hive.md`](./almacen-hive.md), [`subidor-de-fotos.md`](./subidor-de-fotos.md)). Se conserva por su historia; su reescritura es SYNC-45.
+La cola de subida es **una sola**, persistente, y la saca un motor que corre en el proceso principal con la app abierta (ADR-005). El motor es un paquete de Dart puro, `packages/sync_engine`, que no importa Flutter ni nada de la app (lo verifica `test/boundaries_test.dart`); la app lo arma con adaptadores reales en `lib/infra/sync/`. Esta es la vista de conjunto; la API del paquete está en `packages/sync_engine/README.md`.
 
-Sistema de colas modulares para sincronización offline-first.
+---
 
-## Visión General
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                          QUEUE SYSTEM                                        │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                              │
-│   ┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐      │
-│   │ QueueOrchestrator│────│ BaseQueueProcessor│────│ QueueRetryPolicy │      │
-│   │ (coordina todos) │    │ (lógica común)   │    │ (retry unificado)│      │
-│   └──────────────────┘    └──────────────────┘    └──────────────────┘      │
-│            │                       │                                         │
-│            │              ┌────────┴────────┐                               │
-│            │              ▼                 ▼                               │
-│            │    ┌────────────────┐ ┌────────────────┐                       │
-│            │    │VisitaProcessor │ │NotificationProc│ ... más processors    │
-│            │    │  (prioridad 2) │ │  (prioridad 10)│                       │
-│            │    └────────────────┘ └────────────────┘                       │
-│            │              │                 │                               │
-│            │              ▼                 ▼                               │
-│            │    ┌────────────────┐ ┌────────────────┐                       │
-│            │    │  Hive Box      │ │   Hive Box     │  Persistencia local   │
-│            │    │ (visitaQueue)  │ │ (notifRetry)   │                       │
-│            └────┴────────────────┴─┴────────────────┘                       │
-│                                                                              │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-## Componentes Principales
-
-### 1. QueueOrchestrator
-
-Coordina todos los processors registrados.
-
-```dart
-final orchestrator = QueueOrchestrator(logger: logger);
-
-// Registrar processors
-orchestrator.register(VisitaProcessor(supabase: client, logger: logger));
-orchestrator.register(NotificationProcessor(supabase: client, logger: logger));
-orchestrator.register(StockUsageProcessor(supabase: client, logger: logger));
-
-// Ejecutar procesamiento ordenado por prioridad
-await orchestrator.processAll();
-```
-
-**Características:**
-- Procesa colas por prioridad (menor número = mayor prioridad)
-- Mantiene estadísticas de procesamiento
-- Maneja errores por processor sin afectar otros
-
-### 2. BaseQueueProcessor<T>
-
-Clase base abstracta que implementa lógica común:
-
-```dart
-class MiProcessor extends BaseQueueProcessor<MiQueueItem> {
-  MiProcessor({required super.logger})
-      : super(
-          id: 'mi_processor',
-          priority: 5,
-          boxName: 'mi_queue_box',
-          hiveTypeId: 63,
-          retryPolicy: QueueRetryPolicy.standard, // opcional
-        );
-
-  @override
-  List<MiQueueItem> getPendingItems(Box<MiQueueItem> box) {
-    // Implementar filtrado de items pendientes
-  }
-
-  @override
-  Future<ProcessResult> processItem(MiQueueItem item) async {
-    try {
-      // Lógica de procesamiento
-      await markCompleted(item);
-      return const ProcessSuccess();
-    } catch (e) {
-      return handleException(item, e); // Usa política centralizada
-    }
-  }
-
-  @override
-  Future<void> updateItemStatus(MiQueueItem item, QueueStatus status, {...}) {
-    // Actualizar estado del item
-  }
-}
-```
-
-**Responsabilidades:**
-- Abrir/cerrar Hive boxes
-- Calcular backoff con jitter
-- Manejar excepciones con política centralizada
-- Marcar items como completados/fallidos
-
-### 3. QueueRetryPolicy
-
-Política de reintentos unificada para todas las colas.
-
-```dart
-// Presets disponibles
-QueueRetryPolicy.standard      // 5 reintentos, 30s base, 5min max
-QueueRetryPolicy.lowPriority   // 3 reintentos, 60s base (notificaciones)
-QueueRetryPolicy.critical      // 10 reintentos, 15s base (reportes)
-
-// Custom
-QueueRetryPolicy(
-  maxRetries: 7,
-  baseBackoffSeconds: 20,
-  maxBackoffSeconds: 600,
-  jitterFactor: 0.2,
-);
-```
-
-**Decisiones posibles:**
-
-| Decisión | Cuándo | Acción |
-|----------|--------|--------|
-| `QueueRetryAfter` | Error transitorio (red, 5xx) | Programar retry con backoff |
-| `QueueAbort` | Error permanente (400, 422, FK) | Marcar como failed, no reintentar |
-| `QueueTreatAsSuccess` | Duplicado (23505, 409) | Eliminar de cola, considerar éxito |
-| `QueueRefreshSession` | Token expirado (401) | Refrescar sesión y reintentar |
-
-**Clasificación de errores:**
+## 1. Visión general
 
 ```
-PostgrestException:
-  - 23505, 409     → TreatAsSuccess (duplicado)
-  - 23503          → Abort (FK violation)
-  - 400, 404, 422  → Abort (datos inválidos)
-  - 401, PGRST301  → RefreshSession
-  - 5xx            → Retry
-
-SocketException    → Retry (sin conexión)
-TimeoutException   → Retry
-StorageException   → Clasificación por statusCode
-AuthException      → RefreshSession o Abort
+┌───────────────────────────── app (lib/) ─────────────────────────────┐
+│ pantallas / repositorios                                              │
+│   │ encolan                      leen estado                          │
+│   ▼                                  ▲                                │
+│ enqueuers (infra/sync/jobs)      SyncStatusHub / SyncView             │
+│   │                                  ▲                                │
+│   ▼                                  │ SyncProgressPort               │
+│ SyncRuntime ── EnqueueNotifyingJobStore ─┐                            │
+└───────────────────────────────────────────┼───────────────────────────┘
+                                            ▼
+┌──────────────────────── packages/sync_engine ────────────────────────┐
+│  SyncEngine (un ciclo a la vez)                                       │
+│   ├─ JobStore ............ HiveJobStore (sync_jobs_box)               │
+│   ├─ JobTransport ........ RoutingJobTransport                        │
+│   │                         ├─ photo ► PhotoUploadTransport (sign-upload + PUT)
+│   │                         └─ resto ► SupabaseJobTransport (RPC pileteria.*)
+│   ├─ SessionPort ......... SupabaseSessionPort                        │
+│   ├─ ConnectivityPort .... PluginConnectivityPort (connectivity_plus) │
+│   ├─ SyncTriggerPort ..... BroadcastSyncTriggers                      │
+│   ├─ SyncProgressPort .... BroadcastSyncProgress                      │
+│   ├─ PhotoUploadPolicy ... WifiOnlyPhotoPolicy                        │
+│   └─ SyncCycleTask[] ..... catálogos, limpieza de reportes y fotos, medición
+└───────────────────────────────────────────────────────────────────────┘
 ```
 
-## Processors Implementados
+El motor **no conoce Supabase ni R2**: lo único que sabe de afuera son los puertos.
 
-| Processor | Prioridad | Hive TypeId | Propósito |
-|-----------|-----------|-------------|-----------|
-| ReportProcessor | 1 | 70 | Upload de reportes |
-| VisitaProcessor | 2 | 60 | Entradas/salidas de trabajo |
-| StockUsageProcessor | 3 | 61 | Uso de productos |
-| NotificationProcessor | 10 | 62 | Acciones de notificación (mark read, delete) |
+---
 
-## Modelo de Datos
+## 2. El trabajo (`SyncJob`)
 
-### QueueItemMixin
+Cada cosa que hay que subir es un trabajo. El modelo es fijo y los nombres persistidos (`wireName`) no cambian nunca.
 
-Todos los items de cola deben implementar este mixin:
-
-```dart
-mixin QueueItemMixin {
-  int get attemptCount;
-  DateTime? get nextRetryAt;
-  QueueStatus get status;
-  String? get lastError;
-}
-```
-
-### QueueStatus
-
-```dart
-enum QueueStatus {
-  pending,     // Esperando procesamiento
-  processing,  // En proceso
-  retrying,    // Esperando retry
-  completed,   // Éxito
-  failed,      // Error permanente
-}
-```
-
-### ProcessResult
-
-```dart
-sealed class ProcessResult {}
-
-class ProcessSuccess extends ProcessResult {
-  final bool alreadyExisted;  // true si era duplicado
-  final String? remoteId;
-}
-
-class ProcessRetry extends ProcessResult {
-  final String reason;
-  final DateTime nextRetryAt;
-  final int attemptCount;
-}
-
-class ProcessFailure extends ProcessResult {
-  final String reason;
-  final bool shouldNotify;  // Mostrar error al usuario
-}
-```
-
-## Hive TypeIds
-
-Rango reservado para colas: **60-69**
-
-| TypeId | Clase |
-|--------|-------|
-| 60 | VisitaQueueItem |
-| 61 | StockUsageQueueItem |
-| 62 | NotificationRetryItem |
-| 63-69 | Reservado para futuras colas |
-
-## Flujo de Procesamiento
+| Campo | Qué es |
+|---|---|
+| `id` | Lo genera el teléfono; es la clave de idempotencia: encolar dos veces el mismo id deja un solo trabajo |
+| `type` | `report`, `photo`, `product`, `visitEntry`, `visitExit` |
+| `lane` | `data` (llamadas chicas) o `photos`; por defecto el del tipo |
+| `ownerId` | Usuario que lo creó: solo él lo envía |
+| `sequence` | Orden de salida; la asigna el almacén, solo crece y no depende del reloj |
+| `dependsOn` | Ids que tienen que estar `done` antes; se declaran al encolar |
+| `state` | `pending`, `inFlight`, `done`, `invalid` |
+| `attempts`, `nextAttemptAt` | Para espaciar y avisar; nunca para abandonar |
+| `group`, `payload`, `lastError`, `result`, fechas | Mostrar en conjunto, el comando en JSON, el último error, lo que devolvió el servidor |
 
 ```
-1. Item creado → status: pending
-                    ↓
-2. processItem()   → status: processing
-                    ↓
-              ┌─────┴─────┐
-              │ ¿Éxito?   │
-              └─────┬─────┘
-           Sí       │       No
-           ↓        │        ↓
-3a. markCompleted() │   3b. handleException()
-    status: completed    ↓
-                    ┌────────────────────────────────┐
-                    │ QueueRetryDecision             │
-                    ├────────────────────────────────┤
-                    │ retryAfter → status: retrying  │
-                    │ abort → status: failed         │
-                    │ treatAsSuccess → delete item   │
-                    │ refreshSession → retry after 5s│
-                    └────────────────────────────────┘
+              encolar
+                 │
+                 ▼
+   ┌────────► pending ──── claimReady ────► inFlight ──┬── JobDone ──────► done ──► (purga a los 7 días)
+   │             ▲                                     │
+   │             └──── JobRetry / JobNeedsSession ◄────┤
+   │                    (espera, sin abandono)         └── JobInvalid ───► invalid ──► «Reintentar» (requeue)
+   └──────────── requeue                                                        └──► «Descartar» (arrastra a sus dependientes)
 ```
 
-## Backoff Exponencial
+Un `invalid` deja esperando solo a sus dependientes. La falla pasajera, la clasificación y los tiempos están en [`retry-system.md`](./retry-system.md).
 
-Fórmula con jitter:
+---
 
-```
-baseDelay = baseBackoffSeconds × 2^attemptCount
-jitteredDelay = baseDelay × (1 - jitterFactor × random)
-finalDelay = clamp(jitteredDelay, 30, maxBackoffSeconds)
-```
+## 3. Los puertos y sus adaptadores reales
 
-**Ejemplo con policy.standard:**
+| Puerto (paquete) | Qué hace | Adaptador real | Doble para tests |
+|---|---|---|---|
+| `JobStore` | La cola persistente | `HiveJobStore` (`lib/infra/sync/store/`, [`almacen-hive.md`](./almacen-hive.md)) | `InMemoryJobStore` |
+| `JobTransport` | Envía un trabajo y devuelve un `JobResult` ya clasificado | `RoutingJobTransport` → `SupabaseJobTransport` y `PhotoUploadTransport` (`lib/infra/sync/adapters/`) | `FakeJobTransport` |
+| `SessionPort` | Usuario actual y cambios | `SupabaseSessionPort` | `FakeSession` |
+| `ConnectivityPort` | Si hay red y de qué tipo | `PluginConnectivityPort` | `FakeConnectivity` |
+| `SyncTriggerPort` | Disparadores | `BroadcastSyncTriggers` | `InMemorySyncTriggers` |
+| `SyncProgressPort` | Avisos de avance | `BroadcastSyncProgress` | `InMemorySyncProgress` |
+| `PhotoUploadPolicy` | ¿Pueden salir fotos ahora? | `WifiOnlyPhotoPolicy` ([`fotos-solo-wifi.md`](./fotos-solo-wifi.md)) | `FakePhotoUploadPolicy` |
+| `SyncCycleTask` | Algo que se hace al cerrar un ciclo | `CatalogDownloadTask`, `ReportHousekeepingTask`, `SyncMeasurementTask` | |
+| `SyncClock` | Hora y esperas | `SystemClock` | `FakeClock` |
 
-| Intento | Delay Base | Con Jitter (~10%) | Real |
-|---------|------------|-------------------|------|
-| 1 | 60s | 54-60s | ~57s |
-| 2 | 120s | 108-120s | ~114s |
-| 3 | 240s | 216-240s | ~228s |
-| 4 | 300s (max) | 270-300s | ~285s |
-| 5 | 300s (max) | 270-300s | ~285s |
+---
 
-## Ejemplo: Agregar Nueva Cola
+## 4. Quién arma y quién usa qué
 
-1. **Crear modelo de queue item:**
+| Pieza | Archivo | Qué hace |
+|---|---|---|
+| `SyncRuntime` | `lib/infra/sync/runtime/sync_runtime.dart` | Arma el motor, el puente de red y el almacén que avisa; expone `appStarted`, `appResumed`, `sessionStarted` y `appPaused`. Lo crea `ServiceLocator._startSyncRuntime` |
+| `EnqueueNotifyingJobStore` | `…/runtime/` | Envuelve al almacén y dispara `jobEnqueued`. **Encolar siempre por `sl.syncRuntime!.jobStore`** |
+| `SyncRequester` | `lib/infra/sync/sync_requester.dart` | `scheduleImmediateSync` (pedido del piletero) y `notifyJobEnqueued` desde la UI |
+| Enqueuers | `lib/infra/sync/jobs/` | `ReportJobEnqueuer`, `ProductJobEnqueuer`, `VisitaJobEnqueuer`: arman los `NewJob` de cada tipo |
+| `JobQueueRepository` | `lib/data/repositories/job_queue_repository.dart` | Implementa `QueueRepository` sobre el motor: el estado de un reporte combina el de sus trabajos |
+| Acciones de la pantalla | `lib/infra/sync/runtime/engine_sync_actions.dart` | `syncNow`, `retry`, `discard`, `export`, `retakePhoto` ([`pantalla-sincronizacion.md`](./pantalla-sincronizacion.md)) |
+| Puentes nativos | `lib/infra/sync/foreground/`, `…/background_grace/` | Servicio de Android y prórroga de iOS |
 
-```dart
-// lib/infra/sync/queue/models/mi_queue_item.dart
-@HiveType(typeId: 63)
-class MiQueueItem with QueueItemMixin {
-  @HiveField(0)
-  final String localId;
+`sl.syncRuntime` es `null` si el motor no pudo arrancar; quien encola decide qué hace (productos y visitas devuelven una falla con aviso; no se guarda en silencio). El arranque de la app no se frena.
 
-  @HiveField(1)
-  @override
-  final QueueStatus status;
+---
 
-  @HiveField(2)
-  @override
-  final int attemptCount;
+## 5. Cómo agregar un tipo de trabajo
 
-  // ... más campos
-}
-```
+1. **Tipo**: un valor nuevo en `JobType` (`packages/sync_engine/lib/src/model/job.dart`) con su `wireName` (no se cambia nunca) y su carril.
+2. **Contrato**: el código y la clase de cada respuesta entran primero a `docs/contrato-sync.md` de `docs-organizacion` (ADR-007), y recién después a la RPC o la función.
+3. **Transporte**: una entrada más en `SupabaseJobTransport._callFor` (qué RPC) y en `_paramsFor` (qué agrega el transporte: la clave de idempotencia y poco más). El `payload` lleva los parámetros de la RPC con sus mismos nombres (`p_*`).
+4. **Clasificación**: una función `classify<Tipo>Response` en `rpc_failure_classifier.dart`. Se clasifica por código, nunca por texto; un código desconocido se reintenta.
+5. **Enqueuer**: una clase en `lib/infra/sync/jobs/` que arme el `NewJob` con un **id determinístico o un UUID v7** (clave de idempotencia), el `ownerId` de la sesión, `group` y `dependsOn` si corresponde, y encole por `sl.syncRuntime!.jobStore`.
+6. **Pantalla y cierre de sesión**: texto del grupo y de los motivos en `sync_texts.dart` (por código, no por `message`) y su cuenta en `PendingUploads` si debe bloquear el cierre de sesión.
+7. **Tests**: del enqueuer (ids, hora UTC, doble toque, falla al guardar) y de punta a punta con el motor y el transporte reales sobre dobles (reintento tras caídas de red, rechazo definitivo, otro usuario, «ya estaba»). Los de cada `cambio_de_via_*` en `test/infra/sync/jobs/` son el modelo.
 
-2. **Crear processor:**
+Si cambia el modelo o un contrato del paquete, se actualizan también los adaptadores ya mergeados.
 
-```dart
-// lib/infra/sync/queue/processors/mi_processor.dart
-class MiProcessor extends BaseQueueProcessor<MiQueueItem> {
-  MiProcessor({required SupabaseClient supabase, required super.logger})
-      : _supabase = supabase,
-        super(
-          id: 'mi_processor',
-          priority: 4,
-          boxName: HiveBoxes.miQueue,
-          hiveTypeId: 63,
-        );
+---
 
-  // Implementar métodos abstractos...
-}
-```
+## 6. Testing
 
-3. **Registrar en Hive:**
+- **El paquete** corre con `dart test`, sin emulador: `cd packages/sync_engine && dart pub get && dart analyze && dart test`. Lo corre también `bin/check.sh`, así que lo corre CI.
+- **`EngineRig`** (`packages/sync_engine/test/engine/rig.dart`) arma el motor con los dobles de todos los puertos; `rig.advance` mueve el reloj y deja correr los temporizadores. `caos_test` corre 120 semillas de 60 operaciones al azar (red, 429, 401, reloj, cambio de usuario, matar la app a mitad de un envío) y, si falla, el mensaje trae la semilla para reproducirlo.
+- **El almacén**: `runJobStoreContract` (en `package:sync_engine/testing.dart`) la corren `InMemoryJobStore` y `HiveJobStore`, también después de cerrar y reabrir el box.
+- **La app**: `test/infra/sync/` espeja `lib/infra/sync/` (adaptadores, enqueuers, almacén, runtime, limpieza). Guardas por texto fuente (`sin_cola_vieja_test`, `cambio_de_via_*_test`) comprueban que nadie vuelva a nombrar la cola vieja.
+- `test/integration/*` y `test/contrato/*` quedan fuera de `bin/check.sh` (necesitan un Supabase real); el contrato corre aparte con `bash bin/contrato.sh`.
 
-```dart
-// lib/infra/storage/hive_boxes.dart
-static const miQueue = 'mi_queue';
+---
 
-static Future<void> registerAdapters() async {
-  Hive.registerAdapter(MiQueueItemAdapter());
-}
-```
+## 7. Lo que era y lo que es
 
-4. **Registrar en orchestrator:**
+| Antes (retirado en SYNC-40, mobile#44) | Hoy |
+|---|---|
+| Workmanager: una tarea de fondo era el único procesador | El motor corre en el proceso principal con la app abierta |
+| `QueueOrchestrator`, `BaseQueueProcessor`, cinco procesadores | `SyncEngine` con un `JobTransport` por tipo (`RoutingJobTransport`) |
+| Un box de Hive por cola (`report_queue_modular_box`, `visita_queue_box`, `add_product_queue_box`…) | Un solo box, `sync_jobs_box`, con el JSON de cada `SyncJob` |
+| `QueueItemStatus` (`pending`, `uploading`, `retrying`, `completed`, `failed`) y `QueueRetryPolicy` con tope | `JobState` (`pending`, `inFlight`, `done`, `invalid`) y `RetryBackoff` sin máximo de intentos |
+| Clasificación por tipo de excepción y por texto | Clasificación por código ([`retry-system.md`](./retry-system.md)) |
+| Un ítem por reporte con las fotos adentro; `ImageUploader` | Un trabajo por reporte y uno por foto, con `dependsOn` |
+| Credenciales prestadas al worker (`worker_auth`, worker tokens) | La sesión la renueva solo el SDK |
+| `ConnectivityWaiter` dentro del procesador | `ConnectivityPort` como disparador (`networkRestored`) |
+| Notificaciones desde el worker | Avance por `SyncProgressPort`: pantalla, indicador y servicio de Android |
 
-```dart
-orchestrator.register(MiProcessor(supabase: client, logger: logger));
-```
-
-## Testing
-
-### Unit Tests para Processor
-
-```dart
-test('[QUEUE] Mi processor maneja duplicados como éxito', () async {
-  final mockSupabase = MockSupabaseClient();
-  when(mockSupabase.insert(...))
-      .thenThrow(PostgrestException(code: '23505', message: 'duplicate'));
-
-  final processor = MiProcessor(supabase: mockSupabase, logger: mockLogger);
-  final result = await processor.processItem(item);
-
-  expect(result, isA<ProcessSuccess>());
-  expect((result as ProcessSuccess).alreadyExisted, isTrue);
-});
-```
-
-### Integration Tests con Hive
-
-```dart
-test('[QUEUE] Items persisten entre sesiones', () async {
-  // Crear item
-  await processor.enqueue(item);
-  await processor.close();
-
-  // Simular reinicio de app
-  final newProcessor = MiProcessor(...);
-  await newProcessor.init();
-
-  final pending = newProcessor.getPendingItems(newProcessor.box!);
-  expect(pending, hasLength(1));
-});
-```
-
-## Métricas y Observabilidad
-
-El orchestrator expone estadísticas:
-
-```dart
-final stats = orchestrator.getStats();
-// {
-//   'visita': { 'processed': 10, 'failed': 1, 'retrying': 2 },
-//   'notification': { 'processed': 50, 'failed': 0, 'retrying': 0 },
-// }
-```
-
-Logs estructurados con contexto:
-
-```dart
-logger.info('Item procesado', ctx: {
-  'processor': 'visita',
-  'localId': item.localId,
-  'attemptCount': item.attemptCount,
-  'duration_ms': elapsed,
-});
-```
-
-## Consideraciones de Rendimiento
-
-1. **Batch processing**: Procesar múltiples items por ciclo
-2. **Priorización**: Colas críticas primero (menor priority)
-3. **Rate limiting**: No saturar red con muchos requests simultáneos
-4. **Jitter**: Evitar thundering herd en retry masivos
-
-## Referencias
-
-- [base_queue_processor.dart](../lib/infra/sync/queue/base_queue_processor.dart)
-- [queue_retry_policy.dart](../lib/infra/sync/queue/queue_retry_policy.dart)
-- [queue_orchestrator.dart](../lib/infra/sync/queue/queue_orchestrator.dart)
+La lista de lo borrado y qué pasa con los boxes viejos que haya en un teléfono: [`sin-cola-vieja.md`](./sin-cola-vieja.md).
