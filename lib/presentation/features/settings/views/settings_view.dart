@@ -253,7 +253,10 @@ class SettingsView extends StatelessWidget {
           // producto, con «Reintentar», «Exportar» y «Descartar».
           Padding(
             padding: const EdgeInsets.all(GustaguaSpacing.md),
-            child: _buildSyncEntry(context),
+            child: SyncEntry(
+              controller: safeSyncStatus(),
+              onOpen: () => openSyncScreen(context),
+            ),
           ),
           const Divider(height: 1),
           ListTile(
@@ -318,25 +321,6 @@ class SettingsView extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-
-  /// El indicador del estado real del envío; al tocarlo abre «Sincronización».
-  /// Sin motor (todavía no arrancó) queda un renglón que lo dice al tocarlo.
-  Widget _buildSyncEntry(BuildContext context) {
-    final controller = sl.syncStatus;
-    if (controller == null) {
-      return ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.sync),
-        title: const Text(kSyncScreenTitle),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => openSyncScreen(context),
-      );
-    }
-    return SyncIndicator(
-      controller: controller,
-      onTap: () => openSyncScreen(context),
     );
   }
 

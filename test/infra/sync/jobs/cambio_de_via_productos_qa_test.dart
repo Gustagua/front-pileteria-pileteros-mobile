@@ -327,6 +327,7 @@ void main() {
           'lib/presentation/features/sync/open_sync_screen.dart',
         ).readAsStringSync();
 
+        expect(settings, contains('SyncEntry('));
         expect(settings, contains('openSyncScreen('));
         expect(opener, contains('SyncView.open('));
         expect(opener, contains('sl.syncStatus'));

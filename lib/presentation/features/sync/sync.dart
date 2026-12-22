@@ -9,3 +9,4 @@ export 'views/sync_view.dart';
 export 'widgets/sync_indicator.dart';
 export 'widgets/sync_indicator_slot.dart';
 export 'widgets/sync_status_row.dart';
+export 'widgets/sync_entry.dart';
