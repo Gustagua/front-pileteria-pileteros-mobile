@@ -156,23 +156,21 @@ void main() {
     await wait(tester, 300);
   }
 
-  Future<void> enter(
-    WidgetTester tester,
-    String password, {
-    int ms = 1500,
-  }) async {
+  bool busy() => find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
+
+  /// Toca «Entrar» y espera a que el botón vuelva: la derivación de la clave y
+  /// el pedido corren en tiempo real y en CI pueden tardar.
+  Future<void> enter(WidgetTester tester, String password) async {
     await tester.enterText(find.byType(TextFormField).at(1), password);
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Entrar'));
-      await Future<void>.delayed(Duration(milliseconds: ms));
-    });
-    await tester.pump();
+    await tester.runAsync(() => tester.tap(find.text('Entrar')));
+    final clock = Stopwatch()..start();
+    do {
+      await wait(tester, 250);
+    } while (busy() && clock.elapsed < const Duration(seconds: 30));
   }
 
   Future<bool> unlocks(WidgetTester tester, String password) async =>
       (await tester.runAsync(() => LusKeyService().verify(password)))!;
-
-  bool busy() => find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
 
   testWidgets(
     'HU-M-02: sin conexión, la contraseña mala se rechaza con su texto, '
@@ -218,7 +216,7 @@ void main() {
     (tester) async {
       await open(tester);
 
-      await enter(tester, 'clave-de-otro-piletero', ms: 4000);
+      await enter(tester, 'clave-de-otro-piletero');
 
       expect(_passwordRequests, 1);
       expect(find.textContaining('No se pudieron preparar'), findsOneWidget);
@@ -237,7 +235,7 @@ void main() {
         findsOneWidget,
       );
 
-      await enter(tester, _password, ms: 4000);
+      await enter(tester, _password);
 
       expect(await unlocks(tester, _password), isTrue);
     },
@@ -249,12 +247,12 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await open(tester);
 
-    await enter(tester, '', ms: 100);
+    await enter(tester, '');
     expect(find.text('Ingresa tu email'), findsOneWidget);
     expect(find.text('Ingresa tu contraseña'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).first, '   ');
-    await enter(tester, 'x', ms: 100);
+    await enter(tester, 'x');
     expect(find.text('Email inválido'), findsOneWidget);
     expect(_passwordRequests, 0);
   });
@@ -265,7 +263,7 @@ void main() {
     _server = _Server.silent;
     await open(tester);
 
-    await enter(tester, 'mal-escrita', ms: 16500);
+    await enter(tester, 'mal-escrita');
 
     expect(busy(), isFalse);
     expect(find.textContaining('tardó demasiado'), findsOneWidget);
