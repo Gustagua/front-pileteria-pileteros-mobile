@@ -3,6 +3,7 @@ import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 
 import '../../viewmodels/report_form_viewmodel.dart';
+import 'task_schedule_line.dart';
 
 /// Card para mostrar checklist de tareas del reporte.
 class TareasCard extends StatelessWidget {
@@ -179,27 +180,15 @@ class _TareaItem extends StatelessWidget {
                 onPressed: () => _showTaskInfo(context, nombreTarea, descripcion),
               )
             : null,
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (schedulingInfo != null || frequencyInfo != null)
-              Text(
-                [
-                  ?schedulingInfo,
-                  ?frequencyInfo,
-                ].join(' · '),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: isOverdue
-                      ? GustaguaColors.error
-                      : isCompletedToday
-                          ? GustaguaColors.success
-                          : theme.colorScheme.onSurfaceVariant,
-                  fontWeight:
-                      (isOverdue || isCompletedToday) ? FontWeight.w600 : null,
-                ),
+        // Sin programación no hay subtítulo (la fila no gana una línea vacía).
+        subtitle: (schedulingInfo == null && frequencyInfo == null)
+            ? null
+            : TaskScheduleLine(
+                schedulingInfo: schedulingInfo,
+                frequencyInfo: frequencyInfo,
+                isOverdue: isOverdue,
+                isCompletedToday: isCompletedToday,
               ),
-          ],
-        ),
         controlAffinity: ListTileControlAffinity.leading,
         contentPadding:
             const EdgeInsets.symmetric(horizontal: GustaguaSpacing.xs),
@@ -238,18 +227,14 @@ class _TareaItem extends StatelessWidget {
     return null;
   }
 
+  /// El estado de la tarea lo marcan el tinte, el borde y el texto de la línea
+  /// de estado; el título queda en el color del tema (contraste A/AA).
   TextStyle? _getTitleStyle(ThemeData theme) {
     if (isOverdue) {
-      return theme.textTheme.bodyMedium?.copyWith(
-        color: GustaguaColors.error,
-        fontWeight: FontWeight.w600,
-      );
+      return theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600);
     }
     if (isCompletedToday) {
-      return theme.textTheme.bodyMedium?.copyWith(
-        color: GustaguaColors.success,
-        fontWeight: FontWeight.w500,
-      );
+      return theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500);
     }
     return null;
   }
