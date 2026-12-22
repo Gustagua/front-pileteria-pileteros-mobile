@@ -5,8 +5,12 @@ services:
       dockerfile: dockerfile.dev
     # Una imagen por repo (misma con cualquier `-p`): se reconstruye solo si cambia dockerfile.dev.
     image: front-pileteria-pileteros-mobile-dev:latest
+    # lib-core y lib-ui se resuelven desde la copia local de Forgejo (GitHub se actualiza al pasar a producción).
+    environment:
+      GIT_CONFIG_SYSTEM: /gustagua-libs/gitconfig
     volumes:
       - .:/app
+      - ${GUSTAGUA_LIBS:-/datos/gustagua-libs}:/gustagua-libs:ro
       - pub_cache:/pub-cache
       - gradle_cache:/gradle-cache
       - build_out:/app/build
