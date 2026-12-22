@@ -2,7 +2,7 @@
 
 Cómo guarda la app sus datos en el teléfono para funcionar sin red. Todo vive en Hive (`hive_ce`, ver [`migracion-hive-ce.md`](migracion-hive-ce.md)); las fotos, como archivos en la carpeta de documentos.
 
-> **Nada de lo que guarda Hive está cifrado.** Los boxes de datos (borradores, catálogos, cola de envío, sesión, ajustes, logs) se abren sin cifrar, y la propia cola de envío también ([`almacen-hive.md`](almacen-hive.md), [`cableado-del-motor.md`](cableado-del-motor.md)). **La sesión tampoco está protegida**: el SDK de Supabase guarda la sesión completa (access token y **refresh token**) en claro en `SharedPreferences`. La app escribe además una copia del refresh token en `flutter_secure_storage` (Keychain en iOS; en Android, preferencias cifradas por el sistema), pero esa copia no quita la del SDK. Si los datos locales deben cifrarse es una decisión pendiente de Cristian (el diseño de sincronización no la impide); mientras no la tome, ningún documento ni pantalla puede prometerlo. Ver §3.
+> **Nada de lo que guarda Hive está cifrado.** Los boxes de datos (borradores, catálogos, cola de envío, sesión, ajustes, logs) se abren sin cifrar, y la propia cola de envío también ([`almacen-hive.md`](almacen-hive.md), [`cableado-del-motor.md`](cableado-del-motor.md)). **Los tokens de la sesión no están en Hive ni en `SharedPreferences`**: van a `flutter_secure_storage` (Keychain en iOS; en Android, preferencias cifradas por el sistema), ver §3. Si los datos locales deben cifrarse es una decisión pendiente de Cristian (el diseño de sincronización no la impide); mientras no la tome, ningún documento ni pantalla puede prometerlo.
 
 ---
 
@@ -26,7 +26,7 @@ Los nombres de la cola y de los boxes de uso común están en `lib/infra/storage
 
 | Box | Contenido | Se abre | Cifrado |
 |---|---|---|---|
-| `session` | `SessionModel`: usuario, email, access token y vencimiento (este box no lleva el refresh token; la sesión que guarda el SDK sí: ver §3) | Arranque (críticos) | No |
+| `session` | `SessionModel`: usuario, email y vencimiento, **sin tokens** (ver §3) | Arranque (críticos) | No |
 | `profile` | Perfil del piletero | Arranque (críticos) | No |
 | `config` | Roles y cuentas del usuario como texto | Arranque (críticos) | No |
 | `worker_logs_box` | Logs persistentes (`LogEntry`); descartable: si no abre se borra | Arranque (críticos) | No |
@@ -40,7 +40,7 @@ Los nombres de la cola y de los boxes de uso común están en `lib/infra/storage
 
 Los boxes de las colas viejas (`report_queue_box`, `report_queue_modular_box`, `visita_queue_box`, `add_product_queue_box`, `stock_usage_queue_box`, `notification_retry_queue_box`, `signed_queue`) y `worker_auth` **ya no se abren** ([`sin-cola-vieja.md`](sin-cola-vieja.md)). `worker_auth` se borra en cada arranque.
 
-No hay un box de «detalle de reporte en caché»: existe el modelo (`ReportDetailCacheModel`) y su adaptador, pero ningún box lo usa; el detalle se lee del servidor (RF5).
+No hay un box de «detalle de reporte en caché»: el detalle se lee siempre del servidor (RF5).
 
 ---
 
@@ -48,13 +48,21 @@ No hay un box de «detalle de reporte en caché»: existe el modelo (`ReportDeta
 
 | Pieza | Qué es | Qué protege hoy |
 |---|---|---|
-| Sesión del SDK de Supabase (access y refresh token) | `SharedPreferences`, clave `sb-<ref>-auth-token`: `Supabase.initialize` se llama sin `authOptions`, así que usa el almacenamiento por omisión | **Nada**: texto plano en el almacenamiento privado de la app. |
-| Copia del refresh token de la app | `flutter_secure_storage` (`AuthLocalDataSourceImpl`) | Solo esa copia; la del SDK sigue en claro. |
+| Sesión del SDK de Supabase (access y refresh token) | `flutter_secure_storage`, clave `sb-<ref>-auth-token`, por el `localStorage` propio `SecureSessionStorage` que recibe `Supabase.initialize` | Keychain en iOS (`first_unlock`: se lee con el teléfono bloqueado, después del primer desbloqueo); en Android, preferencias cifradas por el sistema. |
+| Copia de los tokens de la app | `flutter_secure_storage` (`AuthLocalDataSourceImpl`, claves `access_token` y `refresh_token`) | Lo mismo. |
 | LUS («Local Unlock Session», `lib/infra/auth/lus_key_service.dart`) | Verificador PBKDF2-HMAC-SHA256 de la contraseña (con sal y parámetros en `flutter_secure_storage`); sirve para desbloquear la app sin red | El desbloqueo local. No cifra los datos. |
 | `EncryptedHiveService` (`lib/infra/storage/encrypted_hive_service.dart`) | Al desbloquear deriva una clave y abre el box `encrypted_credentials` con `HiveAesCipher` | **Nada**: es el único box cifrado y la app no guarda nada ahí (`encryptedCredentialsBox` no lo usa nadie). |
-| Borradores, catálogos, cola de envío, access token, logs | Boxes comunes de Hive | Nada: texto plano en el almacenamiento privado de la app. |
+| Borradores, catálogos, cola de envío, logs | Boxes comunes de Hive | Nada: texto plano en el almacenamiento privado de la app. |
 
-> **Decidido el 22/12/2026 (orquestador, mobile#132), todavía sin implementar ([mobile#134](http://localhost:3000/Gustagua/front-pileteria-pileteros-mobile/issues/134)):** toda la sesión pasa a `flutter_secure_storage` (con un `localStorage` propio para el SDK), se migra sin cerrarla, deja de escribirse el access token en el box `session` y la sesión queda afuera de la copia automática de Android; también se borra el código sin uso. **Hoy, mientras no se implemente, los dos tokens (access y refresh) están en claro en `SharedPreferences`**, y como el manifiesto no configura la copia automática de Android, por defecto esas preferencias entran en ella. `EncryptedHiveService`, `encrypted_credentials` y `LusKeyService` no se tocan ahí. Cifrar o no los borradores y la cola de envío sigue en manos de Cristian.
+### La sesión: migración, cierre y copia automática
+
+- **Actualizar la app no cierra la sesión.** Las versiones anteriores dejaban la sesión del SDK en claro en `SharedPreferences` y el access token en el box `session`. La primera lectura los pasa al almacenamiento seguro y borra la copia en claro **recién cuando la nueva se pudo leer**; después compacta el box `session`, para que no queden en registros viejos del archivo.
+- **Si la migración falla**, la sesión sigue valiendo como estaba (si el SDK renueva los tokens, se actualiza esa copia, para que el servidor no cierre la sesión por un refresh token usado) y se reintenta en el próximo arranque. No toca borradores ni la cola.
+- **Cerrar sesión** borra todas las copias: la del SDK (segura y, si quedaba, en claro), las dos claves de la app y el box `session`.
+- **iOS**: el llavero sobrevive a desinstalar la app. Si la app arranca sin sesión propia, la del SDK que quedó en el llavero se descarta antes de `Supabase.initialize`.
+- **Copia automática de Android** (`res/xml/backup_rules.xml` hasta Android 11 y `data_extraction_rules.xml` desde Android 12): quedan afuera `FlutterSecureStorage.xml`, `FlutterSecureKeyStorage.xml` y `FlutterSharedPreferences.xml`, donde el SDK guardaba la sesión. Android excluye archivos enteros: con el último tampoco se copian las preferencias de `shared_preferences` (correo recordado, ajustes de subida, aviso de permisos). El resto se copia como antes.
+
+`EncryptedHiveService`, `encrypted_credentials` y `LusKeyService` no cambiaron. Cifrar o no los borradores y la cola de envío sigue en manos de Cristian.
 
 Lo que sí protege al dato es que el almacenamiento de la app es privado del sistema operativo y que la autoridad de permisos es la RLS del servidor, no el teléfono. Cifrar los boxes sería una decisión nueva: no se promete ni se asume en ningún lado. (La clave de Hive derivada de LUS que mencionaban versiones anteriores de este documento no se usa para ningún box de datos.)
 
@@ -63,8 +71,8 @@ Lo que sí protege al dato es que el almacenamiento de la app es privado del sis
 ## 4. Adaptadores de Hive
 
 - Los modelos son `@HiveType`/`@HiveField` con adaptadores generados (`*.g.dart`, `hive_ce_generator`) y registrados **a mano** en `lib/core/di/hive_adapters.dart` (`registerHiveAdapters()`, antes de abrir cualquier box). `build.yaml` apaga el registrador automático.
-- Los `typeId` en uso son los de los `@HiveType` de cada modelo (hoy: catálogos y relaciones 0-8, 20, 22, 24 y 54; borradores 10-14 y 19; usuario, sync y sesión 30-35; caché 40-43; visita activa 65; logs 71). Los modelos de la caché de notificaciones (66-68) están definidos, pero ningún box los abre.
-- **Reservados, no se reusan**: 15, 17, 18, 60, 64, 69 y 70 (colas viejas retiradas en SYNC-40). El 21 fue `TaskConfigModel` y se unificó en `TareaPiscinaModel`.
+- Los `typeId` en uso son los de los `@HiveType` de cada modelo (hoy: catálogos y relaciones 0-8, 20, 22, 24 y 54; borradores 10-14 y 19; sync y sesión 31-33; visita activa 65; logs 71).
+- **Reservados, no se reusan**: 15, 17, 18, 60, 64, 69 y 70 (colas viejas retiradas en SYNC-40). El 21 fue `TaskConfigModel` y se unificó en `TareaPiscinaModel`. Tampoco 30, 34, 35, 40-43 ni 66-68: eran modelos sin uso, borrados en mobile#134.
 - Un campo nuevo en un modelo con `.g.dart` commiteado se puede agregar a mano (nuevo `HiveField`, leer con valor por defecto para registros viejos): así se agregó `ReportDraftModel.ownerId` (campo 16).
 - La cola del motor **no usa adaptadores**: cada trabajo es su JSON (`SyncJob.toJson`), así el formato es el del paquete `packages/sync_engine` y no depende de Hive.
 
