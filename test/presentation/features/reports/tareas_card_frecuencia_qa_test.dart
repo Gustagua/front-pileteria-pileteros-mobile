@@ -39,6 +39,10 @@ Tarea _tarea(int id, String nombre, {String? descripcion}) => Tarea(
   updatedAt: _ts,
 );
 
+/// Una diaria hecha ayer vence hoy: figura como «Hoy». (Una que nunca se hizo
+/// figura como atrasada, «Nunca realizada»: #129.)
+DateTime _ayer() => DateTime.now().subtract(const Duration(days: 1));
+
 TareaPiscina _tp(
   int id, {
   TipoFrecuencia? tipo,
@@ -168,7 +172,7 @@ _FakeViewModel _escenarioCompleto() {
     atrasadas: [
       _tp(1, tipo: TipoFrecuencia.cadaXDias, intervalo: 2, ultima: hace5),
     ],
-    hoy: [_tp(2, tipo: TipoFrecuencia.diaria)],
+    hoy: [_tp(2, tipo: TipoFrecuencia.diaria, ultima: _ayer())],
     opcionales: [hecha, _tp(4)],
     completadasHoy: [hecha],
     catalogo: {
@@ -229,7 +233,9 @@ void main() {
     testWidgets('tarea sin nombre en el catálogo conserva su frecuencia', (
       tester,
     ) async {
-      final vm = _vm(hoy: [_tp(99, tipo: TipoFrecuencia.diaria)]);
+      final vm = _vm(
+        hoy: [_tp(99, tipo: TipoFrecuencia.diaria, ultima: _ayer())],
+      );
       await _bombear(tester, vm);
       expect(find.text('Tarea #99'), findsOneWidget);
       expect(find.text('Hoy · Diaria'), findsOneWidget);
@@ -274,7 +280,7 @@ void main() {
         expect(find.textContaining('1 días'), findsNothing);
         expect(find.textContaining('0 días'), findsNothing);
         expect(find.textContaining('-4'), findsNothing);
-        expect(find.text('Hoy · Cada día'), findsNWidgets(3));
+        expect(find.textContaining('· Cada día'), findsNWidgets(3));
       },
     );
 
@@ -482,7 +488,7 @@ void main() {
                 );
               default:
                 vm = _vm(
-                  hoy: [_tp(1, tipo: TipoFrecuencia.diaria)],
+                  hoy: [_tp(1, tipo: TipoFrecuencia.diaria, ultima: _ayer())],
                   catalogo: {1: _tarea(1, 'T')},
                 );
             }

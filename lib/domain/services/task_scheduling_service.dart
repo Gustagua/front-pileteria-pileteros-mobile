@@ -49,6 +49,12 @@ class TaskSchedulingService {
       }
     }
 
+    // Nunca hecha = atrasada, sin número de días (mismo criterio que el
+    // servidor y que el dashboard de supervisores: «Nunca realizada»).
+    if (isNeverDone(tarea)) {
+      return TaskClassification.overdue;
+    }
+
     // Atrasada = ya pasó el día en que vencía (mismo criterio que el servidor).
     if (getDaysOverdue(tarea, now) >= 1) {
       return TaskClassification.overdue;
@@ -70,6 +76,14 @@ class TaskSchedulingService {
     }
   }
 
+  /// Una tarea programada, activa y sin ninguna ejecución registrada.
+  ///
+  /// Está atrasada ([classify]) pero no tiene vencimiento: no se le cuentan
+  /// días de atraso ([getDaysOverdue] devuelve 0) y se muestra como
+  /// «Nunca realizada».
+  bool isNeverDone(TareaPiscina tarea) =>
+      tarea.tieneProgramacion && tarea.activo && tarea.ultimaEjecucion == null;
+
   /// Determina si la tarea está atrasada.
   bool isOverdue(TareaPiscina tarea, DateTime now) {
     return classify(tarea, now) == TaskClassification.overdue;
@@ -82,7 +96,8 @@ class TaskSchedulingService {
 
   /// Calcula la próxima fecha de ejecución.
   /// 
-  /// Si nunca se ejecutó, retorna la fecha actual (debería haberse hecho).
+  /// Si nunca se ejecutó, retorna la fecha actual (debería haberse hecho; en
+  /// [classify] esa tarea ya está atrasada y no llega a usar esta fecha).
   /// Si ya se ejecutó, es el día en que vence ([getDueDate]) y, si la tarea
   /// tiene días específicos de la semana, el primero de ellos desde ahí.
   DateTime? getNextDueDate(TareaPiscina tarea, DateTime from) {
@@ -181,7 +196,8 @@ class TaskSchedulingService {
   /// Es el mismo número que usa el servidor para avisar (`dias_atraso`):
   /// una semanal hecha hace 8 días tiene 1; una diaria hecha ayer, 0; hecha
   /// anteayer, 1. Retorna 0 si no está atrasada, si no tiene programación, si
-  /// está inactiva o si nunca se ejecutó (sin vencimiento que contar).
+  /// está inactiva o si nunca se ejecutó (sin vencimiento que contar: no se
+  /// inventa un número, ni el 999 del servidor; ver [isNeverDone]).
   int getDaysOverdue(TareaPiscina tarea, DateTime now) {
     if (!tarea.tieneProgramacion || !tarea.activo) return 0;
 
@@ -199,6 +215,7 @@ class TaskSchedulingService {
   /// Obtiene texto descriptivo de próxima ejecución.
   /// 
   /// - "Atrasada 3 días"
+  /// - "Nunca realizada" (atrasada, sin número de días)
   /// - "Hoy"
   /// - "✓ Realizada hoy"
   /// - "Mañana"
@@ -209,6 +226,7 @@ class TaskSchedulingService {
 
     switch (classification) {
       case TaskClassification.overdue:
+        if (isNeverDone(tarea)) return 'Nunca realizada';
         final days = getDaysOverdue(tarea, now);
         if (days <= 0) return 'Atrasada'; // Fallback si el cálculo falla
         return days == 1 ? 'Atrasada 1 día' : 'Atrasada $days días';
@@ -264,8 +282,12 @@ class TaskSchedulingService {
         final priorityB = b.prioridad ?? 999;
         if (priorityA != priorityB) return priorityA.compareTo(priorityB);
 
-        // Para atrasadas, ordenar por días de atraso (más atrasada primero)
+        // Para atrasadas, las nunca realizadas primero y después por días de
+        // atraso (más atrasada primero)
         if (classification == TaskClassification.overdue) {
+          final neverA = isNeverDone(a);
+          final neverB = isNeverDone(b);
+          if (neverA != neverB) return neverA ? -1 : 1;
           final daysA = getDaysOverdue(a, now);
           final daysB = getDaysOverdue(b, now);
           return daysB.compareTo(daysA);

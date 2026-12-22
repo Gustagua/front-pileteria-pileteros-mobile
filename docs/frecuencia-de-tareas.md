@@ -8,6 +8,7 @@ Cada tarea con frecuencia programada lleva, debajo de su nombre, una línea con
 cuándo toca y cómo se repite (`TaskScheduleLine`):
 
 - `Atrasada 3 días · Semanal (Lun-Mié)`
+- `Nunca realizada · Semanal` (nunca se hizo: atrasada, sin número de días)
 - `Hoy · Diaria`
 - `✓ Realizada hoy · Cada 3 días`
 - `En 2 días · Mensual (día 15)`
@@ -58,8 +59,11 @@ Una tarea **vence** el día `última ejecución + período` y los días de atras
   (1-2, 3-6, 7+) cuentan esos días reales.
 - Los días de la semana y del mes de la tarea (`dias_semana`, `dia_del_mes`) se muestran en la
   frecuencia pero **no** mueven el vencimiento.
-- Una tarea nunca hecha, sin frecuencia o inactiva lleva 0 días de atraso en la app (el servidor
-  nunca hecha = 999; la app la sigue mostrando como «Hoy»: queda pendiente de Cristian).
+- Una tarea sin frecuencia o inactiva lleva 0 días de atraso y no figura como atrasada.
+- Una tarea programada y activa que **nunca se hizo** (sin `ultima_ejecucion`) está **atrasada** (#129,
+  decisión del orquestador 22/12/2026, por coherencia con el servidor y el dashboard de supervisores):
+  va en «Atrasadas», primera del grupo, y su línea dice `Nunca realizada · Semanal`, sin «N días» ni el
+  999 del servidor (`getDaysOverdue` devuelve 0 y no se muestra; ver `TaskSchedulingService.isNeverDone`).
 
 ## De dónde salen los datos
 

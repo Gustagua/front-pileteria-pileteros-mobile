@@ -257,11 +257,52 @@ void main() {
       );
     });
 
-    test('nunca hecha sigue tocando hoy (sin cambios en esta entrega)', () {
+    test('nunca hecha figura como atrasada, sin número de días (#129)', () {
+      for (final tipo in TipoFrecuencia.values) {
+        final tarea = _tarea(tipo);
+        expect(service.classify(tarea, _now), TaskClassification.overdue);
+        expect(service.isOverdue(tarea, _now), isTrue);
+        expect(service.isDueToday(tarea, _now), isFalse);
+        expect(service.isNeverDone(tarea), isTrue);
+        expect(atraso(tarea), 0);
+        final texto = service.getProximaFechaDisplay(tarea, _now);
+        expect(texto, 'Nunca realizada');
+        expect(texto, isNot(contains('0')));
+        expect(texto, isNot(contains('999')));
+        expect(texto, isNot(contains('día')));
+      }
+    });
+
+    test('nunca hecha pero inactiva o sin frecuencia no es atrasada (#129)', () {
+      final inactiva = _tarea(TipoFrecuencia.semanal, activo: false);
+      final sinFrecuencia = _tarea(null);
+      for (final tarea in [inactiva, sinFrecuencia]) {
+        expect(service.isNeverDone(tarea), isFalse);
+        expect(service.classify(tarea, _now), TaskClassification.optional);
+        expect(service.getProximaFechaDisplay(tarea, _now), isNull);
+      }
+    });
+
+    test('una tarea hecha alguna vez nunca dice «Nunca realizada» (#129)', () {
+      final tarea = _tarea(TipoFrecuencia.semanal, ultima: _hace(30));
+      expect(service.isNeverDone(tarea), isFalse);
       expect(
-        service.classify(_tarea(TipoFrecuencia.semanal), _now),
-        TaskClassification.today,
+        service.getProximaFechaDisplay(tarea, _now),
+        'Atrasada 23 días',
       );
+    });
+
+    test('al agrupar, las nunca realizadas van primero entre las atrasadas', () {
+      final vieja = _tarea(TipoFrecuencia.semanal, ultima: _hace(60));
+      final nunca = TareaPiscina(
+        tareaId: 2,
+        piscinaId: 7,
+        obligatorio: false,
+        tipoFrecuencia: TipoFrecuencia.diaria,
+      );
+      final grupos = service.groupByClassification([vieja, nunca], _now);
+      expect(grupos[TaskClassification.overdue], [nunca, vieja]);
+      expect(grupos[TaskClassification.today], isEmpty);
     });
 
     test('próxima ejecución sigue viéndose en los próximos días', () {
