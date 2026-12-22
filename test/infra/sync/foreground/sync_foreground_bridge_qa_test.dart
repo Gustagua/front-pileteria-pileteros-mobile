@@ -86,9 +86,11 @@ SyncProgress _syncing({
   String id = 'j',
   int sent = 0,
   int total = 100,
+  int? photos,
 }) => SyncProgress(
   phase: SyncPhase.syncing,
   pendingJobs: pending,
+  pendingPhotos: photos ?? pending,
   active: ActiveTransfer(
     jobId: id,
     type: type,
@@ -185,9 +187,6 @@ void main() {
         expect(photoBodies, containsAll(['Foto 1 de 3', 'Foto 3 de 3']));
         expect(photoBodies.any((b) => b.endsWith('de 4')), isFalse);
       },
-      skip:
-          'QA #70: la notificación cuenta datos y fotos como «Foto»: un '
-          'reporte con 3 fotos dice «Foto 2 de 4» … «Foto 4 de 4»',
     );
 
     test(
@@ -208,10 +207,55 @@ void main() {
           );
         }
       },
-      skip:
-          'QA #70: «Foto 2 de 3» vuelve a «Foto 1 de 3» (y la barra baja) '
-          'si se encola un trabajo a mitad de la tanda',
     );
+  });
+
+  group('encolado a mitad de la tanda, con el motor real', () {
+    test('una foto nueva mientras sube otra: el número no retrocede ni se '
+        'repite y el total crece', () async {
+      final store = InMemoryJobStore();
+      final clock = FakeClock();
+      final session = FakeSession('u1');
+      final transport = FakeJobTransport();
+      final engine = SyncEngine(
+        store: store,
+        transport: transport,
+        session: session,
+        clock: clock,
+        progress: progress,
+      );
+      addTearDown(() async {
+        await engine.dispose();
+        session.dispose();
+      });
+      Future<void> enqueue(String id, JobType type) => store.enqueue(
+        NewJob(
+          id: id,
+          type: type,
+          ownerId: 'u1',
+          createdAt: clock.now(),
+          payload: {'id': id, 'bytes': 100},
+        ),
+      );
+      await enqueue('f1', JobType.photo);
+      await enqueue('f2', JobType.photo);
+      await enqueue('f3', JobType.photo);
+      transport.hold('f2');
+
+      final run = engine.syncNow();
+      await settle();
+      // Mientras sube la segunda, el piletero guarda otro reporte con una foto.
+      await enqueue('f4', JobType.photo);
+      transport.release('f2');
+      await run;
+      await settle();
+
+      final bodies = <String>[];
+      for (final c in gateway.shown) {
+        if (bodies.isEmpty || bodies.last != c.body) bodies.add(c.body);
+      }
+      expect(bodies, ['Foto 1 de 3', 'Foto 2 de 3', 'Foto 3 de 4', 'Foto 4 de 4']);
+    });
   });
 
   group('casos límite del encendido', () {

@@ -83,8 +83,19 @@ class SyncForegroundBridge {
   /// aviso de avance llega muchas veces por segundo y cada uno reintentaría.
   bool _suppressedThisCycle = false;
 
-  /// Lo más alto que llegó la cola desde que empezó esta tanda de subidas.
-  int _batchTotal = 0;
+  /// Fotos que ya terminaron (o salieron de la cola) desde que empezó esta
+  /// tanda, contadas por lo que bajó la cola de fotos entre un aviso y otro.
+  /// Solo sube.
+  int _photosLeft = 0;
+
+  /// Las fotos distintas que ya estuvieron subiendo en esta tanda. Corrige a
+  /// [_photosLeft] cuando entra una foto en el mismo intervalo en que otra
+  /// terminó (la cola queda igual de larga y no se nota que una salió).
+  final Set<String> _photosStarted = <String>{};
+
+  /// Fotos pendientes del último aviso de la tanda, para saber cuántas
+  /// terminaron entre un aviso y el siguiente. null = todavía no hubo aviso.
+  int? _lastPendingPhotos;
 
   /// true mientras el servicio está encendido. La pantalla principal lo mira
   /// para que Atrás deje la app en segundo plano en vez de cerrarla.
@@ -135,7 +146,9 @@ class SyncForegroundBridge {
     if (!_wantsRunning(p)) {
       // Sin subidas: se apaga y la notificación desaparece.
       _suppressedThisCycle = false;
-      _batchTotal = 0;
+      _photosLeft = 0;
+      _photosStarted.clear();
+      _lastPendingPhotos = null;
       if (_service.isRunning) {
         await _service.stop();
         _failures = 0; // una tanda que terminó bien corta la racha de fallos
@@ -143,6 +156,8 @@ class SyncForegroundBridge {
       _running.value = _service.isRunning;
       return;
     }
+
+    _trackPhotos(p);
 
     if (_suppressedThisCycle) return;
 
@@ -158,7 +173,6 @@ class SyncForegroundBridge {
     final active = p.active;
     if (active == null) return;
 
-    if (p.pendingJobs > _batchTotal) _batchTotal = p.pendingJobs;
     final progress = _toUploadProgress(p, active);
 
     if (_service.isRunning) {
@@ -226,19 +240,45 @@ class SyncForegroundBridge {
     if (!_fallbacks.isClosed) _fallbacks.add(reason);
   }
 
-  /// Texto y barra de la notificación. El motor no sabe el nombre del reporte
-  /// ni cuántas fotos tiene: la notificación cuenta envíos (datos y fotos) de
-  /// esta tanda, y solo habla de «foto» cuando la que viaja es una foto.
+  /// Lleva la cuenta de las fotos de la tanda. Si las pendientes bajan entre
+  /// un aviso y el siguiente, esa diferencia terminó; si suben (se guardó otro
+  /// reporte a mitad de la subida), el total crece y lo hecho se conserva.
+  void _trackPhotos(SyncProgress p) {
+    final last = _lastPendingPhotos;
+    if (last != null && p.pendingPhotos < last) {
+      _photosLeft += last - p.pendingPhotos;
+    }
+    _lastPendingPhotos = p.pendingPhotos;
+    final active = p.active;
+    if (active != null && active.type == JobType.photo) {
+      _photosStarted.add(active.jobId);
+    }
+  }
+
+  /// Fotos de la tanda que ya no están en la cola. Cada foto que empezó antes
+  /// de la que sube ahora terminó o espera su reintento, y en ambos casos ya
+  /// ocupó un número: nunca se vuelve a él.
+  int get _photosDone {
+    final startedBefore = _photosStarted.length - 1;
+    return startedBefore > _photosLeft ? startedBefore : _photosLeft;
+  }
+
+  /// Texto y barra de la notificación. «Foto N de M» cuenta solo fotos: las
+  /// ya terminadas en la tanda más las que faltan (la que sube, incluida), así
+  /// que N nunca baja y M solo crece. Mientras viaja un dato (reporte, visita
+  /// o producto) dice «Enviando datos…», sin número. El motor no sabe el
+  /// nombre del reporte, por eso el título es genérico.
   UploadProgress _toUploadProgress(SyncProgress p, ActiveTransfer active) {
     if (active.type != JobType.photo) return const UploadProgress();
-    final total = _batchTotal < 1 ? 1 : _batchTotal;
-    final number = (total - p.pendingJobs + 1).clamp(1, total);
+    // La que viaja ahora es una foto: al menos una falta, aunque el aviso no
+    // la haya contado.
+    final remaining = p.pendingPhotos < 1 ? 1 : p.pendingPhotos;
     final fraction = active.totalBytes > 0
         ? active.sentBytes / active.totalBytes
         : null;
     return UploadProgress(
-      photoNumber: number,
-      photoTotal: total,
+      photoNumber: _photosDone + 1,
+      photoTotal: _photosDone + remaining,
       photoFraction: fraction,
     );
   }

@@ -68,7 +68,7 @@ void main() {
 
     test('start sin porcentaje: barra indeterminada', () async {
       await PluginUploadServiceGateway().start(
-        const UploadNotificationContent(title: 't', body: 'Enviando los datos'),
+        const UploadNotificationContent(title: 't', body: 'Enviando datos…'),
       );
       final data =
           (calls.last.arguments as Map<Object?, Object?>)['notificationData']
