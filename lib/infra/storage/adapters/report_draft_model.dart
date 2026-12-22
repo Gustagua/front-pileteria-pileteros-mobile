@@ -218,6 +218,12 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
   @HiveField(15)
   final int? marcaId;
 
+  /// Usuario que creó el borrador (`auth.users.id`). Solo ese usuario lo ve,
+  /// lo edita y lo envía (mobile#102). `null` en los borradores de antes de
+  /// tener dueño: se asignan al primer usuario que inicia sesión.
+  @HiveField(16)
+  final String? ownerId;
+
   ReportDraftModel({
     required this.localId,
     required this.piscinaId,
@@ -235,6 +241,7 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
     this.mediciones = const [],
     this.estadoPiscina,
     this.marcaId,
+    this.ownerId,
   });
 
   /// Crea una copia con campos actualizados.
@@ -255,6 +262,7 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
     List<DraftMedicionItem>? mediciones,
     int? estadoPiscina,
     int? marcaId,
+    String? ownerId,
   }) {
     return ReportDraftModel(
       localId: localId ?? this.localId,
@@ -273,6 +281,7 @@ class ReportDraftModel extends HiveObject with LocalOnlyModel, SyncableModel {
       mediciones: mediciones ?? this.mediciones,
       estadoPiscina: estadoPiscina ?? this.estadoPiscina,
       marcaId: marcaId ?? this.marcaId,
+      ownerId: ownerId ?? this.ownerId,
     );
   }
 

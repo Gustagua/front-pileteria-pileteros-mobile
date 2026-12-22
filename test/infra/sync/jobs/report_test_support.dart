@@ -39,6 +39,7 @@ ReportDraftModel testDraft({
   DraftStatus status = DraftStatus.inProgress,
   List<String> photos = const [],
   DateTime? visit,
+  String? ownerId,
 }) {
   final at = visit ?? DateTime.utc(2026, 12, 21, 13, 30);
   return ReportDraftModel(
@@ -60,5 +61,6 @@ ReportDraftModel testDraft({
     ],
     tareas: [DraftTareaItem(tareaId: '11', completada: true)],
     productos: [DraftProductoItem(productoId: '5', cantidad: 2.5)],
+    ownerId: ownerId,
   );
 }

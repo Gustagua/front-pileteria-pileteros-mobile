@@ -246,6 +246,10 @@ class AppInitializationService {
 
     // Inicializar boxes diferidos
     await sl.initDeferredBoxes();
+
+    // Los borradores de antes de que tuvieran dueño pasan al primer usuario que
+    // entra (mobile#102). Va antes de mostrar Home para que los vea de entrada.
+    await sl.adoptUnownedDrafts();
     
     // Inicializar notificaciones (ya tenemos userId del auth check previo)
     await _initNotificationSync();

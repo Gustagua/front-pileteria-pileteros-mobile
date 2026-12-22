@@ -211,13 +211,14 @@ class ReportDraftModelAdapter extends TypeAdapter<ReportDraftModel> {
       mediciones: (fields[13] as List).cast<DraftMedicionItem>(),
       estadoPiscina: fields[14] as int?,
       marcaId: fields[15] as int?,
+      ownerId: fields[16] as String?,
     );
   }
 
   @override
   void write(BinaryWriter writer, ReportDraftModel obj) {
     writer
-      ..writeByte(16)
+      ..writeByte(17)
       ..writeByte(0)
       ..write(obj.localId)
       ..writeByte(1)
@@ -249,7 +250,9 @@ class ReportDraftModelAdapter extends TypeAdapter<ReportDraftModel> {
       ..writeByte(14)
       ..write(obj.estadoPiscina)
       ..writeByte(15)
-      ..write(obj.marcaId);
+      ..write(obj.marcaId)
+      ..writeByte(16)
+      ..write(obj.ownerId);
   }
 
   @override

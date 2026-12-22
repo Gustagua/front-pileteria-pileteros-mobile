@@ -484,6 +484,7 @@ class ServiceLocator {
     _reportLocalDataSource = ReportLocalDataSourceImpl(
       draftsBox: _draftsBox,
       mappingsBox: _mappingsBox,
+      currentUserId: () => _authRepository.currentUserId,
     );
 
     _queueLocalDataSource = QueueLocalDataSourceImpl(
@@ -579,7 +580,10 @@ class ServiceLocator {
     );
 
     // Servicio centralizado de drafts
-    _reportDraftService = ReportDraftService(draftsBox: _draftsBox);
+    _reportDraftService = ReportDraftService(
+      draftsBox: _draftsBox,
+      currentUserId: () => _authRepository.currentUserId,
+    );
     
     // Limpiar drafts corruptos de sesiones anteriores (fire-and-forget)
     _reportDraftService.cleanupCorruptedDrafts().then((deleted) {
@@ -805,6 +809,18 @@ class ServiceLocator {
   /// Marca persistente del aviso del almacén apartado (`null` si el box de
   /// ajustes no abrió). Home la lee con `showPendingSyncStoreNotice`.
   SyncStoreNoticeStore? get syncStoreNoticeStore => _syncStoreNoticeStore;
+
+  /// Asigna al usuario de la sesión los borradores que no tienen dueño (los de
+  /// antes de que cada borrador tuviera uno): el primer usuario que inicia
+  /// sesión después de la actualización los hereda y los ve. Va ANTES de mostrar
+  /// la app y de reconciliar. Es seguro repetirla. Nunca lanza.
+  Future<void> adoptUnownedDrafts() async {
+    try {
+      await _reportDraftService.adoptUnowned();
+    } catch (e) {
+      logIgnored('drafts_adopt', e);
+    }
+  }
 
   /// Compara los borradores con el almacén del motor y repara lo que falte
   /// (SYNC-26, T-09): completa la marca de un borrador cuyo trabajo ya está, y

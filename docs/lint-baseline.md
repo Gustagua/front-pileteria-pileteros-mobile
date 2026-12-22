@@ -22,7 +22,7 @@ Al activar las reglas, el análisis daba 73 hallazgos: 6 en `test/integration/**
 
 | Hallazgo | Dónde | Por qué no se tocó |
 |---|---|---|
-| `deprecated_member_use`: `anonKey` → `publishableKey` | `lib/infra/bootstrap/app_initialization_service.dart:281` | Depende de la versión de `gustagua_core`/`supabase_flutter` y de cómo se llame la clave por entorno. |
+| `deprecated_member_use`: `anonKey` → `publishableKey` | `lib/infra/bootstrap/app_initialization_service.dart:282` | Depende de la versión de `gustagua_core`/`supabase_flutter` y de cómo se llame la clave por entorno. |
 | `deprecated_member_use`: `value` → `initialValue` (5) | `reports/views/widgets/estado_piscina_card.dart:48`, `reports/views/widgets/productos_card.dart:125`, `reports/widgets/report_estado_piscina_card.dart:50`, `reports/widgets/report_productos_card.dart:85`, `presentation/widgets/product_selector.dart:174` | `initialValue` no se actualiza cuando el padre reconstruye: cambia el comportamiento del formulario. Pide un cambio con prueba de vista. |
 | `use_super_parameters` | `lib/infra/sync/queue/processors/report_processor.dart:41` | Está en `lib/infra/sync/**`, que no se refactoriza hasta que cierre el rediseño de sincronización. |
 

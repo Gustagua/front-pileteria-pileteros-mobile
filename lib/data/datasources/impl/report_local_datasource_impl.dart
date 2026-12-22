@@ -9,15 +9,41 @@ import '../report_datasource.dart';
 /// NOTA: Esta implementación almacena drafts localmente. Las entidades Reporte
 /// del core tienen estructura diferente (mediciones directas en el reporte).
 /// Los drafts se convierten a Reporte al momento de enviar al servidor.
+///
+/// Cada borrador es de quien lo creó (mobile#102): lo que esta clase lista,
+/// lee o edita es solo del usuario con sesión iniciada [currentUserId]. Sin
+/// sesión no hay nada a la vista.
 class ReportLocalDataSourceImpl implements ReportLocalDataSource {
   ReportLocalDataSourceImpl({
     required Box<ReportDraftModel> draftsBox,
     required Box<dynamic> mappingsBox,
+    required String? Function() currentUserId,
   })  : _draftsBox = draftsBox,
-        _mappingsBox = mappingsBox;
+        _mappingsBox = mappingsBox,
+        _currentUserId = currentUserId;
 
   final Box<ReportDraftModel> _draftsBox;
   final Box<dynamic> _mappingsBox;
+  final String? Function() _currentUserId;
+
+  String? get _owner {
+    final id = _currentUserId();
+    return (id == null || id.isEmpty) ? null : id;
+  }
+
+  bool _isOwn(ReportDraftModel draft) {
+    final owner = _owner;
+    return owner != null && draft.ownerId == owner;
+  }
+
+  /// El borrador [id] si es del usuario con sesión iniciada; si no, `null`.
+  ReportDraftModel? _own(String id) {
+    final draft = _draftsBox.get(id);
+    return draft != null && _isOwn(draft) ? draft : null;
+  }
+
+  /// Los borradores del usuario con sesión iniciada.
+  Iterable<ReportDraftModel> get _ownDrafts => _draftsBox.values.where(_isOwn);
 
   // Prefijo para IDs locales
   static const _localIdPrefix = 'local_';
@@ -34,6 +60,14 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
     // Convertir Reporte del core a draft local
     final now = DateTime.now();
     final effectiveLocalId = localId ?? reporte.clientLocalId ?? '$_localIdPrefix${now.millisecondsSinceEpoch}';
+    final owner = _owner;
+    if (owner == null) {
+      throw StateError('No se puede guardar un reporte sin sesión iniciada');
+    }
+    final existing = _draftsBox.get(effectiveLocalId);
+    if (existing != null && !_isOwn(existing)) {
+      throw StateError('El borrador $effectiveLocalId es de otro usuario');
+    }
     final model = ReportDraftModel(
       localId: effectiveLocalId,
       piscinaId: reporte.piscinaId.toString(),
@@ -45,13 +79,14 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
       estadoPiscina: reporte.estado.intValue, // Guardar estado de piscina
       createdAt: reporte.createdAt,
       updatedAt: now,
+      ownerId: owner,
     );
     await _draftsBox.put(model.localId, model);
   }
 
   @override
   Future<void> updateDraftStatus(String id, DraftStatus status) async {
-    final existing = _draftsBox.get(id);
+    final existing = _own(id);
     if (existing == null) {
       throw StateError('Draft not found: $id');
     }
@@ -66,8 +101,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<DraftStatus?> getDraftStatus(String id) async {
-    final model = _draftsBox.get(id);
-    return model?.status;
+    return _own(id)?.status;
   }
 
   List<DraftPropiedadItem> _createPropiedadesFromReporte(Reporte reporte) {
@@ -89,7 +123,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<Reporte?> getReporteById(String id) async {
-    final model = _draftsBox.get(id);
+    final model = _own(id);
     if (model == null) return null;
     return _draftToReporte(model);
   }
@@ -155,12 +189,12 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<List<Reporte>> getLocalReportes() async {
-    return _draftsBox.values.map((m) => _draftToReporte(m)).toList();
+    return _ownDrafts.map((m) => _draftToReporte(m)).toList();
   }
 
   @override
   Future<List<Reporte>> getDrafts() async {
-    return _draftsBox.values
+    return _ownDrafts
         .where((m) => m.status != DraftStatus.complete)
         .map((m) => _draftToReporte(m))
         .toList();
@@ -172,7 +206,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
     final todayStart = DateTime(now.year, now.month, now.day);
     
     // Buscar borrador no enviado para esta piscina del día actual
-    final draft = _draftsBox.values.where(
+    final draft = _ownDrafts.where(
       (m) => m.piscinaId == piscinaId && 
              m.status != DraftStatus.complete &&
              m.fechaVisita.isAfter(todayStart.subtract(const Duration(seconds: 1))),
@@ -184,6 +218,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<void> deleteReporte(String id) async {
+    if (_own(id) == null) return;
     await _draftsBox.delete(id);
   }
 
@@ -193,7 +228,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<void> saveReporteItem(String reporteId, ReporteItem item) async {
-    final draft = _draftsBox.get(reporteId);
+    final draft = _own(reporteId);
     if (draft == null) return;
 
     final productos = List<DraftProductoItem>.from(draft.productos);
@@ -218,7 +253,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<List<ReporteItem>> getReporteItems(String reporteId) async {
-    final draft = _draftsBox.get(reporteId);
+    final draft = _own(reporteId);
     if (draft == null) return [];
 
     final reporteIdInt = int.tryParse(reporteId) ?? 0;
@@ -235,7 +270,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<void> deleteReporteItem(String reporteId, String itemId) async {
-    final draft = _draftsBox.get(reporteId);
+    final draft = _own(reporteId);
     if (draft == null) return;
 
     final productos = List<DraftProductoItem>.from(draft.productos)
@@ -253,7 +288,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<void> saveReporteTarea(String reporteId, ReporteTarea tarea) async {
-    final draft = _draftsBox.get(reporteId);
+    final draft = _own(reporteId);
     if (draft == null) return;
 
     final tareas = List<DraftTareaItem>.from(draft.tareas);
@@ -278,7 +313,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<List<ReporteTarea>> getReporteTareas(String reporteId) async {
-    final draft = _draftsBox.get(reporteId);
+    final draft = _own(reporteId);
     if (draft == null) return [];
 
     final reporteIdInt = int.tryParse(reporteId) ?? 0;
@@ -295,7 +330,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<void> deleteReporteTarea(String reporteId, String tareaId) async {
-    final draft = _draftsBox.get(reporteId);
+    final draft = _own(reporteId);
     if (draft == null) return;
 
     final tareas = List<DraftTareaItem>.from(draft.tareas)
@@ -313,7 +348,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<void> saveReporteImagen(String reporteId, ReporteImagen imagen) async {
-    final draft = _draftsBox.get(reporteId);
+    final draft = _own(reporteId);
     if (draft == null) return;
 
     final fotos = List<String>.from(draft.fotosPaths);
@@ -330,7 +365,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<List<ReporteImagen>> getReporteImagenes(String reporteId) async {
-    final draft = _draftsBox.get(reporteId);
+    final draft = _own(reporteId);
     if (draft == null) return [];
 
     final reporteIdInt = int.tryParse(reporteId) ?? 0;
@@ -352,7 +387,7 @@ class ReportLocalDataSourceImpl implements ReportLocalDataSource {
 
   @override
   Future<void> deleteReporteImagen(String reporteId, String imagenPath) async {
-    final draft = _draftsBox.get(reporteId);
+    final draft = _own(reporteId);
     if (draft == null) return;
 
     final fotos = List<String>.from(draft.fotosPaths)
