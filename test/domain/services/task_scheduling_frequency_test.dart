@@ -53,14 +53,26 @@ void main() {
     );
   });
 
-  test('el domingo (0) y el sábado (6) se nombran bien', () {
+  test('los días van de lunes a domingo, con el domingo (0) al final', () {
     expect(
       service.describeFrequency(
         _tarea(tipo: TipoFrecuencia.semanal, dias: [6, 0]),
       ),
-      'Semanal (Dom-Sáb)',
+      'Semanal (Sáb-Dom)',
     );
   });
+
+  test(
+    'la semana completa se lee de lunes a domingo sin importar el orden',
+    () {
+      expect(
+        service.describeFrequency(
+          _tarea(tipo: TipoFrecuencia.semanal, dias: [0, 6, 3, 1, 5, 2, 4]),
+        ),
+        'Semanal (Lun-Mar-Mié-Jue-Vie-Sáb-Dom)',
+      );
+    },
+  );
 
   test('cada N días, semanas y meses, en plural', () {
     expect(

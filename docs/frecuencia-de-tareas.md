@@ -28,7 +28,9 @@ valor de `tipo_frecuencia`:
 | `cada_x_meses` | `Cada 6 meses (día 31)` (con 1: `Cada mes`) |
 | `bisemanal` (deprecada) | `Bisemanal (Lun)`; el servidor la migró a `cada_x_semanas` con intervalo 2, pero puede quedar en un teléfono con datos viejos |
 
-Los días van como 0 = domingo … 6 = sábado, igual que `pileteria.tareas_piscina`.
+Los días vienen como 0 = domingo … 6 = sábado, igual que `pileteria.tareas_piscina`, y se muestran de lunes a domingo (el domingo al final).
+
+El estado (atrasada, realizada hoy) se marca con el tinte y el borde de la fila; el texto de la línea y el título usan el color del tema para cumplir contraste 4,5:1 en tema claro y oscuro.
 
 ## De dónde salen los datos
 

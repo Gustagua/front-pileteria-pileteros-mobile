@@ -180,12 +180,8 @@ _FakeViewModel _escenarioCompleto() {
   );
 }
 
-/// (grupo, oscuro) cuyo contraste de la línea queda bajo 4,5:1 (QA #54).
-final _contrasteBajo = <(String, bool)>{
-  ('atrasada', false),
-  ('completada hoy', false),
-  ('atrasada', true),
-};
+/// (grupo, oscuro) cuyo contraste de la línea queda bajo 4,5:1 (ninguno).
+final _contrasteBajo = <(String, bool)>{};
 
 void main() {
   setUpAll(_cargarFuentes);
@@ -424,8 +420,6 @@ void main() {
     for (final oscuro in [false, true]) {
       final tema = oscuro ? 'oscuro' : 'claro';
       for (final grupo in ['atrasada', 'completada hoy', 'neutra']) {
-        // QA #54: medido en este test (claro: atrasada 3,0:1, completada hoy
-        // 2,4:1; oscuro: atrasada 4,3:1).
         final falla = _contrasteBajo.contains((grupo, oscuro));
         testWidgets(
           '${falla ? 'QA #54: ' : ''}contraste de la línea de frecuencia, $grupo, tema $tema: al menos 4,5:1',

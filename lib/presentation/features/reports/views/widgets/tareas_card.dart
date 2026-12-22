@@ -227,18 +227,14 @@ class _TareaItem extends StatelessWidget {
     return null;
   }
 
+  /// El estado de la tarea lo marcan el tinte, el borde y el texto de la línea
+  /// de estado; el título queda en el color del tema (contraste A/AA).
   TextStyle? _getTitleStyle(ThemeData theme) {
     if (isOverdue) {
-      return theme.textTheme.bodyMedium?.copyWith(
-        color: GustaguaColors.error,
-        fontWeight: FontWeight.w600,
-      );
+      return theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600);
     }
     if (isCompletedToday) {
-      return theme.textTheme.bodyMedium?.copyWith(
-        color: GustaguaColors.success,
-        fontWeight: FontWeight.w500,
-      );
+      return theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500);
     }
     return null;
   }

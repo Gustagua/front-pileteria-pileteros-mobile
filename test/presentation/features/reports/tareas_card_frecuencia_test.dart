@@ -171,7 +171,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(
-      find.textContaining('Cada 2 semanas (Dom-Lun-Mar-Mié-Jue-Vie-Sáb)'),
+      find.textContaining('Cada 2 semanas (Lun-Mar-Mié-Jue-Vie-Sáb-Dom)'),
       findsOneWidget,
     );
   });

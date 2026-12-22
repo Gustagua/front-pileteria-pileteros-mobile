@@ -294,7 +294,8 @@ class TaskSchedulingService {
     if (dias == null || dias.isEmpty) return null;
 
     const nombres = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-    final sorted = [...dias]..sort();
+    // La semana se lee de lunes a domingo: el domingo (0) va al final.
+    final sorted = [...dias]..sort((a, b) => (a % 7 + 6) % 7 - (b % 7 + 6) % 7);
     return sorted.map((d) => nombres[d % 7]).join('-');
   }
 }

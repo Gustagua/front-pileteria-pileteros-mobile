@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:gustagua_ui/gustagua_ui.dart';
 
 /// Línea de estado y frecuencia programada de una tarea del reporte.
 ///
@@ -42,11 +41,12 @@ class TaskScheduleLine extends StatelessWidget {
     final theme = Theme.of(context);
     return Text(
       line,
+      // Texto de alto contraste en todos los estados (el rojo y el verde sobre
+      // el tinte de la fila no llegan a 4,5:1): el estado lo dicen el texto,
+      // el peso, el tinte y el borde de la fila, no el color de la letra.
       style: theme.textTheme.bodySmall?.copyWith(
-        color: isOverdue
-            ? GustaguaColors.error
-            : isCompletedToday
-            ? GustaguaColors.success
+        color: (isOverdue || isCompletedToday)
+            ? theme.colorScheme.onSurface
             : theme.colorScheme.onSurfaceVariant,
         fontWeight: (isOverdue || isCompletedToday) ? FontWeight.w600 : null,
       ),
