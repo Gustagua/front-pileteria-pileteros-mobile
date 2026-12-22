@@ -28,20 +28,20 @@ docker compose -p mi-agente -f compose.dev.yml run --rm flutter flutter test
 
 - Flutter **3.35.7**, una sola versión para todo: fuente `.flutter-version`, y la misma en `dockerfile.dev`, `codemagic.yaml` (con Xcode 26.2) y `pubspec.yaml`; `bin/check.sh` falla si dejan de coincidir. Al subir de versión se cambian los cuatro a la vez. Está fijado en `dockerfile.dev` (imagen `front-pileteria-pileteros-mobile-dev:latest`, una por repo; `-p` propio aísla contenedores y salidas de build).
 - Las cachés de descarga (pub, Gradle) están en volúmenes con nombre; `build/` va en un volumen aislado por proyecto.
-- `lib-core` y `lib-ui` se bajan por git (tag), así que hace falta red en `pub get`.
+- `lib-core` y `lib-ui` se bajan por git (tag) desde la copia local de Forgejo, montada de solo lectura desde `/datos/gustagua-libs` (otra ruta: variable `GUSTAGUA_LIBS`). `pub get` sigue necesitando red para los paquetes de pub.dev.
 - Dónde se resuelven las libs y cómo subir su versión: ver «Libs compartidas» más abajo.
 - CI de PR: `.forgejo/workflows/ci.yml` (Forgejo Actions) corre `./bin/check.sh` en la imagen de Flutter 3.35.7 en cada PR a `develop`, `staging` y `production`. Contexto de status: `ci / check (pull_request)`. Si cambia la versión de Flutter, cambiarla también en `dockerfile.dev` y en el workflow.
 - Skills de dominio en `.claude/skills/` (procedencia en `.claude/skills/PROCEDENCIA.md`).
 
 ### Libs compartidas: de dónde se resuelven
 
-`gustagua_core` y `gustagua_ui` se declaran en `pubspec.yaml` con `url: https://github.com/Gustagua/lib-*.git` y `ref: vX.Y.Z`. La URL **se queda en GitHub** a propósito: es la única que ven todos los consumidores (Docker local, CI de Forgejo, Codemagic y Actions); la forja corre en `localhost` y esos pipelines no la alcanzan. Apuntarla a la forja es una decisión de Cristian y un cambio coordinado en todas las apps.
+`gustagua_core` y `gustagua_ui` se declaran en `pubspec.yaml` con `url: https://github.com/Gustagua/lib-*.git` y `ref: vX.Y.Z`. La URL **se queda en GitHub** en `pubspec.yaml` y `pubspec.lock`, y en desarrollo y CI git la reescribe a la copia local de Forgejo (`insteadOf` del `gitconfig` de `/gustagua-libs`, que activa `GIT_CONFIG_SYSTEM` en `compose.dev.yml` y en `ci.yml`). Esa copia la mantiene infra al día con la forja. GitHub se actualiza recién al pasar a producción; es de solo lectura y nadie empuja a mano.
 
-Los tags `vX.Y.Z` de las libs **se envían a GitHub en el momento** (no con el espejo semanal; lo arma infra). GitHub es de solo lectura: nadie empuja a mano. El orden para subir una lib es:
+El orden para subir una lib es:
 
 1. Mergear el cambio en la lib (en la forja) y crear el tag `vX.Y.Z` (`lib-core` primero, después `lib-ui`).
-2. **Esperar a que el tag esté en GitHub**: `git ls-remote --tags https://github.com/Gustagua/lib-core.git vX.Y.Z`. Si todavía no está, pedirle a infra el envío antes de seguir.
-3. Recién entonces subir el `ref` en `pubspec.yaml`, correr `flutter pub get` en Docker (actualiza `pubspec.lock`: `resolved-ref` es el SHA del tag) y commitear ambos archivos. Con un `ref` que no está en GitHub, `pub get` falla en Docker, CI y deploy.
+2. Subir el `ref` en `pubspec.yaml`, correr `flutter pub get` en Docker (actualiza `pubspec.lock`: `resolved-ref` es el SHA del tag) y commitear ambos archivos.
+3. Los releases de Codemagic compilan contra GitHub: antes de un release, el tag tiene que estar allá (`git ls-remote --tags https://github.com/Gustagua/lib-core.git vX.Y.Z`, desde el host).
 
 ### Tests fuera del check
 
