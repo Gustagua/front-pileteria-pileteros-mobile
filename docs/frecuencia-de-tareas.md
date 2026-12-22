@@ -32,6 +32,35 @@ Los días vienen como 0 = domingo … 6 = sábado, igual que `pileteria.tareas_p
 
 El estado (atrasada, realizada hoy) se marca con el tinte y el borde de la fila; el texto de la línea y el título usan el color del tema para cumplir contraste 4,5:1 en tema claro y oscuro.
 
+## Cuándo vence una tarea y cuántos días de atraso lleva (#91)
+
+La app cuenta el atraso igual que el servidor (`pileteria.get_tareas_atrasadas()`,
+backend-supabase#82), para que el número que ve el piletero sea el mismo que usa
+el servidor para avisar. Decisión de Cristian (21/12/2026): «Días desde que venció».
+
+Una tarea **vence** el día `última ejecución + período` y los días de atraso son
+`hoy − ese día` (`TaskSchedulingService.getDueDate` y `getDaysOverdue`):
+
+| `tipo_frecuencia` | Vence el día… |
+|---|---|
+| `diaria` | última ejecución + 1 día |
+| `cada_x_dias` | + `intervalo` días |
+| `semanal` | + 7 días |
+| `cada_x_semanas` | + `intervalo` × 7 días |
+| `bisemanal` (deprecada) | + `intervalo` × 14 días |
+| `mensual` | + 1 mes |
+| `cada_x_meses` | + `intervalo` meses |
+
+- Se cuenta por día de calendario: la hora de la última ejecución no entra. Con meses, si el mes de
+  llegada no tiene ese día, vence el último (31/1 + 1 mes = 28 o 29/2), como Postgres.
+- Está atrasada desde 1 día de atraso: con 0 vence hoy y se muestra como «Hoy». Una semanal hecha hace
+  8 días lleva 1; una diaria hecha ayer, 0, y anteayer, 1. Las reglas de escalamiento del servidor
+  (1-2, 3-6, 7+) cuentan esos días reales.
+- Los días de la semana y del mes de la tarea (`dias_semana`, `dia_del_mes`) se muestran en la
+  frecuencia pero **no** mueven el vencimiento.
+- Una tarea nunca hecha, sin frecuencia o inactiva lleva 0 días de atraso en la app (el servidor
+  nunca hecha = 999; la app la sigue mostrando como «Hoy»: queda pendiente de Cristian).
+
 ## De dónde salen los datos
 
 La app lee la frecuencia y la última ejecución de `pileteria.tareas_piscina`, que

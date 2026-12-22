@@ -49,6 +49,11 @@ class TaskSchedulingService {
       }
     }
 
+    // Atrasada = ya pasó el día en que vencía (mismo criterio que el servidor).
+    if (getDaysOverdue(tarea, now) >= 1) {
+      return TaskClassification.overdue;
+    }
+
     final nextDue = getNextDueDate(tarea, now);
     if (nextDue == null) {
       return TaskClassification.optional;
@@ -56,9 +61,7 @@ class TaskSchedulingService {
 
     final dueDay = DateTime(nextDue.year, nextDue.month, nextDue.day);
 
-    if (dueDay.isBefore(today)) {
-      return TaskClassification.overdue;
-    } else if (dueDay.isAtSameMomentAs(today)) {
+    if (!dueDay.isAfter(today)) {
       return TaskClassification.today;
     } else {
       // Próximos 7 días = upcoming, después = optional
@@ -80,54 +83,74 @@ class TaskSchedulingService {
   /// Calcula la próxima fecha de ejecución.
   /// 
   /// Si nunca se ejecutó, retorna la fecha actual (debería haberse hecho).
-  /// Si ya se ejecutó, calcula la próxima según la frecuencia.
+  /// Si ya se ejecutó, es el día en que vence ([getDueDate]) y, si la tarea
+  /// tiene días específicos de la semana, el primero de ellos desde ahí.
   DateTime? getNextDueDate(TareaPiscina tarea, DateTime from) {
     if (!tarea.tieneProgramacion || tarea.tipoFrecuencia == null) {
       return null;
     }
 
-    final ultima = tarea.ultimaEjecucion;
-
     // Si nunca se ejecutó, toca "hoy" (o desde el inicio)
-    if (ultima == null) {
+    if (tarea.ultimaEjecucion == null) {
       return _findNextValidDay(tarea, from);
     }
 
-    // Calcular próxima fecha según frecuencia
-    final intervalo = tarea.intervalo;
-    DateTime nextDate;
+    return _findNextValidDay(tarea, getDueDate(tarea)!);
+  }
 
-    switch (tarea.tipoFrecuencia!) {
-      case TipoFrecuencia.diaria:
-        nextDate = ultima.add(Duration(days: intervalo));
-      case TipoFrecuencia.semanal:
-        nextDate = ultima.add(Duration(days: 7 * intervalo));
-      case TipoFrecuencia.bisemanal:
-        nextDate = ultima.add(Duration(days: 14 * intervalo));
-      case TipoFrecuencia.mensual:
-        nextDate = DateTime(
-          ultima.year,
-          ultima.month + intervalo,
-          tarea.diaDelMes ?? ultima.day,
-          ultima.hour,
-          ultima.minute,
-        );
-      case TipoFrecuencia.cadaXDias:
-        nextDate = ultima.add(Duration(days: intervalo));
-      case TipoFrecuencia.cadaXSemanas:
-        nextDate = ultima.add(Duration(days: 7 * intervalo));
-      case TipoFrecuencia.cadaXMeses:
-        nextDate = DateTime(
-          ultima.year,
-          ultima.month + intervalo,
-          tarea.diaDelMes ?? ultima.day,
-          ultima.hour,
-          ultima.minute,
-        );
+  /// Día (sin hora) en que vence la tarea: última ejecución + período.
+  ///
+  /// Es el mismo vencimiento que usa el servidor para avisar
+  /// (`pileteria.get_tareas_atrasadas()`, backend-supabase#82):
+  ///
+  /// - `diaria`: +1 día; `semanal`: +7 días;
+  /// - `cadaXDias`: +`intervalo` días; `cadaXSemanas`: +`intervalo` × 7;
+  /// - `bisemanal` (deprecada): +`intervalo` × 14;
+  /// - `mensual`: +1 mes; `cadaXMeses`: +`intervalo` meses (si el mes de
+  ///   llegada no tiene ese día, vence el último, como Postgres).
+  ///
+  /// Los días de la semana y del mes de la tarea no cambian cuándo vence.
+  /// Devuelve null si no tiene frecuencia o si nunca se ejecutó.
+  DateTime? getDueDate(TareaPiscina tarea) {
+    final tipo = tarea.tipoFrecuencia;
+    final ultima = tarea.ultimaEjecucion;
+    if (!tarea.tieneProgramacion || tipo == null || ultima == null) {
+      return null;
     }
 
-    // Si tiene días específicos de la semana, ajustar
-    return _findNextValidDay(tarea, nextDate);
+    final intervalo = tarea.intervalo;
+    switch (tipo) {
+      case TipoFrecuencia.diaria:
+        return _addDays(ultima, 1);
+      case TipoFrecuencia.semanal:
+        return _addDays(ultima, 7);
+      case TipoFrecuencia.bisemanal:
+        return _addDays(ultima, 14 * intervalo);
+      case TipoFrecuencia.cadaXDias:
+        return _addDays(ultima, intervalo);
+      case TipoFrecuencia.cadaXSemanas:
+        return _addDays(ultima, 7 * intervalo);
+      case TipoFrecuencia.mensual:
+        return _addMonths(ultima, 1);
+      case TipoFrecuencia.cadaXMeses:
+        return _addMonths(ultima, intervalo);
+    }
+  }
+
+  /// Suma días de calendario (sin hora, sin corrimientos por cambio de hora).
+  DateTime _addDays(DateTime date, int days) =>
+      DateTime(date.year, date.month, date.day + days);
+
+  /// Suma meses de calendario; si el mes de llegada no tiene ese día, toma el
+  /// último (31 de enero + 1 mes = 28 o 29 de febrero).
+  DateTime _addMonths(DateTime date, int months) {
+    final firstOfTarget = DateTime(date.year, date.month + months);
+    final lastDay = DateTime(firstOfTarget.year, firstOfTarget.month + 1, 0).day;
+    return DateTime(
+      firstOfTarget.year,
+      firstOfTarget.month,
+      date.day < lastDay ? date.day : lastDay,
+    );
   }
 
   /// Encuentra el próximo día válido según diasSemana.
@@ -152,18 +175,25 @@ class TaskSchedulingService {
     return from;
   }
 
-  /// Calcula los días de atraso de una tarea.
-  /// Retorna 0 si no está atrasada.
+  /// Calcula los días de atraso de una tarea: los días pasados desde que
+  /// venció, es decir `hoy − (última ejecución + período)` ([getDueDate]).
+  ///
+  /// Es el mismo número que usa el servidor para avisar (`dias_atraso`):
+  /// una semanal hecha hace 8 días tiene 1; una diaria hecha ayer, 0; hecha
+  /// anteayer, 1. Retorna 0 si no está atrasada, si no tiene programación, si
+  /// está inactiva o si nunca se ejecutó (sin vencimiento que contar).
   int getDaysOverdue(TareaPiscina tarea, DateTime now) {
-    if (!isOverdue(tarea, now)) return 0;
+    if (!tarea.tieneProgramacion || !tarea.activo) return 0;
 
-    final nextDue = getNextDueDate(tarea, now);
-    if (nextDue == null) return 0;
+    final dueDay = getDueDate(tarea);
+    if (dueDay == null) return 0;
 
-    final today = DateTime(now.year, now.month, now.day);
-    final dueDay = DateTime(nextDue.year, nextDue.month, nextDue.day);
-
-    return today.difference(dueDay).inDays;
+    // Diferencia entre días de calendario, en UTC para que un cambio de hora
+    // no acorte ni alargue un día.
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final due = DateTime.utc(dueDay.year, dueDay.month, dueDay.day);
+    final days = today.difference(due).inDays;
+    return days > 0 ? days : 0;
   }
 
   /// Obtiene texto descriptivo de próxima ejecución.
