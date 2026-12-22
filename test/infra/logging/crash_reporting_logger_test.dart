@@ -49,6 +49,9 @@ class _FakeReporter implements CrashReporter {
   }
 
   @override
+  void captureMeasurement(String name, {Map<String, dynamic>? ctx}) {}
+
+  @override
   void identifyUser(String userId) {}
 
   @override

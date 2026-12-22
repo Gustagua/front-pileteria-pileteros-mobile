@@ -14,6 +14,7 @@ import 'package:sync_engine/sync_engine.dart';
 
 import '../../logging/logger_port.dart';
 import '../background_grace/background_grace.dart';
+import '../measurement/sync_measurement_recorder.dart';
 import 'enqueue_notifying_job_store.dart';
 import 'sync_exit_grace.dart';
 
@@ -39,6 +40,11 @@ import 'sync_exit_grace.dart';
 /// vencer, corta limpio y deja el trabajo `pendiente` (M-38b). Sin él, salir es
 /// solo mandar ya lo que esperaba.
 ///
+/// La [SyncMeasurementRecorder] (opcional) anota la medición de SYNC-34: acá
+/// solo se le avisa cuándo mirar la cola (al abrir, al volver y al salir) y
+/// cuándo sacar lo juntado (al salir). Lo que mide lo ve en el almacén y en el
+/// ciclo, no en este archivo.
+///
 /// Garantías que vienen del motor y que acá solo se conservan: **un ciclo a la
 /// vez** aunque lleguen varios disparos juntos (el que llega durante un ciclo
 /// se anota y corre uno más al terminar), y un disparo sin trabajo pendiente
@@ -52,11 +58,13 @@ final class SyncRuntime {
     required SyncTriggerPort triggers,
     SyncProgressPort? progress,
     BackgroundGrace? backgroundGrace,
+    SyncMeasurementRecorder? measurement,
     List<SyncCycleTask> cycleTasks = const [],
     SyncClock clock = const SystemClock(),
     LoggerPort logger = const NullLogger(),
     Duration enqueueDebounce = const Duration(seconds: 2),
   }) : _triggers = triggers,
+       _measurement = measurement,
        _session = session,
        _logger = logger,
        jobStore = EnqueueNotifyingJobStore(inner: store, triggers: triggers),
@@ -87,6 +95,7 @@ final class SyncRuntime {
   }
 
   final SyncTriggerPort _triggers;
+  final SyncMeasurementRecorder? _measurement;
   final SessionPort _session;
   SyncExitGrace? _exit;
   final LoggerPort _logger;
@@ -124,13 +133,17 @@ final class SyncRuntime {
   }
 
   /// La app arrancó con sesión (también en frío, sin pasar por el login).
-  void appStarted() => _triggers.fire(SyncTriggerReason.appStarted);
+  void appStarted() {
+    _triggers.fire(SyncTriggerReason.appStarted);
+    unawaited(_measurement?.queueSnapshot());
+  }
 
   /// La app volvió a primer plano. Si había salido con la prórroga de iOS, el
   /// motor deja de estar cortado antes de que llegue el disparo.
   void appResumed() {
     _exit?.comeBack();
     _triggers.fire(SyncTriggerReason.appResumed);
+    unawaited(_measurement?.queueSnapshot());
   }
 
   /// El piletero inició sesión: lo pendiente de ese usuario sale ya.
@@ -155,6 +168,9 @@ final class SyncRuntime {
     } on Object catch (error, stackTrace) {
       _onEngineError(error, stackTrace);
     }
+    // Lo juntado sale ahora: después de irse, la app puede no tener otro turno.
+    await _measurement?.flush();
+    await _measurement?.queueSnapshot();
   }
 
   /// Lo que falta enviar del usuario actual (para la prórroga al salir).

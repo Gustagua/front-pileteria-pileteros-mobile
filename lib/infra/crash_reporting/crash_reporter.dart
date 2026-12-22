@@ -21,6 +21,14 @@ abstract interface class CrashReporter {
     Map<String, dynamic>? ctx,
   });
 
+  /// Registra una medición (no un error): un evento informativo con el dato
+  /// que se quiere medir en [ctx] (SYNC-34). Es un evento más del proveedor:
+  /// quien lo use agrupa varias muestras en una sola llamada.
+  ///
+  /// Nunca lanza. El contexto pasa por la misma limpieza de datos personales
+  /// que los errores.
+  void captureMeasurement(String name, {Map<String, dynamic>? ctx});
+
   /// Asocia los próximos reportes al usuario con este ID de cuenta.
   void identifyUser(String userId);
 
@@ -43,6 +51,9 @@ class NoopCrashReporter implements CrashReporter {
     StackTrace? stackTrace,
     Map<String, dynamic>? ctx,
   }) {}
+
+  @override
+  void captureMeasurement(String name, {Map<String, dynamic>? ctx}) {}
 
   @override
   void identifyUser(String userId) {}

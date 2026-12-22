@@ -313,3 +313,32 @@ flutter run -t lib/dev/crash_reporting_probe.dart \
 ```
 
 La pantalla tiene tres botones: error logueado por `LoggerPort.error`, error no capturado y caída nativa. En el panel de Sentry el evento tiene que mostrar el entorno, la versión de la app y el usuario `probe-crash-reporting`, sin correo, nombre ni IP.
+
+## 9. Medición de la sincronización (SYNC-34, mobile#41)
+
+Anota, **sin datos personales**, lo que hace falta para decidir dos cosas del informe de sincronización (§5.6 y §8.5): si hace falta la subida por partes de las fotos y si vale la pena la fase 2 de iOS (seguir subiendo fuera de la app). Corre sobre Sentry (G-19): son eventos de nivel `info` con el mensaje `Medición: <nombre>` y la etiqueta `medicion`; el dato está en el contexto `medicion` del evento. Sin DSN no se mide ni se junta nada.
+
+### Qué se mide
+
+| Evento (`medicion`) | Cuándo sale | Qué lleva |
+|---|---|---|
+| `sync_fotos_subidas` | Al cerrar un ciclo del motor, al salir de la app o al juntar 20 fotos | `cantidad`, `bytes_maximo`, `segundos_maximo` y `fotos`: una muestra por foto con `bytes` (lo que pesa), `captura_a_confirmacion_s` (desde que se sacó hasta que el servidor la confirmó), `encolado_a_confirmacion_s` e `intentos` |
+| `sync_trabajos_invalidos` | Igual que el anterior | `cantidad` y `trabajos`: por cada trabajo que el servidor dejó inválido, `tipo`, `codigo` del error (nunca su mensaje), `intentos`, `edad_s` y `bytes` si es una foto |
+| `sync_estado_de_la_cola` | Al abrir la app, al volver a primer plano, al salir y al cerrar un ciclo; **como mucho una vez por hora**, y solo si hay algo pendiente o inválido | `pendientes`, `invalidos`, `fotos_pendientes`, `bytes_pendientes`, `mas_antiguo_s`, `mas_antiguo_tipo`, `mas_antiguo_intentos`, `mas_antiguo_supera_24h` e `invalido_mas_antiguo_s` |
+
+- **«Captura»** es la hora que lleva en su nombre el archivo que guarda `PhotoCaptureService` (`<borrador>_<microsegundos>_<n>.<ext>`); el motor la guarda en el trabajo de la foto (`capturadaEn`, en UTC) al encolar el reporte. Si el nombre no la trae (una foto vieja), la muestra no lleva `captura_a_confirmacion_s` y se mide solo desde el encolado. Los tiempos no bajan de cero si el reloj del teléfono retrocede.
+- **«Confirmación»** es el momento en que el trabajo de la foto pasa a `done` (el servidor la confirmó). Una foto que el piletero eligió enviar sin ella (`descartar`) no se mide: no hay nada que subir.
+- **Qué no sale nunca**: rutas ni nombres de archivo, ids de reportes, de fotos o de trabajos, el mensaje de un error (puede nombrar datos del cliente) ni nada del contenido del reporte. El ID de la cuenta lo agrega el reporter, igual que en los errores, y los datos pasan por `CrashScrubber`.
+- **Agrupado a propósito**: las muestras se juntan en memoria y salen en pocos eventos para no gastar el cupo de eventos de Sentry (un evento por foto lo agotaría). Si la app se cierra de golpe antes de que salgan, esas muestras se pierden: es una medición, no un registro de lo enviado. Cada evento también queda en el log local (`PersistentLogger`).
+
+### Cómo se usa para decidir
+
+- **Subida por partes** (informe §5.6): mirar `bytes_maximo` y la distribución de `bytes` en `fotos`. El umbral orientativo del informe es de unos 15 MB: si una parte importante lo supera, o `captura_a_confirmacion_s` / `encolado_a_confirmacion_s` llegan a minutos con mala señal, se agrega la subida por partes detrás de la misma interfaz. Decide Cristian con los datos.
+- **iOS fase 2** (SYNC-44): mirar `captura_a_confirmacion_s` y `mas_antiguo_s` / `mas_antiguo_supera_24h`: si lo que se saca queda esperando horas porque el piletero cierra la app, la subida fuera de la app tiene sentido.
+- **Trabajos inválidos**: `sync_trabajos_invalidos` agrupa por `codigo`; un código que se repite es un problema de contrato o de dato, no del teléfono.
+
+### Dónde está en el código
+
+- `lib/infra/sync/measurement/`: `SyncMeasurementRecorder` (junta y manda), `MeasuringJobStore` (envoltorio del almacén: ve cada `markDone` y `markInvalid`) y `SyncMeasurementTask` (tarea del ciclo: saca lo juntado y mira la cola). Se arman en `ServiceLocator._startSyncRuntime`; `SyncRuntime(measurement:)` solo le avisa cuándo mirar la cola.
+- `CrashReporter.captureMeasurement` es el puerto; `SentryCrashReporter` lo manda como mensaje `info` con el contexto `medicion`.
+- Medir **nunca** cambia ni demora la subida: ninguno de los métodos lanza y, sin reporter activo, no hacen nada.
