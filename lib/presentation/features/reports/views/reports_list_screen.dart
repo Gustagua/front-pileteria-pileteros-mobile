@@ -268,7 +268,11 @@ class _ReportsListScreenState extends State<ReportsListScreen> {
       padding: const EdgeInsets.all(16.0),
       children: [
         for (final entry in queued) _buildQueuedCard(context, viewModel, entry),
-        SizedBox(height: 300, child: message),
+        // Sin altura fija: a texto grande el aviso crece y la lista scrollea.
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 300),
+          child: message,
+        ),
       ],
     );
   }

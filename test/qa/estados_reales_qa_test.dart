@@ -368,8 +368,6 @@ void main() {
         expect(find.text('Reintentar'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
-      // QA #73: el aviso de abajo mide 300 px fijos y desborda a texto al 200 %.
-      skip: true,
     );
 
     testWidgets(
@@ -393,8 +391,6 @@ void main() {
         expect(find.text('En el teléfono'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
-      // QA #73: el aviso de abajo mide 300 px fijos y desborda a texto al 200 %.
-      skip: true,
     );
 
     testWidgets('sin conexión con pendientes a tamaño normal: se ve completo', (
