@@ -15,7 +15,7 @@ import 'package:gpg/data/services/failed_report_exporter.dart';
 import 'package:gpg/domain/repositories/queue_repository.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gpg/infra/storage/hive_boxes.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'exporter_queue_support.dart';

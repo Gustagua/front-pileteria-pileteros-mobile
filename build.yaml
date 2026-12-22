@@ -1,0 +1,8 @@
+# hive_ce_generator genera también `lib/hive_registrar.g.dart` (registro de todos los
+# adaptadores). Esta app registra los suyos a mano en `lib/core/di/hive_adapters.dart`,
+# así que ese archivo no se usa y se desactiva.
+targets:
+  $default:
+    builders:
+      hive_ce_generator:hive_registrar_generator:
+        enabled: false

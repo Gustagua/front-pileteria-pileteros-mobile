@@ -12,7 +12,7 @@ import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/sync/adapters/supabase_job_transport.dart';
 import 'package:gpg/infra/sync/jobs/product_job_enqueuer.dart';
 import 'package:gpg/infra/sync/store/hive_job_store.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 import 'package:sync_engine/testing.dart';
 

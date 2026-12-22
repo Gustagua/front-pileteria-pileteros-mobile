@@ -8,7 +8,7 @@ part of 'user_cuenta_model.dart';
 
 class UserCuentaModelAdapter extends TypeAdapter<UserCuentaModel> {
   @override
-  final int typeId = 30;
+  final typeId = 30;
 
   @override
   UserCuentaModel read(BinaryReader reader) {
@@ -20,9 +20,9 @@ class UserCuentaModelAdapter extends TypeAdapter<UserCuentaModel> {
       id: fields[0] as String,
       userId: fields[1] as String,
       cuentaId: fields[2] as String,
-      activo: fields[3] as bool,
+      activo: fields[3] == null ? true : fields[3] as bool,
       updatedAt: fields[4] as DateTime,
-      schemaVersion: fields[5] as int,
+      schemaVersion: fields[5] == null ? 1 : (fields[5] as num).toInt(),
     );
   }
 

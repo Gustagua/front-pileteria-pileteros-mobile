@@ -14,7 +14,7 @@ import 'package:gpg/infra/sync/jobs/report_job_enqueuer.dart';
 import 'package:gpg/infra/sync/jobs/report_markers.dart';
 import 'package:gpg/infra/sync/jobs/report_reconciler.dart';
 import 'package:gpg/infra/sync/photo_cleanup/photo_file_sweeper.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 import 'package:sync_engine/testing.dart';
 

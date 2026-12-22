@@ -9,7 +9,7 @@
 // renueva solo el SDK (D-11). Esa copia es un refresh token en disco que nadie
 // usa, así que se borra entera, en cada arranque (no hace nada si no existe).
 
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 /// Nombre del box de credenciales del worker de versiones anteriores.
 const String kLegacyWorkerAuthBoxName = 'worker_auth';

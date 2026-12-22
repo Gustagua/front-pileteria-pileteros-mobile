@@ -8,7 +8,7 @@ part of 'unidad_medida_model.dart';
 
 class UnidadMedidaModelAdapter extends TypeAdapter<UnidadMedidaModel> {
   @override
-  final int typeId = 8;
+  final typeId = 8;
 
   @override
   UnidadMedidaModel read(BinaryReader reader) {
@@ -17,13 +17,13 @@ class UnidadMedidaModelAdapter extends TypeAdapter<UnidadMedidaModel> {
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return UnidadMedidaModel(
-      id: fields[0] as int,
+      id: (fields[0] as num).toInt(),
       nombre: fields[1] as String,
       abreviatura: fields[2] as String,
       tipo: fields[3] as String?,
-      activo: fields[4] as bool,
+      activo: fields[4] == null ? true : fields[4] as bool,
       updatedAt: fields[5] as DateTime,
-      schemaVersion: fields[6] as int,
+      schemaVersion: fields[6] == null ? 1 : (fields[6] as num).toInt(),
     );
   }
 

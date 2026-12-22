@@ -20,7 +20,7 @@ import 'package:gpg/infra/sync/jobs/visita_job_enqueuer.dart';
 import 'package:gpg/infra/sync/pending_uploads/storage_pending_uploads_reader.dart';
 import 'package:gpg/presentation/features/settings/sign_out_texts.dart';
 import 'package:gustagua_core/gustagua_core.dart' show Visita;
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 import 'package:sync_engine/testing.dart';
 

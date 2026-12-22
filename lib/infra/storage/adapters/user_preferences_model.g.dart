@@ -8,7 +8,7 @@ part of 'user_preferences_model.dart';
 
 class UserPreferencesModelAdapter extends TypeAdapter<UserPreferencesModel> {
   @override
-  final int typeId = 34;
+  final typeId = 34;
 
   @override
   UserPreferencesModel read(BinaryReader reader) {
@@ -18,17 +18,21 @@ class UserPreferencesModelAdapter extends TypeAdapter<UserPreferencesModel> {
     };
     return UserPreferencesModel(
       id: fields[0] as String,
-      themeMode: fields[1] as AppThemeMode,
-      notificationsEnabled: fields[2] as bool,
-      autoSyncEnabled: fields[3] as bool,
-      autoSyncIntervalMinutes: fields[4] as int,
-      wifiOnlySync: fields[5] as bool,
+      themeMode: fields[1] == null
+          ? AppThemeMode.system
+          : fields[1] as AppThemeMode,
+      notificationsEnabled: fields[2] == null ? true : fields[2] as bool,
+      autoSyncEnabled: fields[3] == null ? true : fields[3] as bool,
+      autoSyncIntervalMinutes: fields[4] == null
+          ? 30
+          : (fields[4] as num).toInt(),
+      wifiOnlySync: fields[5] == null ? false : fields[5] as bool,
       defaultCuentaId: fields[6] as String?,
-      showCompletedTasks: fields[7] as bool,
-      vibrationEnabled: fields[8] as bool,
-      locale: fields[9] as String,
+      showCompletedTasks: fields[7] == null ? true : fields[7] as bool,
+      vibrationEnabled: fields[8] == null ? true : fields[8] as bool,
+      locale: fields[9] == null ? 'es' : fields[9] as String,
       updatedAt: fields[10] as DateTime,
-      schemaVersion: fields[11] as int,
+      schemaVersion: fields[11] == null ? 1 : (fields[11] as num).toInt(),
     );
   }
 
@@ -75,7 +79,7 @@ class UserPreferencesModelAdapter extends TypeAdapter<UserPreferencesModel> {
 
 class AppThemeModeAdapter extends TypeAdapter<AppThemeMode> {
   @override
-  final int typeId = 35;
+  final typeId = 35;
 
   @override
   AppThemeMode read(BinaryReader reader) {
@@ -100,19 +104,14 @@ class AppThemeModeAdapter extends TypeAdapter<AppThemeMode> {
     switch (obj) {
       case AppThemeMode.system:
         writer.writeByte(0);
-        break;
       case AppThemeMode.light:
         writer.writeByte(1);
-        break;
       case AppThemeMode.dark:
         writer.writeByte(2);
-        break;
       case AppThemeMode.highContrastLight:
         writer.writeByte(3);
-        break;
       case AppThemeMode.highContrastDark:
         writer.writeByte(4);
-        break;
     }
   }
 

@@ -8,7 +8,7 @@ part of 'marca_model.dart';
 
 class MarcaModelAdapter extends TypeAdapter<MarcaModel> {
   @override
-  final int typeId = 7;
+  final typeId = 7;
 
   @override
   MarcaModel read(BinaryReader reader) {
@@ -17,13 +17,13 @@ class MarcaModelAdapter extends TypeAdapter<MarcaModel> {
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return MarcaModel(
-      id: fields[0] as int,
+      id: (fields[0] as num).toInt(),
       nombre: fields[1] as String,
       descripcion: fields[2] as String?,
       logoUrl: fields[3] as String?,
-      activo: fields[4] as bool,
+      activo: fields[4] == null ? true : fields[4] as bool,
       updatedAt: fields[5] as DateTime,
-      schemaVersion: fields[6] as int,
+      schemaVersion: fields[6] == null ? 1 : (fields[6] as num).toInt(),
     );
   }
 

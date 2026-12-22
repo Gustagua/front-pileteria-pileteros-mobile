@@ -3,7 +3,7 @@
 // Piezas comunes de los tests del cambio de vía de reportes (SYNC-26, #42).
 
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 /// La carpeta de documentos «de hoy» de los tests.
 const String testDocuments = '/data/user/0/com.gustagua.gpg/app_flutter';

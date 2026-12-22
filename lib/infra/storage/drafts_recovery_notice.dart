@@ -5,7 +5,7 @@
 // «Entendido»: si la app se cierra antes de llegar a Home, el aviso vuelve en
 // el arranque siguiente.
 
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 /// Clave de la marca en el box de ajustes.
 const String kDraftsRecoveryNoticeKey = 'drafts_recovery_notice';

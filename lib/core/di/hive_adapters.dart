@@ -1,4 +1,4 @@
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import '../../infra/cache/visita_state_cache.dart';
 import '../../infra/logging/models/log_entry.dart';
 import '../../infra/storage/adapters/adapters.dart';

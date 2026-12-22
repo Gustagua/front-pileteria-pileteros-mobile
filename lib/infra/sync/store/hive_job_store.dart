@@ -17,7 +17,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 
 import '../../logging/logger_port.dart';

@@ -9,7 +9,7 @@ part of 'propiedad_medicion_model.dart';
 class PropiedadMedicionModelAdapter
     extends TypeAdapter<PropiedadMedicionModel> {
   @override
-  final int typeId = 24;
+  final typeId = 24;
 
   @override
   PropiedadMedicionModel read(BinaryReader reader) {
@@ -18,10 +18,10 @@ class PropiedadMedicionModelAdapter
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return PropiedadMedicionModel(
-      propiedadId: fields[0] as int,
-      medicionTipoId: fields[1] as int,
-      obligatoria: fields[2] as bool,
-      orden: fields[3] as int,
+      propiedadId: (fields[0] as num).toInt(),
+      medicionTipoId: (fields[1] as num).toInt(),
+      obligatoria: fields[2] == null ? false : fields[2] as bool,
+      orden: fields[3] == null ? 0 : (fields[3] as num).toInt(),
       rangosOverrideJson: fields[4] as String?,
       updatedAt: fields[5] as DateTime,
     );

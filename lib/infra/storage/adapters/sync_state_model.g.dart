@@ -8,7 +8,7 @@ part of 'sync_state_model.dart';
 
 class SyncStateModelAdapter extends TypeAdapter<SyncStateModel> {
   @override
-  final int typeId = 31;
+  final typeId = 31;
 
   @override
   SyncStateModel read(BinaryReader reader) {
@@ -20,14 +20,14 @@ class SyncStateModelAdapter extends TypeAdapter<SyncStateModel> {
       catalogName: fields[0] as String,
       lastSyncAt: fields[1] as DateTime?,
       lastUpdatedAt: fields[2] as DateTime?,
-      status: fields[3] as SyncStatus,
+      status: fields[3] == null ? SyncStatus.idle : fields[3] as SyncStatus,
       errorMessage: fields[4] as String?,
-      syncCount: fields[5] as int,
-      itemCount: fields[6] as int,
+      syncCount: fields[5] == null ? 0 : (fields[5] as num).toInt(),
+      itemCount: fields[6] == null ? 0 : (fields[6] as num).toInt(),
       lastSyncDuration: fields[7] as Duration?,
       updatedAt: fields[8] as DateTime,
-      schemaVersion: fields[9] as int,
-      localVersion: fields[10] as int,
+      schemaVersion: fields[9] == null ? 1 : (fields[9] as num).toInt(),
+      localVersion: fields[10] == null ? 0 : (fields[10] as num).toInt(),
       serverCursor: fields[11] as String?,
       ownerId: fields[12] as String?,
     );
@@ -78,7 +78,7 @@ class SyncStateModelAdapter extends TypeAdapter<SyncStateModel> {
 
 class SyncStatusAdapter extends TypeAdapter<SyncStatus> {
   @override
-  final int typeId = 32;
+  final typeId = 32;
 
   @override
   SyncStatus read(BinaryReader reader) {
@@ -101,16 +101,12 @@ class SyncStatusAdapter extends TypeAdapter<SyncStatus> {
     switch (obj) {
       case SyncStatus.idle:
         writer.writeByte(0);
-        break;
       case SyncStatus.syncing:
         writer.writeByte(1);
-        break;
       case SyncStatus.success:
         writer.writeByte(2);
-        break;
       case SyncStatus.error:
         writer.writeByte(3);
-        break;
     }
   }
 

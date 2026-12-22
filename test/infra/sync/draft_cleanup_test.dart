@@ -11,7 +11,7 @@ import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gpg/infra/storage/hive_boxes.dart';
 import 'package:gpg/infra/sync/draft_cleanup.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 void main() {
   late Directory dir;

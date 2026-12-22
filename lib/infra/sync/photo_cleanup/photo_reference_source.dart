@@ -13,7 +13,7 @@
 // la misma ruta relativa. Contener es más amplio que igualar, y lo amplio solo
 // puede dejar un archivo de más: ante la duda, no se borra.
 
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 import '../../storage/adapters/report_draft_model.dart';
 

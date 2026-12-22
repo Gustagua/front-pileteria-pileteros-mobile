@@ -11,7 +11,7 @@ import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gpg/infra/sync/adapters/photo_job_payload.dart';
 import 'package:gpg/infra/sync/photo_cleanup/photo_file_sweeper.dart';
 import 'package:gpg/infra/sync/photo_cleanup/photo_reference_source.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 import 'package:sync_engine/testing.dart';
 

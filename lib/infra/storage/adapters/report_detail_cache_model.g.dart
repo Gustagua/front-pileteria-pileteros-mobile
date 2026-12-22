@@ -9,7 +9,7 @@ part of 'report_detail_cache_model.dart';
 class ReportDetailCacheModelAdapter
     extends TypeAdapter<ReportDetailCacheModel> {
   @override
-  final int typeId = 40;
+  final typeId = 40;
 
   @override
   ReportDetailCacheModel read(BinaryReader reader) {
@@ -26,14 +26,22 @@ class ReportDetailCacheModelAdapter
       fechaVisita: fields[5] as DateTime,
       pileteroNombre: fields[6] as String?,
       observacionGeneral: fields[7] as String?,
-      propiedades: (fields[8] as List).cast<CachedPropiedadItem>(),
-      tareas: (fields[9] as List).cast<CachedTareaItem>(),
-      productos: (fields[10] as List).cast<CachedProductoItem>(),
-      fotosUrls: (fields[11] as List).cast<String>(),
+      propiedades: fields[8] == null
+          ? const []
+          : (fields[8] as List).cast<CachedPropiedadItem>(),
+      tareas: fields[9] == null
+          ? const []
+          : (fields[9] as List).cast<CachedTareaItem>(),
+      productos: fields[10] == null
+          ? const []
+          : (fields[10] as List).cast<CachedProductoItem>(),
+      fotosUrls: fields[11] == null
+          ? const []
+          : (fields[11] as List).cast<String>(),
       estado: fields[12] as String?,
       cachedAt: fields[13] as DateTime,
       expiresAt: fields[14] as DateTime?,
-      schemaVersion: fields[15] as int,
+      schemaVersion: fields[15] == null ? 1 : (fields[15] as num).toInt(),
     );
   }
 
@@ -88,7 +96,7 @@ class ReportDetailCacheModelAdapter
 
 class CachedPropiedadItemAdapter extends TypeAdapter<CachedPropiedadItem> {
   @override
-  final int typeId = 41;
+  final typeId = 41;
 
   @override
   CachedPropiedadItem read(BinaryReader reader) {
@@ -98,10 +106,10 @@ class CachedPropiedadItemAdapter extends TypeAdapter<CachedPropiedadItem> {
     };
     return CachedPropiedadItem(
       nombre: fields[0] as String,
-      valor: fields[1] as double?,
+      valor: (fields[1] as num?)?.toDouble(),
       unidad: fields[2] as String?,
       observacion: fields[3] as String?,
-      enRango: fields[4] as bool,
+      enRango: fields[4] == null ? true : fields[4] as bool,
     );
   }
 
@@ -134,7 +142,7 @@ class CachedPropiedadItemAdapter extends TypeAdapter<CachedPropiedadItem> {
 
 class CachedTareaItemAdapter extends TypeAdapter<CachedTareaItem> {
   @override
-  final int typeId = 42;
+  final typeId = 42;
 
   @override
   CachedTareaItem read(BinaryReader reader) {
@@ -145,7 +153,7 @@ class CachedTareaItemAdapter extends TypeAdapter<CachedTareaItem> {
     return CachedTareaItem(
       nombre: fields[0] as String,
       completada: fields[1] as bool,
-      valor: fields[2] as double?,
+      valor: (fields[2] as num?)?.toDouble(),
       observacion: fields[3] as String?,
     );
   }
@@ -177,7 +185,7 @@ class CachedTareaItemAdapter extends TypeAdapter<CachedTareaItem> {
 
 class CachedProductoItemAdapter extends TypeAdapter<CachedProductoItem> {
   @override
-  final int typeId = 43;
+  final typeId = 43;
 
   @override
   CachedProductoItem read(BinaryReader reader) {
@@ -187,7 +195,7 @@ class CachedProductoItemAdapter extends TypeAdapter<CachedProductoItem> {
     };
     return CachedProductoItem(
       nombre: fields[0] as String,
-      cantidad: fields[1] as double,
+      cantidad: (fields[1] as num).toDouble(),
       unidad: fields[2] as String?,
       observacion: fields[3] as String?,
     );

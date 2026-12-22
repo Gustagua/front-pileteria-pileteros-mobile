@@ -8,7 +8,7 @@ part of 'worker_profile_model.dart';
 
 class WorkerProfileModelAdapter extends TypeAdapter<WorkerProfileModel> {
   @override
-  final int typeId = 3;
+  final typeId = 3;
 
   @override
   WorkerProfileModel read(BinaryReader reader) {
@@ -22,10 +22,10 @@ class WorkerProfileModelAdapter extends TypeAdapter<WorkerProfileModel> {
       apellido: fields[2] as String?,
       email: fields[3] as String?,
       telefono: fields[4] as String?,
-      roles: (fields[5] as List).cast<String>(),
-      activo: fields[6] as bool,
+      roles: fields[5] == null ? const [] : (fields[5] as List).cast<String>(),
+      activo: fields[6] == null ? true : fields[6] as bool,
       updatedAt: fields[7] as DateTime,
-      schemaVersion: fields[8] as int,
+      schemaVersion: fields[8] == null ? 1 : (fields[8] as num).toInt(),
     );
   }
 

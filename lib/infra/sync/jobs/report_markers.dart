@@ -19,7 +19,7 @@
 // (por ejemplo, porque el box del almacén se dañó y se apartó): se vuelve a
 // encolar desde el borrador. Como los ids salen del borrador, no se duplica nada.
 
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 /// Lee y escribe las marcas de un reporte en el box de mapeos.
 final class ReportMarkers {

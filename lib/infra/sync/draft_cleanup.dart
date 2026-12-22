@@ -4,7 +4,7 @@
 // si su reporte ya llegó al servidor. Nada se borra del teléfono hasta que el
 // servidor confirma.
 
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 import '../logging/logger_port.dart';
 import '../storage/adapters/report_draft_model.dart';

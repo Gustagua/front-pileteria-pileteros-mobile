@@ -11,7 +11,7 @@ import 'package:gpg/infra/sync/adapters/photo_job_payload.dart';
 import 'package:gpg/infra/sync/jobs/discard_recording_job_store.dart';
 import 'package:gpg/infra/sync/jobs/report_job_enqueuer.dart';
 import 'package:gpg/infra/sync/jobs/report_markers.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/testing.dart';
 
 import '../../infra/sync/jobs/report_test_support.dart';

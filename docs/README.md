@@ -76,5 +76,5 @@ melos run build:gpg
 
 - `gustagua_core` - Cliente Supabase, modelos base
 - `gustagua_ui` - Design System
-- `hive_flutter` - Persistencia local cifrada
+- `hive_ce` y `hive_ce_flutter` - Persistencia local (sucesor mantenido de Hive 2; ver `migracion-hive-ce.md`)
 - `connectivity_plus` - Detección de red
