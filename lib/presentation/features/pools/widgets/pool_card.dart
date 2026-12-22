@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 
+import '../../sync/sync_overview.dart';
+import '../../sync/widgets/sync_status_row.dart';
 import '../viewmodels/pools_list_viewmodel.dart';
 
 /// Tarjeta de una piscina en la lista de la cuenta: nombre, ubicación,
@@ -12,6 +14,7 @@ class PoolCard extends StatelessWidget {
     required this.piscina,
     required this.state,
     this.onTap,
+    this.syncGroup,
   });
 
   final Piscina piscina;
@@ -20,6 +23,10 @@ class PoolCard extends StatelessWidget {
   final PiscinaReportState state;
 
   final VoidCallback? onTap;
+
+  /// El reporte de hoy en la cola de envío, si todavía no terminó de llegar: su
+  /// estado real va debajo del nombre.
+  final SyncGroup? syncGroup;
 
   @override
   Widget build(BuildContext context) {
@@ -113,6 +120,11 @@ class PoolCard extends StatelessWidget {
                           ),
                         ],
                       ),
+                    ],
+
+                    if (syncGroup != null) ...[
+                      const SizedBox(height: GustaguaSpacing.sm),
+                      ReportSyncStatusRow(group: syncGroup!),
                     ],
 
                     const SizedBox(height: GustaguaSpacing.sm),

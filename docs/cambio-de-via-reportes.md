@@ -39,7 +39,7 @@ Decisiones de Cristian que mandan sobre el informe (`sync-mobile.md` §5.13):
 - **Sin red / 5xx / tiempo agotado / conflicto de la base**: el reporte queda pendiente y reintenta con espera creciente, **sin límite de intentos**. Sus fotos esperan.
 - **Rechazo definitivo** (`pileta_no_asignada`, `producto_inexistente`, `tarea_inexistente`, `dato_repetido`, `valor_fuera_de_rango`): el reporte queda `inválido`, visible, con «Reintentar» y «Descartar». Sus fotos esperan. Una foto rechazada no frena al reporte ni a las otras fotos.
 - **Sesión vencida**: el motor se detiene hasta que haya sesión; nada se envía a nombre de otro usuario.
-- **Dónde se ve y se reintenta**: «Cola de Envío» en Ajustes (lee `JobQueueRepository`; un reporte con una foto rechazada figura como fallido, con su motivo). La pantalla «Sincronización» (`SyncView`, #72) **todavía no se abre desde ninguna pantalla** (la cablea M-39b / #73): **tiene que estar hecha antes de volver a publicar la app**, igual que en #33 y #34.
+- **Dónde se ve y se reintenta**: «Cola de Envío» en Ajustes (lee `JobQueueRepository`; un reporte con una foto rechazada figura como fallido, con su motivo). La pantalla «Sincronización» (`SyncView`, #72) se abre desde «Cola de Envío», desde el indicador de Home y desde el aviso de cierre de sesión (M-39b, mobile#73, `pantalla-sincronizacion.md`); la lista de reportes muestra el estado real de cada reporte encolado.
 
 ## Reconciliación de los borradores con el almacén (T-09, P2)
 

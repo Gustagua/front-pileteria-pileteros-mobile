@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 
+import '../../sync/sync_overview.dart';
+import '../../sync/widgets/sync_status_row.dart';
+
 /// Card de reporte estilo legacy
 /// Verifica si un ID de reporte es local (pendiente de subir).
 bool _isLocalReportId(dynamic id) {
@@ -15,6 +18,8 @@ class ReportCard extends StatelessWidget {
     required this.hotelNombre,
     required this.piscinaNombre,
     required this.onTap,
+    this.syncGroup,
+    this.isQueued = false,
   });
 
   final Reporte reporte;
@@ -22,8 +27,17 @@ class ReportCard extends StatelessWidget {
   final String piscinaNombre;
   final VoidCallback onTap;
 
+  /// El reporte en la cola de envío, si todavía no terminó de llegar: de ahí
+  /// sale su estado real («En el teléfono», «Enviando», «Enviado, faltan 2
+  /// fotos», «Necesita atención»).
+  final SyncGroup? syncGroup;
+
+  /// El reporte está solo en el teléfono (el servidor todavía no lo tiene): no
+  /// tiene número ni detalle, pero se puede tocar para ver su envío.
+  final bool isQueued;
+
   /// Indica si este reporte es local (pendiente de subir a Supabase).
-  bool get isPendingUpload => _isLocalReportId(reporte.id);
+  bool get isPendingUpload => isQueued || _isLocalReportId(reporte.id);
 
   /// Indica si este reporte ya fue revisado/finalizado.
   bool get isFinalized => reporte.revisorId != null;
@@ -32,7 +46,8 @@ class ReportCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isHighContrast = _isHighContrastTheme(theme);
-    final isTappable = !isPendingUpload && !isFinalized;
+    final isTappable = isQueued || (!isPendingUpload && !isFinalized);
+    final group = syncGroup;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16.0),
@@ -90,22 +105,25 @@ class ReportCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        // Indicador de subida pendiente
-                        if (isPendingUpload) ...[
+                        // Sin estado real (reporte local sin cola) queda el aviso
+                        // genérico de siempre; con estado real lo dice la fila
+                        // de abajo.
+                        if (isPendingUpload && group == null) ...[
                           const PendingUploadBadge(),
                           const SizedBox(width: 8),
                         ],
-                        Text(
-                          isPendingUpload ? 'Pendiente' : '#${reporte.id}',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: isPendingUpload
-                                ? theme.colorScheme.tertiary
-                                : theme.colorScheme.onSurface.withValues(
-                                    alpha: 0.8,
-                                  ),
+                        if (!isQueued)
+                          Text(
+                            isPendingUpload ? 'Pendiente' : '#${reporte.id}',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: isPendingUpload
+                                  ? theme.colorScheme.tertiary
+                                  : theme.colorScheme.onSurface.withValues(
+                                      alpha: 0.8,
+                                    ),
+                            ),
                           ),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -131,6 +149,10 @@ class ReportCard extends StatelessWidget {
                         ),
                       ],
                     ),
+                    if (group != null) ...[
+                      const SizedBox(height: 8),
+                      ReportSyncStatusRow(group: group),
+                    ],
                     const SizedBox(height: 8),
                     // Chips de mediciones (usa MedicionChip de gustagua_ui)
                     // Usa getters del modelo que leen de reporte.mediciones

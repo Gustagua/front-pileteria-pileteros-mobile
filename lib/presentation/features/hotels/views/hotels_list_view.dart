@@ -7,6 +7,7 @@ import '../../../../core/service_locator.dart';
 import '../../pools/pools.dart';
 import '../../reports/reports.dart';
 import '../../settings/settings.dart';
+import '../../sync/open_sync_screen.dart';
 import '../viewmodels/hotels_list_viewmodel.dart';
 import '../widgets/hotel_card.dart';
 
@@ -301,6 +302,7 @@ class _HotelsListContent extends StatelessWidget {
                 catalogRepository: sl.catalogRepository,
                 draftService: sl.draftService,
                 cuentaId: cuenta.id,
+                syncStatus: safeSyncStatus(),
               ),
             ),
             ChangeNotifierProvider.value(value: visitaVm),

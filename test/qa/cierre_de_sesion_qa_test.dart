@@ -298,7 +298,7 @@ void main() {
 
       expect(find.textContaining('2 no se pudieron enviar'), findsOneWidget);
       expect(
-        find.textContaining('«Reintentar» en «Cola de Envío»'),
+        find.textContaining('abrí «Sincronización» y tocá «Reintentar»'),
         findsOneWidget,
       );
       await capturar(tester, 'aviso-rechazados-360-claro');

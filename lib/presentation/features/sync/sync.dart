@@ -1,7 +1,12 @@
 // lib/presentation/features/sync/sync.dart
+export 'queued_reports.dart';
 export 'sync_actions.dart';
 export 'sync_overview.dart';
+export 'sync_status_hub.dart';
 export 'sync_texts.dart';
 export 'viewmodels/sync_status_controller.dart';
 export 'views/sync_view.dart';
 export 'widgets/sync_indicator.dart';
+export 'widgets/sync_indicator_slot.dart';
+export 'widgets/sync_status_row.dart';
+export 'widgets/sync_entry.dart';

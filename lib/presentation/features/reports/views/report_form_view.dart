@@ -257,14 +257,14 @@ class _ReportFormViewState extends State<ReportFormView> {
             ),
             const SizedBox(height: GustaguaSpacing.lg),
             Text(
-              '¡Reporte enviado!',
+              'Reporte guardado',
               style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
             ),
             const SizedBox(height: GustaguaSpacing.sm),
             Text(
-              'Volviendo a la lista...',
+              'Se está enviando. Volviendo a la lista...',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
               ),
