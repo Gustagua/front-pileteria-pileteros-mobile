@@ -15,10 +15,10 @@ class TaskScheduleLine extends StatelessWidget {
     this.isCompletedToday = false,
   });
 
-  /// Cuándo toca la tarea (ver `TaskSchedulingService.getProximaFechaDisplay`).
+  /// Cuándo toca la tarea (ver `TaskSchedulePresenter.describeDueDate`).
   final String? schedulingInfo;
 
-  /// Cómo se repite (ver `TaskSchedulingService.describeFrequency`).
+  /// Cómo se repite (ver `TaskSchedulePresenter.describeFrequency`).
   final String? frequencyInfo;
 
   final bool isOverdue;

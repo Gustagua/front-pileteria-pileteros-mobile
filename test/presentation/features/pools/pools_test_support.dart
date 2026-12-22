@@ -9,7 +9,8 @@ import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/sync/sync_requester.dart';
 import 'package:gpg/domain/repositories/visita_repository.dart';
 import 'package:gpg/presentation/features/pools/viewmodels/visita_viewmodel.dart';
-import 'package:gustagua_core/gustagua_core.dart';
+import 'package:gustagua_core/gustagua_core.dart'
+    hide ConsoleLogger, LoggerPort, NullLogger;
 import 'package:mocktail/mocktail.dart';
 
 class MockVisitaStateCache extends Mock implements VisitaStateCache {}

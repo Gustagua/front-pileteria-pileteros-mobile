@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:gustagua_core/gustagua_core.dart';
+import 'package:gustagua_core/gustagua_core.dart'
+    hide ConsoleLogger, LoggerPort, NullLogger;
 import 'package:http/http.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 

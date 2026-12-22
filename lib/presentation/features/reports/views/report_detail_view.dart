@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:gustagua_core/gustagua_core.dart';
+import 'package:gustagua_core/gustagua_core.dart'
+    hide ConsoleLogger, LoggerPort, NullLogger;
 
 import '../../../../core/service_locator.dart';
 import '../../../../domain/repositories/report_repository.dart';

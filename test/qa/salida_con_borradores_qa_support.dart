@@ -21,7 +21,8 @@ import 'package:gpg/presentation/features/pools/views/check_out_bottom_sheet.dar
 import 'package:gpg/presentation/features/pools/views/pools_list_view.dart';
 import 'package:gpg/presentation/features/settings/widgets/background_upload_tile.dart';
 import 'package:gpg/presentation/widgets/background_upload_notice_dialog.dart';
-import 'package:gustagua_core/gustagua_core.dart';
+import 'package:gustagua_core/gustagua_core.dart'
+    hide ConsoleLogger, LoggerPort, NullLogger;
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';

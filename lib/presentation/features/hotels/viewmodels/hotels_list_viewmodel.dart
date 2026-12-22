@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:gustagua_core/gustagua_core.dart';
+import 'package:gustagua_core/gustagua_core.dart'
+    hide ConsoleLogger, LoggerPort, NullLogger;
 
 import '../../../../data/services/report_draft_service.dart';
 import '../../../../domain/core/result.dart';

@@ -13,7 +13,8 @@
 // comentarios.
 
 import 'package:flutter/material.dart';
-import 'package:gustagua_core/gustagua_core.dart';
+import 'package:gustagua_core/gustagua_core.dart'
+    hide ConsoleLogger, LoggerPort, NullLogger;
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import '../infra/crash_reporting/crash_reporter.dart';

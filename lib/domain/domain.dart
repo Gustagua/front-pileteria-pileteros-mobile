@@ -13,6 +13,3 @@ export 'repositories/catalog_repository.dart';
 export 'repositories/notification_repository.dart';
 export 'repositories/queue_repository.dart';
 export 'repositories/report_repository.dart';
-
-// Services
-export 'services/task_scheduling_service.dart';

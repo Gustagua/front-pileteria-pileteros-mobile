@@ -2,7 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/domain/services/task_scheduling_service.dart';
+import 'package:gpg/presentation/features/reports/viewmodels/task_schedule_presenter.dart';
 import 'package:gpg/presentation/features/reports/viewmodels/report_form_viewmodel.dart';
 import 'package:gpg/presentation/features/reports/views/widgets/task_schedule_line.dart';
 import 'package:gpg/presentation/features/reports/views/widgets/tareas_card.dart';
@@ -50,7 +50,7 @@ _FakeViewModel _vm({
   when(() => vm.tareasHoy).thenReturn(hoy);
   when(() => vm.tareasOpcionales).thenReturn(opcionales);
   when(() => vm.tareasCompletadasHoy).thenReturn(const []);
-  when(() => vm.schedulingService).thenReturn(TaskSchedulingService());
+  when(() => vm.schedulePresenter).thenReturn(const TaskSchedulePresenter());
   when(
     () => vm.getTareaById(any()),
   ).thenAnswer((i) => catalogo[i.positionalArguments.first as int]);

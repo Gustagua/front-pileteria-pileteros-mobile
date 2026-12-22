@@ -1,4 +1,5 @@
-import 'package:gustagua_core/gustagua_core.dart';
+import 'package:gustagua_core/gustagua_core.dart'
+    hide ConsoleLogger, LoggerPort, NullLogger;
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/report_repository.dart';

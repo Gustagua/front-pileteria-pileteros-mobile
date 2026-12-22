@@ -3,7 +3,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/domain/core/result.dart';
 import 'package:gpg/domain/repositories/catalog_repository.dart';
-import 'package:gpg/domain/services/task_scheduling_service.dart';
+import 'package:gpg/presentation/features/reports/viewmodels/task_schedule_presenter.dart';
 import 'package:gpg/presentation/features/reports/viewmodels/report_form_catalog_loader.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:mocktail/mocktail.dart';
@@ -115,7 +115,7 @@ void main() {
     repo = _MockCatalogRepository();
     loader = ReportFormCatalogLoader(
       catalogRepository: repo,
-      schedulingService: TaskSchedulingService(),
+      schedulePresenter: const TaskSchedulePresenter(),
     );
   });
 

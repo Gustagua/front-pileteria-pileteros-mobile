@@ -21,7 +21,7 @@ enum PhotoArchiveState {
 
 /// [ReporteImagen] con el ciclo de archivo.
 ///
-/// `gustagua_core` v0.0.1 todavía no trae `estado_archivo`: el campo vive acá
+/// `gustagua_core` todavía no trae `estado_archivo`: el campo vive acá
 /// hasta que la lib lo incorpore (subir tag y `ref`). Las fotos que vienen de
 /// otra fuente (borradores y cola local) son [ReporteImagen] simples y cuentan
 /// como activas.
