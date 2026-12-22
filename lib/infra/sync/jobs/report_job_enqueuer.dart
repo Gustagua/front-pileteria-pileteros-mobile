@@ -181,7 +181,13 @@ final class ReportJobEnqueuer {
 
     // Las fotos, sin repetidos y en el orden en que las sacó el piletero.
     final photos =
-        <({String id, String relativePath, int bytes, bool discard})>[];
+        <({
+          String id,
+          String relativePath,
+          int bytes,
+          bool discard,
+          DateTime? capturedAt,
+        })>[];
     final missing = <String>[];
     final seen = <String>{};
     for (final absolute in draft.fotosPaths) {
@@ -199,6 +205,9 @@ final class ReportJobEnqueuer {
         relativePath: relative,
         bytes: length ?? 0,
         discard: discard,
+        // Del nombre del archivo: sirve para medir cuánto tarda en subir
+        // (SYNC-34); sin ella la medición cuenta desde el encolado.
+        capturedAt: photoCapturedAtFromPath(relative, now: createdAt),
       ));
     }
     if (missing.isNotEmpty) throw _PhotoFilesMissing(missing);
@@ -231,6 +240,7 @@ final class ReportJobEnqueuer {
                       reportLocalId: reportId,
                       relativePath: photo.relativePath,
                       bytes: photo.bytes,
+                      capturedAt: photo.capturedAt,
                     ))
               .toJson(),
         ),

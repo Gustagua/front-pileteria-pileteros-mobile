@@ -151,6 +151,38 @@ void main() {
       expect(transport.events.single['level'], 'error');
     });
 
+    test('una medición sale como evento informativo y limpio (SYNC-34)', () async {
+      reporter
+        ..identifyUser('uid-123')
+        ..captureMeasurement(
+          'sync_fotos_subidas',
+          ctx: {
+            'cantidad': 2,
+            'bytes_maximo': 9000000,
+            'fotos': [
+              {'bytes': 9000000, 'captura_a_confirmacion_s': 40},
+              {'bytes': 1000, 'email': 'ana@gustagua.com'},
+            ],
+          },
+        );
+      await transport.settle();
+
+      expect(transport.events, hasLength(1));
+      final event = transport.events.single;
+      expect(event['level'], 'info');
+      expect(event['message']['formatted'], 'Medición: sync_fotos_subidas');
+      expect(event['user'], {'id': 'uid-123'});
+      expect((event['tags'] as Map)['medicion'], 'sync_fotos_subidas');
+      final context = (event['contexts'] as Map)['medicion'] as Map;
+      expect(context['cantidad'], 2);
+      expect(context['bytes_maximo'], 9000000);
+      expect(jsonEncode(event), isNot(contains('ana@gustagua.com')));
+    });
+
+    test('NoopCrashReporter ignora una medición', () {
+      const NoopCrashReporter().captureMeasurement('x', ctx: {'a': 1});
+    });
+
     test('clearUser saca al usuario de los próximos reportes', () async {
       reporter
         ..identifyUser('uid-123')

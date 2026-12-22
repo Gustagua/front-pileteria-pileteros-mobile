@@ -26,6 +26,27 @@ void main() {
       expect(back.mimeType, 'image/jpeg');
     });
 
+    test('la hora de captura va y vuelve en UTC y es opcional (SYNC-34)', () {
+      final at = DateTime.utc(2026, 12, 21, 14, 5, 30);
+      final payload = PhotoJobPayload.forCapturedFile(
+        photoId: 'f',
+        reportLocalId: 'r',
+        relativePath: 'report_photos/r_1.jpg',
+        bytes: 10,
+        capturedAt: at,
+      );
+
+      expect(payload.toJson()['capturadaEn'], '2026-12-21T14:05:30.000Z');
+      expect(PhotoJobPayload.fromJson(payload.toJson()).capturedAt, at);
+
+      // Un trabajo viejo no la trae; una hora ilegible no impide leer la foto.
+      final legacy = payload.toJson()..remove('capturadaEn');
+      expect(PhotoJobPayload.fromJson(legacy).capturedAt, isNull);
+      expect(legacy.containsKey('capturadaEn'), isFalse);
+      final broken = payload.toJson()..['capturadaEn'] = 'ayer a la tarde';
+      expect(PhotoJobPayload.fromJson(broken).capturedAt, isNull);
+    });
+
     test('forCapturedFile toma el tipo de la extensión', () {
       PhotoJobPayload forPath(String path) => PhotoJobPayload.forCapturedFile(
         photoId: 'f',
@@ -134,6 +155,44 @@ void main() {
     test('resolve rechaza una ruta que no es relativa', () {
       expect(paths.resolve('/etc/passwd'), throwsFormatException);
       expect(paths.resolve('../x.jpg'), throwsFormatException);
+    });
+  });
+
+  group('photoCapturedAtFromPath (SYNC-34)', () {
+    final now = DateTime.utc(2026, 12, 21, 15);
+
+    test('lee la hora del nombre que le pone PhotoCaptureService', () {
+      final at = DateTime.utc(2026, 12, 21, 14, 5, 30, 123, 456);
+      final name = 'rep_7_${at.microsecondsSinceEpoch}_3.jpg';
+
+      expect(photoCapturedAtFromPath('report_photos/$name', now: now), at);
+      expect(
+        photoCapturedAtFromPath('/docs/report_photos/$name', now: now),
+        at,
+      );
+      expect(photoCapturedAtFromPath(r'C:\docs\report_photos\' + name, now: now), at);
+    });
+
+    test('un nombre sin esa forma no tiene hora', () {
+      for (final name in [
+        'a.jpg',
+        'rep_1.jpg',
+        'rep_1766325930123456.jpg',
+        'rep_17663259301234_1.jpg',
+        'rep_1766325930123456_1',
+        '',
+      ]) {
+        expect(photoCapturedAtFromPath('report_photos/$name', now: now), isNull,
+            reason: name);
+      }
+    });
+
+    test('una hora imposible (muy vieja o del futuro) se descarta', () {
+      final old = DateTime.utc(2019, 6).microsecondsSinceEpoch;
+      final future = DateTime.utc(2027, 3).microsecondsSinceEpoch;
+
+      expect(photoCapturedAtFromPath('r_${old}_1.jpg', now: now), isNull);
+      expect(photoCapturedAtFromPath('r_${future}_1.jpg', now: now), isNull);
     });
   });
 }

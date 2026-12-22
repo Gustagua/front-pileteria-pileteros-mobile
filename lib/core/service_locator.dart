@@ -60,6 +60,9 @@ import '../infra/sync/jobs/report_job_enqueuer.dart';
 import '../infra/sync/jobs/report_markers.dart';
 import '../infra/sync/jobs/report_reconciler.dart';
 import '../infra/sync/jobs/visita_job_enqueuer.dart';
+import '../infra/sync/measurement/measuring_job_store.dart';
+import '../infra/sync/measurement/sync_measurement_recorder.dart';
+import '../infra/sync/measurement/sync_measurement_task.dart';
 import '../infra/sync/queue/models/report_queue_item.dart';
 import '../infra/sync/pending_uploads/storage_pending_uploads_reader.dart';
 import '../infra/sync/photo_cleanup/photo_file_sweeper.dart';
@@ -675,10 +678,22 @@ class ServiceLocator {
       final connectivity = PluginConnectivityPort.fromPlugin();
       // El almacén deja constancia de un reporte descartado, venga de donde
       // venga el descarte: la reconciliación del arranque no lo vuelve a encolar.
-      final store = DiscardRecordingJobStore(
+      final discardRecording = DiscardRecordingJobStore(
         inner: opening.store,
         onReportDiscarded: _reportMarkers.markDiscarded,
         logger: _logger,
+      );
+      // Medición de la sincronización (SYNC-34): anota, sin datos personales,
+      // lo que el servidor confirma o rechaza.
+      final measurement = SyncMeasurementRecorder(
+        reporter: crashReporter,
+        store: discardRecording,
+        currentUserId: () => session.currentUserId,
+        logger: _logger,
+      );
+      final store = MeasuringJobStore(
+        inner: discardRecording,
+        recorder: measurement,
       );
       await _registerStoreNotice(opening);
       final reconciler = ReportReconciler(
@@ -715,6 +730,7 @@ class ServiceLocator {
         connectivity: connectivity,
         triggers: triggers,
         progress: progress,
+        measurement: measurement,
         // La prórroga al salir existe solo en iOS (M-38b).
         backgroundGrace: Platform.isIOS
             ? AppBackgroundGrace.instance(logger: _logger)
@@ -748,6 +764,8 @@ class ServiceLocator {
             ),
             logger: _logger,
           ),
+          // Saca las muestras de SYNC-34 y mira la antigüedad de la cola.
+          SyncMeasurementTask(measurement),
           CatalogDownloadTask(
             logger: _logger,
             download: () async {

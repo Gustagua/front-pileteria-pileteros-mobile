@@ -111,6 +111,28 @@ class SentryCrashReporter implements CrashReporter {
   }
 
   @override
+  void captureMeasurement(String name, {Map<String, dynamic>? ctx}) {
+    try {
+      final safeCtx = <String, dynamic>{
+        'medicion': name,
+        if (ctx != null) ...CrashScrubber.scrubMap(ctx),
+      };
+      unawaited(
+        Sentry.captureMessage(
+          'Medición: ${CrashScrubber.scrubText(name)}',
+          level: SentryLevel.info,
+          withScope: (scope) {
+            scope.setTag('medicion', name);
+            return scope.setContexts('medicion', safeCtx);
+          },
+        ).catchError((_) => const SentryId.empty()),
+      );
+    } catch (_) {
+      // Medir nunca puede causar un error.
+    }
+  }
+
+  @override
   void identifyUser(String userId) {
     try {
       Sentry.configureScope((scope) => scope.setUser(SentryUser(id: userId)));
