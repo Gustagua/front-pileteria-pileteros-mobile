@@ -159,6 +159,15 @@ class SyncStatusController extends ChangeNotifier {
     );
   }
 
+  /// El trabajo [jobId] en la última lectura de la cola, también si ya está
+  /// hecho; `null` si no está (o si la cola todavía no se leyó).
+  SyncJob? job(String jobId) {
+    for (final job in _jobs) {
+      if (job.id == jobId) return job;
+    }
+    return null;
+  }
+
   /// Todo lo que se descarta junto con [job].
   List<SyncJob> dependentsOf(SyncJob job) =>
       _overview?.dependentsOf(job) ?? const [];

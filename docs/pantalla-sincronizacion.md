@@ -37,6 +37,7 @@ Las acciones las implementa `EngineSyncActions` (`lib/infra/sync/runtime/engine_
 - **Configuración → «Cola de Envío»**: el mismo indicador, arriba de los contadores, abre la pantalla (con «Reintentar» y «Descartar» también para productos y visitas).
 - **Aviso de cierre de sesión**: cuando algo sin enviar bloquea el cierre suma «Ver lo pendiente», que abre la pantalla. El texto de los rechazados dice «abrí «Sincronización» y tocá «Reintentar»».
 - **Lista de reportes**: toca un reporte que solo está en el teléfono y abre la pantalla.
+- **Detalle de un reporte**: si alguna foto se ve desde el teléfono porque todavía no se envió, debajo de la galería va «N fotos todavía no se enviaron» con «Ver envío» (`UnsentPhotosNotice`, mobile#140); con el envío rechazado dice además «Necesita atención». Sigue a la cola: se va cuando la foto queda hecha y, si sale de la cola (descartada o sacada de nuevo), el detalle vuelve a pedir las fotos del reporte.
 
 ### Un controlador por usuario
 

@@ -164,7 +164,7 @@ class ReportCard extends StatelessWidget {
                     ],
                     if (isQueued) ...[
                       const SizedBox(height: 8),
-                      _ViewSyncHint(color: theme.colorScheme.primary),
+                      ViewSyncHint(color: theme.colorScheme.primary),
                     ],
                     const SizedBox(height: 8),
                     // Chips de mediciones (usa MedicionChip de gustagua_ui)
@@ -287,8 +287,8 @@ class PendingUploadBadgeState extends State<PendingUploadBadge>
 
 /// «Ver envío» con una flecha: la pista de que la tarjeta se puede tocar y de
 /// qué abre. Va en el color de acción (no el gris de «deshabilitado»).
-class _ViewSyncHint extends StatelessWidget {
-  const _ViewSyncHint({required this.color});
+class ViewSyncHint extends StatelessWidget {
+  const ViewSyncHint({super.key, required this.color});
 
   final Color color;
 
