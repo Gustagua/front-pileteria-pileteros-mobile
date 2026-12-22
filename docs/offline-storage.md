@@ -68,7 +68,7 @@ No hay un box de «detalle de reporte en caché»: el detalle se lee siempre del
 - **Actualizar la app** encuentra los datos de las versiones anteriores, estén movidos (Android) o guardados con otra accesibilidad (iOS).
 - **Cerrar sesión** los borra **desde esta versión**. En iOS el borrado no filtra por accesibilidad, para alcanzar también los guardados antes. En Android, el cierre de sesión de las versiones anteriores no los borraba: al actualizar, esa contraseña vuelve a abrir la app hasta el próximo cierre de sesión.
 - **Cada ingreso contra el servidor los reemplaza** por la contraseña que el servidor aceptó.
-- **Contraseña que no coincide con lo guardado**: con conexión decide el servidor (lo guardado puede ser de otra contraseña o de otra cuenta; las versiones anteriores, en Android, no lo borraban al cerrar sesión). Sin conexión se rechaza.
+- **Contraseña que no coincide con lo guardado**: con conexión decide el servidor (lo guardado puede ser de otra contraseña o de otra cuenta; las versiones anteriores, en Android, no lo borraban al cerrar sesión). Sin conexión, o si el servidor no llega a contestar, se rechaza con «Contraseña incorrecta…».
 - El ingreso con contraseña aparece cuando no hay sesión guardada. Con sesión guardada, la app abre directo, con o sin conexión.
 
 `EncryptedHiveService` y `encrypted_credentials` no cambiaron. Cifrar o no los borradores y la cola de envío sigue en manos de Cristian.

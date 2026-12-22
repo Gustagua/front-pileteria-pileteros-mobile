@@ -9,8 +9,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../application/usecases/auth/resolve_login_use_case.dart';
 import '../../../../core/service_locator.dart';
+import '../../../../domain/core/result.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../../infra/auth/lus_key_service.dart';
+
+/// HU-M-02.
+const _wrongPasswordMessage =
+    'Contraseña incorrecta.\nUsa la misma contraseña que configuraste en tu primer acceso.';
 
 /// Pantalla de login para pileteros con flujo LUS/RAS.
 ///
@@ -102,12 +107,17 @@ class _LoginViewState extends State<LoginView> {
       switch (route) {
         case LoginRoute.online:
           // ========== Contra el servidor (requiere conexión) ==========
-          await _handleOnlineLogin(email, password);
+          await _handleOnlineLogin(
+            email,
+            password,
+            // Con datos guardados se llega acá porque no coincidieron.
+            isMismatch: _lusProvisioned,
+          );
         case LoginRoute.local:
           // ========== Con los datos del teléfono (offline-first) ==========
           await _handleLocalLogin(email, password);
         case LoginRoute.wrongPassword:
-          _showError('Contraseña incorrecta.\nUsa la misma contraseña que configuraste en tu primer acceso.');
+          _showError(_wrongPasswordMessage);
       }
     } on AuthException catch (e) {
       _showError(_parseAuthError(e));
@@ -128,8 +138,13 @@ class _LoginViewState extends State<LoginView> {
     return connectivity.contains(ConnectivityResult.none);
   }
 
-  /// Ingreso contra Supabase: requiere conexión.
-  Future<void> _handleOnlineLogin(String email, String password) async {
+  /// Ingreso contra Supabase: requiere conexión. [isMismatch]: la contraseña no
+  /// coincidió con los datos de desbloqueo.
+  Future<void> _handleOnlineLogin(
+    String email,
+    String password, {
+    required bool isMismatch,
+  }) async {
     // En debug/local, saltamos check de conectividad porque puede dar falsos negativos
     // En producción el check es útil para UX
     final skipConnectivityCheck = EnvironmentConfig.isDebug;
@@ -151,7 +166,12 @@ class _LoginViewState extends State<LoginView> {
     );
 
     if (result.isFailure) {
-      _showError(result.error.message);
+      // Sin respuesta del servidor, lo guardado es lo único que hay para decir.
+      _showError(
+        isMismatch && result.error is NetworkFailure
+            ? _wrongPasswordMessage
+            : result.error.message,
+      );
       return;
     }
 
