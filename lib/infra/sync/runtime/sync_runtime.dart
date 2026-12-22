@@ -35,6 +35,11 @@ import 'sync_exit_grace.dart';
 /// Las [cycleTasks] (opcionales) corren después de subir, en cada ciclo, con los
 /// mismos disparadores: hoy es la bajada de catálogos (SYNC-28).
 ///
+/// La [PhotoUploadPolicy] (opcional) decide si el carril de fotos puede salir
+/// con la red de ahora: con «Subir fotos solo con Wi-Fi» (SYNC-33) las fotos
+/// esperan el Wi-Fi y los datos salen igual. Sin ella, las fotos salen con
+/// cualquier red.
+///
 /// El [BackgroundGrace] (opcional, solo iOS) es la prórroga al salir de la app:
 /// con él, [appPaused] pide la prórroga, manda primero los datos y, si está por
 /// vencer, corta limpio y deja el trabajo `pendiente` (M-38b). Sin él, salir es
@@ -57,6 +62,7 @@ final class SyncRuntime {
     required ConnectivityPort connectivity,
     required SyncTriggerPort triggers,
     SyncProgressPort? progress,
+    PhotoUploadPolicy photoPolicy = const AlwaysUploadPhotos(),
     BackgroundGrace? backgroundGrace,
     SyncMeasurementRecorder? measurement,
     List<SyncCycleTask> cycleTasks = const [],
@@ -79,6 +85,7 @@ final class SyncRuntime {
       clock: clock,
       progress: progress,
       triggers: triggers,
+      photoPolicy: photoPolicy,
       cycleTasks: cycleTasks,
       enqueueDebounce: enqueueDebounce,
       onError: _onEngineError,
@@ -145,6 +152,11 @@ final class SyncRuntime {
     _triggers.fire(SyncTriggerReason.appResumed);
     unawaited(_measurement?.queueSnapshot());
   }
+
+  /// El piletero cambió una preferencia que decide qué sale (hoy, «Subir fotos
+  /// solo con Wi-Fi»): lo que esperaba por ella sale ya, o se avisa que espera.
+  void preferenceChanged() =>
+      _triggers.fire(SyncTriggerReason.preferenceChanged);
 
   /// El piletero inició sesión: lo pendiente de ese usuario sale ya.
   void sessionStarted() => _triggers.fire(SyncTriggerReason.sessionChanged);

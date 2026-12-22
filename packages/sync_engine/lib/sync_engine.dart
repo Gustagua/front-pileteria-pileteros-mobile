@@ -18,6 +18,7 @@ export 'src/ports/cycle_task.dart';
 export 'src/ports/connectivity.dart';
 export 'src/ports/job_store.dart';
 export 'src/ports/job_transport.dart';
+export 'src/ports/photo_upload_policy.dart';
 export 'src/ports/progress_port.dart';
 export 'src/ports/session.dart';
 export 'src/ports/trigger_port.dart';

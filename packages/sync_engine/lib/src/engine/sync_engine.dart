@@ -7,6 +7,7 @@ import '../ports/clock.dart';
 import '../ports/cycle_task.dart';
 import '../ports/job_store.dart';
 import '../ports/job_transport.dart';
+import '../ports/photo_upload_policy.dart';
 import '../ports/progress_port.dart';
 import '../ports/session.dart';
 import '../ports/trigger_port.dart';
@@ -67,6 +68,13 @@ import 'sync_outcome.dart';
 ///   datos, porque esa foto pudo destrabar a otro trabajo o pudo entrar algo
 ///   nuevo. Una visita o las mediciones de un reporte nunca esperan detrás de
 ///   los megas de las fotos de otro.
+/// - **«Subir fotos solo con Wi-Fi».** Antes de tomar una foto el motor le
+///   pregunta a la [PhotoUploadPolicy]; si contesta que espere, el carril de
+///   fotos no sale y las fotos quedan `pending`, sin gastar intento ni cambiar
+///   de estado. Los datos del reporte y las visitas salen igual, con la red que
+///   haya. El aviso de avance lo dice ([SyncProgress.photosWaitForWifi]) con los
+///   bytes que faltan. Una foto que ya estaba viajando termina; la siguiente
+///   espera.
 /// - **Avisos de avance.** Se publica al empezar, después de cada trabajo y al
 ///   terminar: cuántos faltan, cuántos bytes de fotos faltan y qué se está
 ///   enviando ahora con su avance (`active`). Solo el motor publica.
@@ -87,6 +95,7 @@ final class SyncEngine {
     SyncClock clock = const SystemClock(),
     SyncProgressPort? progress,
     SyncTriggerPort? triggers,
+    this.photoPolicy = const AlwaysUploadPhotos(),
     this.cycleTasks = const [],
     this.enqueueDebounce = const Duration(seconds: 2),
     this.inFlightLease = const Duration(minutes: 10),
@@ -108,6 +117,10 @@ final class SyncEngine {
   final SessionPort _session;
   final SyncClock _clock;
   final SyncProgressPort? _progress;
+
+  /// Decide si el carril de fotos puede salir con la red de ahora. Sin
+  /// restricción por defecto.
+  final PhotoUploadPolicy photoPolicy;
 
   /// Lo que corre después de subir, en cada ciclo que subió sin cortarse (la
   /// bajada de catálogos, SYNC-28). Ver [SyncCycleTask].
@@ -613,6 +626,12 @@ final class SyncEngine {
     Set<String> exceptIds = const {},
   }) async {
     for (final lane in const [JobLane.data, JobLane.photos]) {
+      if (lane == JobLane.photos &&
+          await _photoVerdict(reportErrors: true) !=
+              PhotoUploadVerdict.allowed) {
+        // Las fotos esperan el Wi-Fi: siguen `pending`, intactas.
+        continue;
+      }
       final claimed = await _store.claimReady(
         ownerId: owner,
         now: _clock.now(),
@@ -624,6 +643,18 @@ final class SyncEngine {
       if (claimed.isNotEmpty) return claimed.single;
     }
     return null;
+  }
+
+  /// Lo que dice la política de fotos ahora. Si la política falla, las fotos
+  /// esperan: ante la duda no se gastan datos que el piletero pidió no gastar
+  /// (los datos del reporte no dependen de esto).
+  Future<PhotoUploadVerdict> _photoVerdict({bool reportErrors = false}) async {
+    try {
+      return await photoPolicy.check();
+    } on Object catch (error, stackTrace) {
+      if (reportErrors) _report(error, stackTrace);
+      return PhotoUploadVerdict.waitForWifi;
+    }
   }
 
   // --- el avance de lo que se está enviando -----------------------------------
@@ -666,6 +697,7 @@ final class SyncEngine {
         pendingBytes: _counts.pendingBytesLeft(_active),
         active: _active,
         lastFullSyncAt: _lastFullSyncAt,
+        photosWaitForWifi: _counts.photosWaitForWifi,
       ),
     );
   }
@@ -798,12 +830,16 @@ final class SyncEngine {
     var pending = 0;
     var invalid = 0;
     var pendingBytes = 0;
+    var pendingPhotos = 0;
     if (owner != null) {
       for (final job in await _store.list(ownerId: owner)) {
         switch (job.state) {
           case JobState.pending || JobState.inFlight:
             pending++;
-            if (job.lane == JobLane.photos) pendingBytes += job.sizeBytes;
+            if (job.lane == JobLane.photos) {
+              pendingBytes += job.sizeBytes;
+              pendingPhotos++;
+            }
           case JobState.invalid:
             invalid++;
           case JobState.done:
@@ -811,10 +847,16 @@ final class SyncEngine {
         }
       }
     }
+    // Solo se pregunta si hay fotos que esperar: sin fotos no hay nada que
+    // avisar. Con una foto en viaje la respuesta fue «puede salir».
+    final photosWait =
+        pendingPhotos > 0 &&
+        await _photoVerdict() != PhotoUploadVerdict.allowed;
     _counts = _QueueCounts(
       pending: pending,
       invalid: invalid,
       pendingBytes: pendingBytes,
+      photosWaitForWifi: photosWait,
     );
     if (cycleFinished && pending == 0) _lastFullSyncAt = _clock.now();
 
@@ -840,6 +882,7 @@ final class SyncEngine {
       active: syncing ? _active : null,
       lastFullSyncAt: _lastFullSyncAt,
       waitingUntil: phase == SyncPhase.waiting ? throttledUntil : null,
+      photosWaitForWifi: photosWait,
     );
   }
 }
@@ -850,6 +893,7 @@ final class _QueueCounts {
     this.pending = 0,
     this.invalid = 0,
     this.pendingBytes = 0,
+    this.photosWaitForWifi = false,
   });
 
   final int pending;
@@ -858,6 +902,9 @@ final class _QueueCounts {
   /// Lo que pesan las fotos que faltan, **enteras** (la que está subiendo
   /// incluida).
   final int pendingBytes;
+
+  /// Hay fotos pendientes y la política las deja esperando.
+  final bool photosWaitForWifi;
 
   /// Lo que falta de verdad: a lo que pesan las fotos que faltan se le resta lo
   /// que ya se envió de la que está subiendo.

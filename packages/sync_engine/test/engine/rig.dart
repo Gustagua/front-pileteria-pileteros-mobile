@@ -14,6 +14,7 @@ final class EngineRig {
     this.onError,
     Duration enqueueDebounce = const Duration(seconds: 2),
     List<SyncCycleTask> cycleTasks = const [],
+    PhotoUploadPolicy photoPolicy = const AlwaysUploadPhotos(),
   }) : store = store ?? InMemoryJobStore(),
        clock = clock ?? FakeClock(),
        session = FakeSession(user) {
@@ -24,6 +25,7 @@ final class EngineRig {
       clock: this.clock,
       progress: progress,
       triggers: triggers,
+      photoPolicy: photoPolicy,
       cycleTasks: cycleTasks,
       enqueueDebounce: enqueueDebounce,
       onError: onError,
@@ -44,6 +46,7 @@ final class EngineRig {
     JobType type = JobType.report,
     String owner = kUser,
     List<String> dependsOn = const [],
+    int? bytes,
   }) => store.enqueue(
     NewJob(
       id: id,
@@ -51,7 +54,7 @@ final class EngineRig {
       ownerId: owner,
       createdAt: clock.now(),
       dependsOn: dependsOn,
-      payload: {'id': id},
+      payload: {'id': id, if (bytes != null) SyncJob.payloadBytesKey: bytes},
     ),
   );
 

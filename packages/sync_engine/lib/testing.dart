@@ -7,6 +7,7 @@ library;
 export 'src/testing/fake_clock.dart';
 export 'src/testing/fake_connectivity.dart';
 export 'src/testing/fake_job_transport.dart';
+export 'src/testing/fake_photo_upload_policy.dart';
 export 'src/testing/fake_session.dart';
 export 'src/testing/in_memory_job_store.dart';
 export 'src/testing/in_memory_progress.dart';
