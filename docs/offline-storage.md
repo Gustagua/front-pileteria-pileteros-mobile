@@ -66,7 +66,7 @@ No hay un box de «detalle de reporte en caché»: el detalle se lee siempre del
 
 - **Una sola configuración.** El LUS y la sesión usan la misma instancia (`kAppSecureStorage`, `lib/infra/auth/secure_session_storage.dart`). No crear otra `FlutterSecureStorage` con otras opciones: en Android, cualquier llamada cifrada mueve las entradas de las demás a las preferencias cifradas y quien lee sin esa opción deja de verlas (mobile#139).
 - **Actualizar la app** encuentra los datos de las versiones anteriores, estén movidos (Android) o guardados con otra accesibilidad (iOS).
-- **Cerrar sesión** los borra. En iOS el borrado no filtra por accesibilidad, para alcanzar también los anteriores.
+- **Cerrar sesión** los borra **desde esta versión**. En iOS el borrado no filtra por accesibilidad, para alcanzar también los guardados antes. En Android, el cierre de sesión de las versiones anteriores no los borraba: al actualizar, esa contraseña vuelve a abrir la app hasta el próximo cierre de sesión.
 - **Cada ingreso contra el servidor los reemplaza** por la contraseña que el servidor aceptó.
 - **Contraseña que no coincide con lo guardado**: con conexión decide el servidor (lo guardado puede ser de otra contraseña o de otra cuenta; las versiones anteriores, en Android, no lo borraban al cerrar sesión). Sin conexión se rechaza.
 - El ingreso con contraseña aparece cuando no hay sesión guardada. Con sesión guardada, la app abre directo, con o sin conexión.
