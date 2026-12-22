@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart' show ReporteImagen;
 
+import '../../../../data/services/report_photo_loader.dart';
 import '../../../../domain/entities/report_photo.dart';
+import 'report_photo_notices.dart';
 import 'report_photo_view.dart';
 
 /// Galería de fotos del detalle de un reporte: imagen principal con
@@ -9,10 +11,19 @@ import 'report_photo_view.dart';
 ///
 /// Las fotos archivadas ([isReportPhotoArchived]) se muestran como el cuadro
 /// «Foto archivada (histórico)»: no se piden a la red y no se pueden ampliar.
+///
+/// Una foto pendiente de envío se muestra solo si el archivo está en este
+/// teléfono; las demás pendientes y las descartadas no entran en la galería y
+/// se avisan debajo.
 class ReportImageGallery extends StatefulWidget {
-  const ReportImageGallery({super.key, required this.imagenes});
+  const ReportImageGallery({
+    super.key,
+    required this.imagenes,
+    required this.loader,
+  });
 
   final List<ReporteImagen> imagenes;
+  final ReportPhotoLoader loader;
 
   @override
   State<ReportImageGallery> createState() => _ReportImageGalleryState();
@@ -21,10 +32,95 @@ class ReportImageGallery extends StatefulWidget {
 class _ReportImageGalleryState extends State<ReportImageGallery> {
   int _selectedImageIndex = 0;
 
+  /// Las pendientes que están en el teléfono; `null` mientras se averigua.
+  Set<ReporteImagen>? _localPending;
+  int _check = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _findLocalPending();
+  }
+
+  @override
+  void didUpdateWidget(ReportImageGallery oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imagenes != widget.imagenes) _findLocalPending();
+  }
+
+  static bool _isPending(ReporteImagen photo) =>
+      reportPhotoUploadState(photo) == PhotoUploadState.pendiente;
+
+  Future<void> _findLocalPending() async {
+    final check = ++_check;
+    final pending = widget.imagenes.where(_isPending).toList();
+    if (pending.isEmpty) {
+      _localPending = const {};
+      return;
+    }
+    _localPending = null;
+    final found = <ReporteImagen>{};
+    for (final photo in pending) {
+      if (await widget.loader.localFile(photo) != null) found.add(photo);
+    }
+    if (!mounted || check != _check) return;
+    setState(() => _localPending = found);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final localPending = _localPending;
+    var missing = 0;
+    var discarded = 0;
+    final shown = <ReporteImagen>[];
+    for (final photo in widget.imagenes) {
+      switch (reportPhotoUploadState(photo)) {
+        case PhotoUploadState.descartada:
+          discarded++;
+        case PhotoUploadState.pendiente:
+          if (localPending == null) continue;
+          localPending.contains(photo) ? shown.add(photo) : missing++;
+        case PhotoUploadState.vinculada:
+          shown.add(photo);
+      }
+    }
+
+    if (shown.isEmpty && localPending == null) {
+      return const Card(
+        child: SizedBox(
+          height: 200,
+          child: Center(
+            child: CircularProgressIndicator(
+              semanticsLabel: kPhotoLoadingLabel,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Si todas faltan o se descartaron, «Sin imágenes» sería engañoso.
+        if (shown.isNotEmpty || (missing == 0 && discarded == 0))
+          _buildGallery(context, shown),
+        if (missing > 0) ...[
+          const SizedBox(height: 8),
+          PendingPhotosNotice(
+            pending: missing,
+            total: widget.imagenes.length - discarded,
+          ),
+        ],
+        if (discarded > 0) ...[
+          const SizedBox(height: 8),
+          DiscardedPhotosNotice(count: discarded),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildGallery(BuildContext context, List<ReporteImagen> imagenes) {
     final theme = Theme.of(context);
-    final imagenes = widget.imagenes;
     // Si la lista cambió (recarga), el índice no puede quedar fuera de rango.
     final selected = _selectedImageIndex.clamp(
       0,
@@ -71,7 +167,10 @@ class _ReportImageGalleryState extends State<ReportImageGallery> {
                     : () => _showImageZoom(imagenes),
                 child: AspectRatio(
                   aspectRatio: 16 / 10,
-                  child: ReportPhotoView(photo: imagenes[selected]),
+                  child: ReportPhotoView(
+                    photo: imagenes[selected],
+                    loader: widget.loader,
+                  ),
                 ),
               ),
               // Indicador de zoom
@@ -185,6 +284,7 @@ class _ReportImageGalleryState extends State<ReportImageGallery> {
                             opacity: isSelected ? 1.0 : 0.6,
                             child: ReportPhotoView(
                               photo: imagenes[index],
+                              loader: widget.loader,
                               variant: ReportPhotoVariant.thumbnail,
                             ),
                           ),
@@ -230,6 +330,7 @@ class _ReportImageGalleryState extends State<ReportImageGallery> {
       barrierColor: Colors.black87,
       builder: (context) => _ImageZoomDialog(
         imagenes: imagenes,
+        loader: widget.loader,
         initialIndex: _selectedImageIndex.clamp(0, imagenes.length - 1),
         onIndexChanged: (index) => setState(() => _selectedImageIndex = index),
       ),
@@ -244,11 +345,13 @@ class _ReportImageGalleryState extends State<ReportImageGallery> {
 class _ImageZoomDialog extends StatefulWidget {
   const _ImageZoomDialog({
     required this.imagenes,
+    required this.loader,
     required this.initialIndex,
     required this.onIndexChanged,
   });
 
   final List<ReporteImagen> imagenes;
+  final ReportPhotoLoader loader;
   final int initialIndex;
   final ValueChanged<int> onIndexChanged;
 
@@ -295,6 +398,7 @@ class _ImageZoomDialogState extends State<_ImageZoomDialog> {
                 child: Center(
                   child: ReportPhotoView(
                     photo: widget.imagenes[index],
+                    loader: widget.loader,
                     variant: ReportPhotoVariant.zoom,
                     fit: BoxFit.contain,
                   ),

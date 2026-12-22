@@ -230,7 +230,7 @@ class _ReportDetailViewState extends State<ReportDetailView> {
             flex: 5,
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
-              child: ReportImageGallery(imagenes: _reporte.imagenes ?? const []),
+              child: _buildGallery(),
             ),
           ),
           // Detalles a la derecha
@@ -249,12 +249,17 @@ class _ReportDetailViewState extends State<ReportDetailView> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        ReportImageGallery(imagenes: _reporte.imagenes ?? const []),
+        _buildGallery(),
         const SizedBox(height: 16),
         _buildDetailsSection(theme),
       ],
     );
   }
+
+  Widget _buildGallery() => ReportImageGallery(
+    imagenes: _reporte.imagenes ?? const [],
+    loader: sl.reportPhotoLoader,
+  );
 
   // ══════════════════════════════════════════════════════════════════════════
   // SECCIÓN DE DETALLES

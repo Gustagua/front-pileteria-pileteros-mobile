@@ -36,7 +36,8 @@ dependencies:
   permission_handler: ^11.3.1
   # Media
   image_picker: ^1.1.2
-  cached_network_image: ^3.4.1
+  # Caché de las fotos de reportes, con el id de la foto como clave
+  flutter_cache_manager: ^3.4.1
   # Utilities
   equatable: ^2.0.5
   intl: ^0.19.0

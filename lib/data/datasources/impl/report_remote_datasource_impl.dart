@@ -46,7 +46,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
       '$_baseCols,'
       'reporte_mediciones(reporte_id,id,medicion_tipo_id,valor_decimal,valor_entero,valor_enum,estado,'
       'medicion_tipos(codigo,nombre,unidad)),'
-      'reporte_imagenes(id,reporte_id,url,created_at,estado_archivo),'
+      'reporte_imagenes(id,reporte_id,url,created_at,estado_archivo,estado_foto,foto_id),'
       'reporte_items(reporte_id,item_id,cantidad_usada,nombre_snapshot,marca_snapshot),'
       'reporte_tareas(reporte_id,tarea_id)';
 

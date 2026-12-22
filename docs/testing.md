@@ -54,7 +54,7 @@ Algunos tests usan un tag entre corchetes al inicio del nombre (`[UC]`, `[VO]`, 
 - **Hive**: carpeta temporal por test + `Hive.init`; `registerHiveAdapters()` es idempotente. **En `testWidgets` el disco real de Hive no avanza con el reloj falso** (el test se cuelga): usar un `Box` en memoria para el widget y Hive real fuera de `testWidgets`. Un box dañado se prueba escribiendo basura al archivo y comprobando que `openBoxPreservingCorrupt` lo aparta sin borrarlo.
 - **Casos de «el `ServiceLocator` no se arma en test»**: se prueban con **guardas por texto fuente** (leer el archivo `.dart` y comprobar que cierta línea está o no está: p. ej. que nadie nombra la cola vieja). Ver `test/infra/sync/jobs/cambio_de_via_*_test.dart` y `test/infra/sync/sin_cola_vieja_test.dart`.
 - **Reloj**: todo lo que depende del tiempo recibe un `now` o un `SyncClock` inyectable; nunca `DateTime.now()` en un test que avance el tiempo.
-- **Widgets**: usar `scrollUntilVisible` (no arrastres fijos) en listas largas; no llamar `group` a un helper (pisa el de `flutter_test`); `CachedNetworkImage` y `path_provider` necesitan sus dobles.
+- **Widgets**: usar `scrollUntilVisible` (no arrastres fijos) en listas largas; no llamar `group` a un helper (pisa el de `flutter_test`); la caché de fotos (`flutter_cache_manager`) y `path_provider` necesitan sus dobles (`test/presentation/features/reports/photo_loader_fakes.dart`).
 - **Texto grande**: la regla del repo para una vista es probar también el texto al 200 %, doble toque, falla a mitad de la acción, volver atrás y reentrar, y datos límite (ver los QA en `test/qa/`).
 
 ---

@@ -2,13 +2,14 @@
 // (front-pileteria-pileteros-mobile#74). Sin diseño versionado: el texto
 // «Foto archivada (histórico)» sale de backend-supabase docs/ciclo-archivo-fotos.md.
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/domain/entities/report_photo.dart';
 import 'package:gpg/presentation/features/reports/widgets/report_image_gallery.dart';
 import 'package:gpg/presentation/features/reports/widgets/report_photo_view.dart';
 import 'package:gustagua_core/gustagua_core.dart' show ReporteImagen;
+
+import 'photo_loader_fakes.dart';
 
 ReporteImagen _activa(int n) => ArchivableReportPhoto(
   id: n,
@@ -42,26 +43,33 @@ Future<void> _bombear(
       home: Scaffold(
         body: ListView(
           padding: const EdgeInsets.all(16),
-          children: [ReportImageGallery(imagenes: imagenes)],
+          children: [
+            ReportImageGallery(
+              imagenes: imagenes,
+              loader: fakePhotoLoader(signer: _signer),
+            ),
+          ],
         ),
       ),
     ),
   );
 }
 
-/// Las fotos que se pidieron a la red.
-Iterable<String> _pedidas(WidgetTester tester) => tester
-    .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
-    .map((w) => w.imageUrl);
+/// Los ids de las fotos cuyo link se pidió al servidor.
+late FakeSigner _signer;
+
+Iterable<int> _pedidas() => _signer.asked;
 
 void main() {
+  setUp(() => _signer = FakeSigner());
+
   testWidgets('foto archivada: muestra el cuadro y no pide la imagen', (
     tester,
   ) async {
     await _bombear(tester, [_archivada(1)]);
 
     expect(find.text(kArchivedPhotoLabel), findsOneWidget);
-    expect(find.byType(CachedNetworkImage), findsNothing);
+    expect(_pedidas(), isEmpty);
     expect(find.byIcon(Icons.broken_image), findsNothing);
     expect(find.text('1 / 1'), findsOneWidget);
   });
@@ -78,26 +86,32 @@ void main() {
   ) async {
     await _bombear(tester, [_activa(1)]);
 
-    expect(_pedidas(tester), ['https://fotos.test/1.jpg']);
+    await tester.pump();
+    expect(_pedidas(), [1]);
     expect(find.text(kArchivedPhotoLabel), findsNothing);
   });
 
   testWidgets('recomprimida se muestra como activa', (tester) async {
     await _bombear(tester, [
       ArchivableReportPhoto(
+        id: 9,
         url: 'https://fotos.test/r.jpg',
         archiveState: PhotoArchiveState.recomprimida,
       ),
     ]);
-    expect(_pedidas(tester), ['https://fotos.test/r.jpg']);
+    await tester.pump();
+    expect(_pedidas(), [9]);
     expect(find.text(kArchivedPhotoLabel), findsNothing);
   });
 
   testWidgets('una foto común (sin estado de archivo) se muestra como activa', (
     tester,
   ) async {
-    await _bombear(tester, [ReporteImagen(url: 'https://fotos.test/z.jpg')]);
-    expect(_pedidas(tester), ['https://fotos.test/z.jpg']);
+    await _bombear(tester, [
+      ReporteImagen(id: 4, url: 'https://fotos.test/z.jpg'),
+    ]);
+    await tester.pump();
+    expect(_pedidas(), [4]);
   });
 
   testWidgets(
@@ -105,15 +119,10 @@ void main() {
     (tester) async {
       await _bombear(tester, [_activa(1), _archivada(2), _activa(3)]);
 
-      // Principal (1) + miniaturas (1 y 3); la archivada (2) no se pide.
-      expect(
-        _pedidas(tester),
-        unorderedEquals([
-          'https://fotos.test/1.jpg',
-          'https://fotos.test/1.jpg',
-          'https://fotos.test/3.jpg',
-        ]),
-      );
+      // Principal (1) y miniaturas (1 y 3): un pedido por foto; la archivada
+      // (2) no se pide.
+      await tester.pump();
+      expect(_pedidas(), unorderedEquals([1, 3]));
       expect(find.text(kArchivedPhotoLabel), findsNothing);
 
       // Siguiente: la principal pasa a ser la archivada.
@@ -122,7 +131,7 @@ void main() {
 
       expect(find.text(kArchivedPhotoLabel), findsOneWidget);
       expect(find.text('2 / 3'), findsOneWidget);
-      expect(_pedidas(tester).where((u) => u.endsWith('/2.jpg')), isEmpty);
+      expect(_pedidas(), isNot(contains(2)));
       // La miniatura archivada tiene su rótulo para accesibilidad.
       expect(find.bySemanticsLabel(kArchivedPhotoLabel), findsWidgets);
     },
@@ -200,7 +209,7 @@ void main() {
   ) async {
     await _bombear(tester, [for (var i = 1; i <= 6; i++) _archivada(i)]);
 
-    expect(find.byType(CachedNetworkImage), findsNothing);
+    expect(_pedidas(), isEmpty);
     expect(find.text(kArchivedPhotoLabel), findsOneWidget); // solo la principal
     expect(find.text('1 / 6'), findsOneWidget);
   });
