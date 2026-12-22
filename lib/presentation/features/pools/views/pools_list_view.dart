@@ -37,6 +37,14 @@ class PoolsListView extends StatefulWidget {
 /// Expuesto públicamente para permitir llamar a [checkAllReportsCompleted]
 /// desde el padre mediante GlobalKey.
 class PoolsListViewState extends State<PoolsListView> {
+  /// Las piscinas que «Seguir con los reportes» marcó como «falta terminar».
+  /// Solo se muestran las que todavía tienen un borrador sin terminar.
+  Set<String> _highlighted = const <String>{};
+
+  /// El aviso de salida está abierto (o abriéndose): un segundo toque en
+  /// «Registrar Salida» o en Atrás no abre otro encima.
+  bool _checkOutOpen = false;
+
   /// Verifica si todos los reportes están completados y muestra animación.
   /// 
   /// Se llama después de refrescar la lista de piscinas al volver del formulario.
@@ -151,12 +159,25 @@ class PoolsListViewState extends State<PoolsListView> {
     BuildContext context,
     PoolsListViewModel viewModel,
   ) async {
+    if (_checkOutOpen) return;
+    _checkOutOpen = true;
+    try {
+      await _runCheckOut(context, viewModel);
+    } finally {
+      _checkOutOpen = false;
+    }
+  }
+
+  Future<void> _runCheckOut(
+    BuildContext context,
+    PoolsListViewModel viewModel,
+  ) async {
     final total = viewModel.piscinas.length;
     final completed = viewModel.completedCount;
     final drafts = viewModel.inProgressCount;
     final pending = total - completed - drafts;
 
-    final success = await CheckOutBottomSheet.show(
+    final result = await CheckOutBottomSheet.show(
       context,
       cuentaNombre: widget.cuentaNombre,
       pendingPools: pending,
@@ -165,23 +186,54 @@ class PoolsListViewState extends State<PoolsListView> {
       totalPools: total,
     );
 
-    if (success && mounted) {
-      // Limpiar todos los drafts de la cuenta al registrar salida
-      await viewModel.clearAllDrafts();
+    if (!mounted) return;
 
-      // Salida registrada: mostrar snackbar y volver
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Salida registrada correctamente'),
-          backgroundColor: GustaguaColors.success,
-          duration: Duration(seconds: 2),
-        ),
-      );
-      // Navegar al home
-      if (!context.mounted) return;
-      Navigator.of(context).pop(true);
+    switch (result) {
+      case CheckOutResult.cancelled:
+        return;
+      case CheckOutResult.keepWorking:
+        _keepWorking(viewModel);
+      case CheckOutResult.registered:
+        await _afterCheckOut(viewModel);
     }
+  }
+
+  /// «Seguir con los reportes» (decisión de Cristian, 21/12/2026): vuelve a las
+  /// piscinas resaltando las que tienen un borrador sin terminar; si es uno
+  /// solo, abre directamente ese. No borra nada.
+  void _keepWorking(PoolsListViewModel viewModel) {
+    final unfinished = viewModel.inProgressPiscinas;
+    if (unfinished.length == 1) {
+      setState(() => _highlighted = const <String>{});
+      widget.onPiscinaSelected?.call(unfinished.single);
+      return;
+    }
+    setState(() {
+      _highlighted = {for (final p in unfinished) p.id.toString()};
+    });
+  }
+
+  /// La salida quedó registrada. Si había borradores, el piletero ya confirmó
+  /// borrarlos en el aviso: recién ahora se borran.
+  Future<void> _afterCheckOut(PoolsListViewModel viewModel) async {
+    try {
+      await viewModel.clearAllDrafts();
+    } on Object {
+      // La salida ya quedó registrada. Si un borrador no se pudo borrar queda
+      // en el teléfono (no se pierde nada): no se frena la vuelta al inicio.
+    }
+
+    // Salida registrada: mostrar snackbar y volver
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Salida registrada correctamente'),
+        backgroundColor: GustaguaColors.success,
+        duration: Duration(seconds: 2),
+      ),
+    );
+    // Navegar al home
+    Navigator.of(context).pop(true);
   }
 
   /// Badge que muestra el progreso del día (completados/total).
@@ -308,22 +360,36 @@ class PoolsListViewState extends State<PoolsListView> {
       return _buildEmptyState(context, theme);
     }
 
+    // Solo cuenta lo que todavía falta terminar: al terminar o descartar un
+    // borrador, esa piscina deja de estar resaltada.
+    final unfinished = {
+      for (final id in _highlighted)
+        if (viewModel.isInProgress(id)) id,
+    };
+    // 1 para la tarjeta de visita activa al inicio y 1 más para el aviso de
+    // «te falta terminar» si hay piscinas resaltadas.
+    final headerCount = unfinished.isEmpty ? 1 : 2;
+
     return RefreshIndicator(
       onRefresh: viewModel.refresh,
       child: ListView.builder(
         padding: const EdgeInsets.all(GustaguaSpacing.md),
-        // +1 para la tarjeta de visita activa al inicio
-        itemCount: viewModel.piscinas.length + 1,
+        itemCount: viewModel.piscinas.length + headerCount,
         itemBuilder: (context, index) {
           // Primer item: tarjeta de visita activa
           if (index == 0) {
             return const VisitaActiveCard();
           }
-          final piscina = viewModel.piscinas[index - 1];
+          if (unfinished.isNotEmpty && index == 1) {
+            return _UnfinishedBanner(count: unfinished.length);
+          }
+          final piscina = viewModel.piscinas[index - headerCount];
+          final id = piscina.id.toString();
           return PoolCard(
             piscina: piscina,
-            state: viewModel.getReportState(piscina.id.toString()),
-            syncGroup: viewModel.syncGroupOfToday(piscina.id.toString()),
+            state: viewModel.getReportState(id),
+            syncGroup: viewModel.syncGroupOfToday(id),
+            isHighlighted: unfinished.contains(id),
             onTap: () => widget.onPiscinaSelected?.call(piscina),
           );
         },
@@ -363,3 +429,44 @@ class PoolsListViewState extends State<PoolsListView> {
     );
   }
 }
+
+/// Aviso sobre la lista tras «Seguir con los reportes»: cuántos reportes faltan
+/// terminar (las piscinas están marcadas más abajo).
+class _UnfinishedBanner extends StatelessWidget {
+  const _UnfinishedBanner({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: GustaguaSpacing.md),
+      padding: const EdgeInsets.all(GustaguaSpacing.md),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: GustaguaColors.warning, width: 2),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.edit_note, color: GustaguaColors.warning),
+          const SizedBox(width: GustaguaSpacing.sm),
+          Expanded(
+            child: Text(
+              poolsUnfinishedBannerText(count),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// «Te falta terminar 1 reporte» / «Te faltan terminar 3 reportes».
+String poolsUnfinishedBannerText(int count) => count == 1
+    ? 'Te falta terminar 1 reporte. Está marcado en la lista.'
+    : 'Te faltan terminar $count reportes. Están marcados en la lista.';

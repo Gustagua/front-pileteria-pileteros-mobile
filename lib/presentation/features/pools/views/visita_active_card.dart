@@ -122,22 +122,33 @@ class _VisitaActiveCardState extends State<VisitaActiveCard> {
             const SizedBox(height: GustaguaSpacing.sm),
 
             // Info de entrada
-            Row(
+            // Wrap: con texto ampliado el indicador baja de línea en vez de
+            // desbordar.
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 4,
               children: [
-                Icon(
-                  Icons.access_time,
-                  size: 14,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.access_time,
+                      size: 14,
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        'Entrada: ${_formatTime(viewModel.entradaTimestamp)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurface
+                              .withValues(alpha: 0.6),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  'Entrada: ${_formatTime(viewModel.entradaTimestamp)}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurface
-                        .withValues(alpha: 0.6),
-                  ),
-                ),
-                const Spacer(),
                 // Indicador de salida pendiente
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -160,11 +171,13 @@ class _VisitaActiveCardState extends State<VisitaActiveCard> {
                         color: GustaguaColors.warning,
                       ),
                       const SizedBox(width: 4),
-                      Text(
-                        'Salida pendiente',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: GustaguaColors.warning,
-                          fontWeight: FontWeight.w600,
+                      Flexible(
+                        child: Text(
+                          'Salida pendiente',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: GustaguaColors.warning,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],

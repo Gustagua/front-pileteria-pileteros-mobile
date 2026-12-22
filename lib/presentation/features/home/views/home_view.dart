@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/service_locator.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../../infra/sync/foreground/app_back_gateway.dart';
+import '../../../../infra/sync/foreground/background_upload_preference.dart';
+import '../../../widgets/background_upload_notice_dialog.dart';
 import '../../../widgets/drafts_recovery_dialog.dart';
 import '../../../widgets/keep_uploading_on_back.dart';
 import '../../../widgets/notification_badge.dart';
@@ -42,10 +44,16 @@ class _HomeViewState extends State<HomeView> {
   bool _hasActiveSession = false;
   bool _needsRelogin = false;
   StreamSubscription<AuthState>? _authStateSub;
+  StreamSubscription<BackgroundUploadFailure>? _uploadFallbackSub;
 
   @override
   void initState() {
     super.initState();
+    // La app apagó sola la subida en segundo plano (mobile#90): se avisa en el
+    // momento, estés en la pantalla que estés.
+    _uploadFallbackSub = sl.backgroundUploadFallbacks.listen(
+      (_) => unawaited(_noticeBackgroundUploadOff()),
+    );
     _loadGreetingName();
     _loadDraftCount();
     _checkAuthState();
@@ -74,11 +82,23 @@ class _HomeViewState extends State<HomeView> {
     if (syncStore != null) {
       await showPendingSyncStoreNotice(context, syncStore);
     }
+    // Un apagado automático de la subida en segundo plano que pasó con la app
+    // cerrada o mientras no se veía Home.
+    await _noticeBackgroundUploadOff();
+  }
+
+  Future<void> _noticeBackgroundUploadOff() async {
+    if (!mounted) return;
+    await showPendingBackgroundUploadNotice(
+      context,
+      sl.backgroundUploadPreference,
+    );
   }
 
   @override
   void dispose() {
     _authStateSub?.cancel();
+    unawaited(_uploadFallbackSub?.cancel());
     super.dispose();
   }
 

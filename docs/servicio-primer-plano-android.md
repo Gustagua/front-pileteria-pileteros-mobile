@@ -43,7 +43,9 @@ La notificación cuenta envíos de la tanda («Foto 2 de 5»): el motor no sabe 
 ### Configurable y vuelta a lo seguro (decisión de Cristian, 21/12/2026)
 
 - `BackgroundUploadPreference` (`SharedPreferences`, clave `sync_background_upload_enabled`, **por defecto con segundo plano**). Sin segundo plano no se enciende nada y la subida corre solo con la app abierta; se respeta aunque lo cambien a mitad de una subida.
-- El **ajuste visible** para cambiarla y el **aviso** al piletero son de mobile#90 (usan `setEnabled` y `takePendingNotice`).
+- El **ajuste visible** (mobile#90) es «Subir en segundo plano» en Configuración, sección «Sincronización», **solo en Android** (`BackgroundUploadTile`, `lib/presentation/features/settings/`): un interruptor que usa `setEnabled`, con el texto de lo que hace cada posición. Cambiarlo rige ya, también a mitad de una subida. Si no se puede guardar, el interruptor queda en lo guardado y avisa.
+- El **aviso** de que la app lo apagó sola (`showPendingBackgroundUploadNotice`, `lib/presentation/widgets/background_upload_notice_dialog.dart`) sale en Home en el momento (por `sl.backgroundUploadFallbacks`, que reenvía `fallbacks` del puente) y, si pasó con la app cerrada, al abrirla (`takePendingNotice`). Dice qué pasó, que se sube solo con la app abierta y cómo volver a probar. El interruptor del ajuste también pasa a apagado en el momento.
+- El **lugar** del ajuste es Configuración (local, del teléfono). Un interruptor remoto para apagarlo a todos no se hizo: no se pidió.
 - **Si el servicio falla** `maxConsecutiveFailures` (3) tandas seguidas, el puente lo apaga, deja la preferencia en «sin segundo plano», lo registra (`sync_foreground_fallback`), emite en `fallbacks` y deja el aviso pendiente. Cuenta como falla: (a) el sistema no deja iniciarlo con la app a la vista, (b) se corta solo por 5 minutos sin avance con la cola subiendo. No cuenta que no arranque con la app en segundo plano (Android 12+ no lo permite). Una tanda que termina bien corta la racha. Tras una falla no se reintenta hasta el próximo ciclo.
 
 ## Por qué un servicio en primer plano y no un trabajo de transferencia iniciado por el usuario

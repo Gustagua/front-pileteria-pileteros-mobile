@@ -6,6 +6,9 @@ import '../../sync/sync_overview.dart';
 import '../../sync/widgets/sync_status_row.dart';
 import '../viewmodels/pools_list_viewmodel.dart';
 
+/// El aviso de una piscina con un borrador que falta terminar.
+const String kPoolCardUnfinishedLabel = 'Falta terminar este reporte';
+
 /// Tarjeta de una piscina en la lista de la cuenta: nombre, ubicación,
 /// litros y el estado de su reporte del día.
 class PoolCard extends StatelessWidget {
@@ -15,6 +18,7 @@ class PoolCard extends StatelessWidget {
     required this.state,
     this.onTap,
     this.syncGroup,
+    this.isHighlighted = false,
   });
 
   final Piscina piscina;
@@ -28,12 +32,36 @@ class PoolCard extends StatelessWidget {
   /// estado real va debajo del nombre.
   final SyncGroup? syncGroup;
 
+  /// Al salir con borradores, «Seguir con los reportes» marca las piscinas que
+  /// falta terminar: borde de color y el aviso «Falta terminar», para que no
+  /// dependa solo del color.
+  final bool isHighlighted;
+
   @override
   Widget build(BuildContext context) {
+    final card = _buildCard(context);
+    if (!isHighlighted) return card;
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: GustaguaSpacing.md),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(
+          color: _getStateColor(PiscinaReportState.inProgress, theme),
+          width: 3,
+        ),
+      ),
+      child: card,
+    );
+  }
+
+  Widget _buildCard(BuildContext context) {
     final theme = Theme.of(context);
 
     return AdaptiveCard(
-      margin: const EdgeInsets.only(bottom: GustaguaSpacing.md),
+      margin: isHighlighted
+          ? EdgeInsets.zero
+          : const EdgeInsets.only(bottom: GustaguaSpacing.md),
       onTap: () => onTap?.call(),
       child: Stack(
         children: [
@@ -127,17 +155,44 @@ class PoolCard extends StatelessWidget {
                       ReportSyncStatusRow(group: syncGroup!),
                     ],
 
+                    if (isHighlighted) ...[
+                      const SizedBox(height: GustaguaSpacing.sm),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.edit_note,
+                            size: 20,
+                            color: _getStateColor(
+                              PiscinaReportState.inProgress,
+                              theme,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              kPoolCardUnfinishedLabel,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+
                     const SizedBox(height: GustaguaSpacing.sm),
 
                     // Botón de acción
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        Text(
-                          _getActionText(state),
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.primary,
-                            fontWeight: FontWeight.w600,
+                        Flexible(
+                          child: Text(
+                            _getActionText(state),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 4),
