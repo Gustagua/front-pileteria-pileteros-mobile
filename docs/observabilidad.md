@@ -1,278 +1,84 @@
 # GPG Mobile - Observabilidad
 
-Métricas, logging y monitoreo para GPG Mobile.
+Qué deja la app para saber qué le pasa en el teléfono de un piletero: logs, reporte de errores (Sentry), medición de la sincronización y lo que ve el propio piletero. Describe lo que **existe**; las metas de rendimiento están en [`requisitos.md`](requisitos.md).
+
+> Hay **un solo mecanismo de métricas**: la medición de la sincronización (sección 9), que sale por Sentry. **No hay** una librería de métricas general (`MetricsPort`, contadores, histogramas), ni alertas automáticas, ni *feature flags* de degradación, ni scripts de validación de cobertura o de capas en CI: estaban en una versión anterior de este documento como diseño y no se construyeron. Las metas (arranque p95 < 3 s, etc.) son objetivos que hoy no se miden de forma automática.
 
 ---
 
-## 1. Métricas Clave
+## 1. Logging
 
-### Startup
+### `LoggerPort`
 
-| Métrica | Descripción | Umbral p95 |
-|---------|-------------|------------|
-| `startup_cold_start_ms` | Tiempo desde launch hasta UI interactiva | < 3000ms |
-| `startup_catalog_load_ms` | Tiempo cargar catálogos desde Hive | < 1000ms |
-
-### Delta Sync
-
-| Métrica | Descripción | Umbral p95 |
-|---------|-------------|------------|
-| `delta_events_received_total` | Eventos recibidos por Realtime | - |
-| `catalog_delta_apply_ms` | Latencia aplicar un delta | < 2000ms |
-| `delta_queue_lag_ms` | Lag de la cola de eventos | < 5000ms |
-| `fallback_runs_total` | Ejecuciones de fallback sync | - |
-| `catalog_gap_detected_total` | Gaps de versión detectados | Alerta > 5/día |
-
-### Pipeline de Reportes
-
-| Métrica | Descripción | Umbral p95 |
-|---------|-------------|------------|
-| `report_enqueue_total` | Reportes encolados | - |
-| `report_queue_length` | Tamaño actual de cola | Alerta > 10 |
-| `report_upload_latency_ms` | Latencia total (imágenes + submit) | < 120000ms |
-| `report_submit_duration_ms` | Latencia solo submit | < 5000ms |
-| `report_upload_retry_total{reason}` | Reintentos por motivo | - |
-| `draft_to_submit_latency_ms` | Tiempo finalizar → submit OK | - |
-| `draft_validation_failure_total` | Drafts que fallan validación | - |
-
-### Sesión y Auth
-
-| Métrica | Descripción | Umbral p95 |
-|---------|-------------|------------|
-| `session_refresh_total{result}` | Intentos de refresh (success/failure) | - |
-| `auth_token_refresh_ms` | Latencia refresh de token JWT | < 2000ms |
-
-### Tema Adaptativo
-
-| Métrica | Descripción | Umbral |
-|---------|-------------|--------|
-| `theme_first_stable_ms` | Tiempo hasta tema estable | p95 < 1500ms |
-| `theme_stabilization_emissions` | Emisiones hasta estable | ≤ 2 |
-| `theme_auto_changes_total` | Cambios automáticos de tema | - |
-
-### Edge Functions
-
-| Métrica | Descripción | Umbral p95 |
-|---------|-------------|------------|
-| `edge_invocation_total{function}` | Invocaciones por función | - |
-| `edge_invocation_latency_ms{function}` | Latencia por función | < 5000ms |
-| `edge_invocation_error_total{function,error}` | Errores por función | - |
-
----
-
-## 2. Logging
-
-### LoggerPort Abstraction
+`lib/infra/logging/logger_port.dart`: la app nunca usa `print` (el análisis lo corta, ver [`lint-baseline.md`](lint-baseline.md)).
 
 ```dart
-abstract class LoggerPort {
+abstract interface class LoggerPort {
   void debug(String message, {Map<String, dynamic>? ctx});
   void info(String message, {Map<String, dynamic>? ctx});
-  void warn(String message, {Map<String, dynamic>? ctx, Object? error});
-  void error(String message, {Map<String, dynamic>? ctx, Object? error, StackTrace? stack});
-}
-
-// Implementación
-class AppLogger implements LoggerPort {
-  @override
-  void info(String message, {Map<String, dynamic>? ctx}) {
-    final logEntry = LogEntry(
-      level: LogLevel.info,
-      message: message,
-      context: ctx,
-      timestamp: DateTime.now(),
-    );
-    _sink.write(logEntry);
-  }
+  void warn(String message, {Map<String, dynamic>? ctx});
+  void error(String message, {Object? exception, StackTrace? stackTrace, Map<String, dynamic>? ctx});
 }
 ```
+
+Cómo se arma en `ServiceLocator`: `ConsoleLogger` (consola) envuelto por `PersistentLogger` (guarda cada entrada en el box `worker_logs_box`, un `LogEntry`, hasta 500: purga las más viejas) y por `CrashReportingLogger` (cada `error` sale también a Sentry, sección 8). `NullLogger` es el logger vacío para tests.
 
 ### Niveles
 
-| Nivel | Uso | Ejemplo |
-|-------|-----|---------|
-| `debug` | Desarrollo, detalles técnicos | `logger.debug('Delta applied', ctx: {'ver': 123})` |
-| `info` | Operaciones normales | `logger.info('Report submitted', ctx: {'id': 'abc'})` |
-| `warn` | Situaciones inesperadas recuperables | `logger.warn('Retry scheduled', ctx: {'attempt': 3})` |
-| `error` | Errores que requieren atención | `logger.error('Submit failed', error: e, stack: st)` |
+| Nivel | Uso |
+|---|---|
+| `debug` | Desarrollo, detalles técnicos |
+| `info` | Operaciones normales (`report_enqueued`, `visit_entry_enqueued`) |
+| `warn` | Recuperable o inesperado (`box_quarantined`, `job_store_unreadable`, `photo_sweep_blocked`) |
+| `error` | Requiere atención; sale a Sentry |
 
-### Contexto Estructurado
+### Contexto estructurado
 
-```dart
-// ✅ Correcto: contexto estructurado
-logger.info('Report submitted', ctx: {
-  'event': 'submit_success',
-  'local_id': report.localId,
-  'server_id': result.serverId,
-  'duration_ms': stopwatch.elapsedMilliseconds,
-  'retry_count': retryCount,
-});
-
-// ❌ Incorrecto: string interpolation
-logger.info('Report ${report.localId} submitted in ${duration}ms');
-
-// ❌ Prohibido en producción
-print('debug: $report');
-```
+Cada log lleva un `ctx` con una clave `event` estable (`report_enqueued`, `sync_request_failed`, `catalog_download_cycle_failed`, `photo_sweep_done`, `report_housekeeping_failed`...) y los ids que ayudan a seguirlo. Nada de interpolar datos en el mensaje, y nada de datos del cliente o del piletero en el contexto de un `error` (ver sección 8).
 
 ---
 
-## 3. Instrumentación
+## 2. Lo que ve el piletero (y soporte)
 
-### MetricsPort
+La sincronización es observable desde la propia app, sin herramientas:
 
-```dart
-abstract class MetricsPort {
-  void increment(String name, {Map<String, String>? tags});
-  void gauge(String name, double value, {Map<String, String>? tags});
-  void histogram(String name, double value, {Map<String, String>? tags});
-  void timing(String name, Duration duration, {Map<String, String>? tags});
-}
-
-// Uso en Use Cases
-class ProcessUploadQueueUseCase {
-  Future<void> execute() async {
-    final stopwatch = Stopwatch()..start();
-    
-    try {
-      await _processQueue();
-      metrics.increment('report_submit_total', tags: {'result': 'success'});
-    } catch (e) {
-      metrics.increment('report_submit_total', tags: {'result': 'failure'});
-      rethrow;
-    } finally {
-      metrics.timing('report_submit_duration_ms', stopwatch.elapsed);
-    }
-  }
-}
-```
+- **Pantalla «Sincronización»** ([`pantalla-sincronizacion.md`](pantalla-sincronizacion.md)): qué falta subir, cuánto, por qué está trabado y qué se puede hacer; indicador en Home. Es la primera herramienta de diagnóstico.
+- **«Exportar»** (en esa pantalla): arma un ZIP con lo de un reporte (datos, fotos y log) o con los trabajos de una visita (tipo, estado, intentos, código del error y datos que viajan; nunca claves ni sesión) para mandárselo a soporte (`FailedReportExporter`, `SyncJobExporter`). Lo acompaña un snapshot de diagnóstico (`DiagnosticsCollector`: versión de la app, dispositivo, estado de la sesión del SDK y estadísticas de la cola).
+- **Notificación de subida** en Android y aviso «quedan N fotos» en iOS ([`servicio-primer-plano-android.md`](servicio-primer-plano-android.md), [`prorroga-ios.md`](prorroga-ios.md)).
 
 ---
 
-## 4. Alertas
+## 3. Runbook (la cola no sale)
 
-### Reglas de Alerta
-
-| Condición | Severidad | Acción |
-|-----------|-----------|--------|
-| `report_queue_length > 10` | Warning | Verificar conectividad |
-| `catalog_gap_detected_total > 5/día` | Warning | Revisar Realtime |
-| `startup_cold_start_ms p95 > 3500ms` | Warning | Optimizar startup |
-| `report_upload_latency_ms p95 > 150000ms` | Critical | Revisar red/servidor |
-| `edge_invocation_error_total > 10/hora` | Critical | Revisar Edge Functions |
-
----
-
-## 5. Runbook
-
-### Cola de Reportes Atascada
-
-**Síntomas**: `report_queue_length` alto, reportes no se envían.
-
-**Diagnóstico**:
-1. Verificar `report_queue_length` y `delta_queue_lag_ms`
-2. Revisar conectividad del dispositivo
-3. Verificar estado de sesión (`session_refresh_total`)
-4. Revisar logs de Edge Function
-
-**Mitigación**:
-1. Verificar que `ENABLE_HIVE_QUEUE=true`
-2. Confirmar que worker está habilitado (`ENABLE_REPORT_UPLOAD_WORKER=true`)
-3. Forzar retry manual si existe herramienta
-4. Revisar `REPORT_UPLOAD_WORKER_INTERVAL_MIN` (default: 30 min)
-
-### Deltas Lentos
-
-**Síntomas**: `catalog_delta_apply_ms` alto, UI desactualizada.
-
-**Diagnóstico**:
-1. Verificar `catalog_delta_apply_ms` y `delta_events_received_total`
-2. Revisar índices en tablas afectadas
-3. Verificar tamaño de batch
-
-**Mitigación**:
-1. Reiniciar suscriptor Realtime si hay desincronización
-2. Verificar stale-guard: `applyDelta` acepta `updated_at >= existente`
-3. Forzar fallback sync manual
-
-### Latencia Alta en Imágenes
-
-**Síntomas**: `report_upload_latency_ms` alto.
-
-**Diagnóstico**:
-1. Verificar tamaño de imágenes (las fotos suben a calidad plena y sin tope de tamaño, ADR-006 y ADR-009)
-2. Revisar ancho de banda
-3. Verificar SignedUpload funcional
-
-**Mitigación**:
-1. No recomprimir ni bajar la calidad en el teléfono (política de calidad plena); si el ancho de banda es el problema, esperar a una red mejor: la cola reintenta sola
-2. Verificar bucket de Cloudflare R2
-
-### Problemas de Autenticación
-
-**Síntomas**: `auth_token_refresh_ms` alto, errores `AuthFailure`.
-
-**Diagnóstico**:
-1. Verificar expiración de tokens
-2. Revisar `session_refresh_total{result}`
-
-**Mitigación**:
-1. Forzar refresh de sesión
-2. Verificar configuración de Auth en Supabase
+1. **Mirar «Sincronización»**: ¿hay trabajos `inválidos`? Cada uno trae su motivo (por código, nunca el texto del servidor) y «Reintentar» / «Descartar» / «Exportar». Un reporte `inválido` frena a sus fotos; una foto inválida no frena al reporte.
+2. **¿Espera?** Un trabajo que falló por red o por el servidor reintenta solo con espera creciente (15 s a 5 min), **sin límite de intentos**: no se «agota». «Sincronizar ahora» ignora la espera de un trabajo, no el freno global de un 429.
+3. **¿Sin sesión?** El motor se detiene hasta que haya sesión («Iniciá sesión para terminar de enviar»). Nada sale a nombre de otro usuario.
+4. **¿Solo Wi-Fi?** Con «Subir fotos solo con Wi-Fi» las fotos esperan a que haya Wi-Fi y no salen por datos móviles ([`fotos-solo-wifi.md`](fotos-solo-wifi.md)).
+5. **¿La app está cerrada?** Si el piletero no vuelve a abrir la app, lo pendiente no sale: no hay tarea de fondo (ADR-005). iOS da solo una prórroga corta al salir.
+6. **¿El almacén se apartó?** Si Home mostró «No pudimos leer lo pendiente de envío», el archivo original quedó al lado (`sync_jobs_box.hive.corrupto-<fecha>`) y los reportes se vuelven a preparar desde los borradores ([`cambio-de-via-reportes.md`](cambio-de-via-reportes.md), [`almacen-hive.md`](almacen-hive.md)).
+7. **Foto lenta**: las fotos suben a calidad plena y sin tope de tamaño (ADR-006); si el problema es el ancho de banda, esperar a una red mejor: el motor reintenta solo. El `PUT` corta si no avanza ningún byte en 30 s y vuelve a intentar.
+8. **Del lado del servidor**: los logs de las Edge Functions (`sign-upload`, etc.) y `backend-supabase:docs/observabilidad.md`.
+9. **Sin cerrar sesión**: con reportes, fotos, productos o visitas sin enviar no se puede cerrar sesión ([`cierre-de-sesion.md`](cierre-de-sesion.md)).
 
 ---
 
-## 6. Feature Flags de Degradación
+## 4. Catálogos
 
-```dart
-class FeatureFlags {
-  // Desactivar preload de imágenes
-  static bool enableImagePreload = true;
-  
-  // Reducir frecuencia de sync de catálogos
-  static Duration catalogSyncInterval = Duration(hours: 6);
-  
-  // Aumentar backoff de retries
-  static Duration maxRetryDelay = Duration(minutes: 15);
-  
-  // Modo ahorro de datos
-  static bool dataSaverMode = false;
-  
-  // Deshabilitar Realtime (solo fallback)
-  static bool enableRealtime = true;
-}
-```
-
-### Activación en Emergencia
-
-```dart
-// En respuesta a incidente
-FeatureFlags.enableImagePreload = false;
-FeatureFlags.catalogSyncInterval = Duration(hours: 12);
-FeatureFlags.maxRetryDelay = Duration(minutes: 30);
-```
+La bajada de catálogos no tiene métricas propias: un fallo sale como `warn`/`error` con su `event` (`catalog_download_cycle_failed`) y se reintenta con el próximo disparo ([`bajada-de-catalogos.md`](bajada-de-catalogos.md)). «Forzar resincronización» en Configuración dice cómo salió.
 
 ---
 
-## 7. Scripts de Validación CI
+## 5. Métricas generales, alertas y feature flags: no hay
 
-### static_arch_scan.dart
-Detecta violaciones de capas (UI accediendo a repos directamente).
+Una versión anterior de este documento listaba métricas (`report_queue_length`, `catalog_delta_apply_ms`, `edge_invocation_total`...), un `MetricsPort`, reglas de alerta, *feature flags* de degradación (`FeatureFlags`, `ENABLE_REPORT_UPLOAD_WORKER`...) y un runbook de «deltas lentos» por Realtime. **Nada de eso existe en el código.** Lo que sí mide la app es la sincronización (sección 9); el resto se diagnostica con la pantalla «Sincronización», los logs y Sentry.
 
-### count_prints.dart
-Detecta `print()` en código de producción.
+## 6. Metas de rendimiento
 
-### coverage_gate.dart
-Verifica cobertura mínima Domain+Data ≥ 40%.
+Arranque en frío p95 < 3 s, tema estable < 1,5 s y las demás metas de [`requisitos.md`](requisitos.md) son **objetivos**: no hay instrumentación que las mida de forma automática. Se verifican a mano en un dispositivo de gama media antes de publicar (ver las pruebas pendientes en [`cambio-de-via-reportes.md`](cambio-de-via-reportes.md)).
 
-```bash
-# Ejecutar validaciones
-dart run tools/static_arch_scan.dart
-dart run tools/count_prints.dart
-dart run tools/coverage_gate.dart --threshold=40
-```
+## 7. Validaciones en CI
 
----
+`bin/check.sh` (análisis estático con warnings fatales, todos los tests y el paquete del motor) es la única validación automática; no hay scripts de capas, de cantidad de `print` ni de cobertura mínima: ver [`testing.md`](testing.md) y [`lint-baseline.md`](lint-baseline.md).
 
 ## 8. Reporte de errores y caídas (Sentry, G-19)
 
@@ -303,7 +109,7 @@ Regla para quien escribe un `logger.error`: no armes el mensaje con datos del cl
 - **Sin DSN la app no reporta y no falla** (`NoopCrashReporter`). Si el SDK falla al iniciar, la app se abre igual.
 - **Un proyecto de Sentry propio del mobile**, en la misma organización que el de la web (Decisión del orquestador, por el mapa de decisiones, 21/12/2026: Sentry en sentry.io gratis y un proyecto por app). Crear el proyecto y cargar `SENTRY_DSN` como variable secreta de Codemagic lo hace Cristian (o un agente con Chrome con su OK).
 - **Símbolos de depuración**: los workflows de release de Codemagic suben los dSYM de iOS y el `mapping.txt` de Android con `@sentry/cli`, igual que la web sube sus source maps. Usan un token propio de permiso mínimo (`SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`, variables secretas); sin ellos se salta la subida, y si falla avisa sin tirar el release. Límite conocido: Sentry asocia el `mapping.txt` a la app por un UUID que hoy no se inyecta en el manifiesto (hace falta el plugin de Gradle de Sentry); los errores de Dart no se ofuscan, así que no lo necesitan.
-- No cubre el isolate de Workmanager (`WorkerLogger`): la cola corre en el proceso principal con la app abierta.
+- Hay un solo proceso: la cola corre en el proceso principal con la app abierta (no hay otro isolate ni tarea de fondo que reportar).
 
 ### Cómo probarlo (un error forzado)
 

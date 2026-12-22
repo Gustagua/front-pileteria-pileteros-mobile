@@ -23,7 +23,7 @@ M-31c (SYNC-22, mobile#65). Cubre D-01 y D-02 (`sync-mobile.md` §5.5): lo pendi
 | Recuperar la red | `NetworkTriggerBridge` sobre `PluginConnectivityPort` | `networkRestored` |
 | Encolar | `SyncRuntime.jobStore` (el almacén que avisa) | `jobEnqueued`, con 2 s para agrupar la ráfaga |
 | Sesión iniciada o renovada | `SupabaseSessionPort` y `main.dart` tras el login | `sessionChanged` |
-| Registrar la entrada o la salida de una visita | `visita_viewmodel.dart` → `BackgroundSyncService.notifyJobEnqueued()` | `engine.trigger(jobEnqueued)`: respeta la espera de lo que falló hace poco (ADR-005, punto 2). Los pedidos del piletero (`scheduleImmediateSync`: Ajustes, «Reintentar») siguen llamando a `syncNow()`, que no espera esa espera |
+| Registrar la entrada o la salida de una visita | `visita_viewmodel.dart` → `SyncRequester.notifyJobEnqueued()` | `engine.trigger(jobEnqueued)`: respeta la espera de lo que falló hace poco (ADR-005, punto 2). Los pedidos del piletero (`scheduleImmediateSync`: Ajustes, «Reintentar») siguen llamando a `syncNow()`, que no espera esa espera |
 | Pasar a segundo plano | `main.dart` | no es un disparo: `flush()` saca ya lo que esperaba los 2 s |
 
 **Un ciclo a la vez**: lo garantiza el motor. Un disparo que llega durante un ciclo se anota y corre un ciclo más al terminar; no corren dos en paralelo. Los tests de `test/infra/sync/runtime/` lo comprueban con los disparadores reales (T-18).
@@ -36,8 +36,8 @@ M-31c (SYNC-22, mobile#65). Cubre D-01 y D-02 (`sync-mobile.md` §5.5): lo pendi
 
 ## Decisiones de este cableado
 
-- El box `sync_jobs_box` se abre **sin cifrar**, igual que las demás colas (el `ServiceLocator` no usa `unlockEncryptedBoxes`).
-- Un fallo al armar el motor no impide abrir la app: los reportes siguen por la cola vieja, agregar un producto o registrar una entrada o una salida avisa que no se pudo guardar, y el error sale por el logger (y al reporte de errores).
+- El box `sync_jobs_box` se abre **sin cifrar**, igual que todos los boxes de datos de la app (ver `offline-storage.md` §3).
+- Un fallo al armar el motor no impide abrir la app, pero **nada se puede enviar** (no hay otra vía): enviar un reporte, agregar un producto o registrar una entrada o una salida avisa que no se pudo guardar, el borrador no se toca, y el error sale por el logger (y al reporte de errores).
 - Los adaptadores de sesión y de conectividad los cierra el `ServiceLocator` en `dispose()`; el resto, el `SyncRuntime`.
 - El aviso de avance (`BroadcastSyncProgress`, `lib/infra/sync/runtime/`) lo publica el motor; hoy lo lee el servicio en primer plano de Android (M-37b, `servicio-primer-plano-android.md`). La pantalla «Sincronización», el indicador de Home y el estado de las listas lo leen desde M-39b (`SyncStatusHub`, ver `pantalla-sincronizacion.md`).
 - No se cablea la prórroga de iOS: M-38b.

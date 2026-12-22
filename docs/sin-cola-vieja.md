@@ -37,4 +37,4 @@ Qué se retiró cuando el motor de sincronización quedó como la única vía de
 
 - `WorkerTokenClient` vive en `lib-core`: la app ya no lo usa; borrarlo es un cambio de esa lib (y su tag).
 - Las Edge Functions `issue-worker-token` / `exchange-worker-token` y las versiones viejas de `sign-upload` y `submit_reporte` son de SYNC-41 (backend-supabase#43).
-- Los documentos que describen el diseño viejo (`upload-system.md`, `pipeline-reportes.md`, `retry-system.md`, `queue-architecture.md`, `arquitectura-colas-modular.md`) están marcados como obsoletos; su reescritura es SYNC-45.
+- Los documentos que describen el diseño viejo (`upload-system.md`, `pipeline-reportes.md`, `retry-system.md`, `queue-architecture.md`, `arquitectura-colas-modular.md`) se reescribieron para el motor nuevo (SYNC-45, mobile#132) junto con el resto de `docs/`.
