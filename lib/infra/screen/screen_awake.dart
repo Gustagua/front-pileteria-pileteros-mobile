@@ -13,8 +13,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
-
-import '../logging/logger_port.dart';
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 
 /// Lo que hace la plataforma. Cualquiera puede lanzar: [ScreenAwake] lo atrapa.
 abstract interface class ScreenAwakeGateway {

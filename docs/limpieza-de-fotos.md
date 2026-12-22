@@ -17,16 +17,14 @@ Es del **usuario de la sesión**: `sweep(ownerId:)` solo borra fotos de ese due�
 
 ## Qué cuenta como «nombrar» un archivo (T-25)
 
-Se compara por **texto contenido**: la ruta relativa de la foto (`report_photos/<archivo>`) tiene que aparecer dentro de algún texto de los de abajo. Así una ruta absoluta de otro contenedor de iOS (los borradores y las colas viejas las guardan absolutas, D-27) sigue protegiendo. Contener es más amplio que igualar: lo único que puede pasar es dejar un archivo de más.
+Se compara por **texto contenido**: la ruta relativa de la foto (`report_photos/<archivo>`) tiene que aparecer dentro de algún texto de los de abajo. Así una ruta absoluta de otro contenedor de iOS (los borradores las guardan absolutas, D-27) sigue protegiendo. Contener es más amplio que igualar: lo único que puede pasar es dejar un archivo de más.
 
 | Quién | De dónde sale |
 |---|---|
 | Trabajos del motor | El `payload` de **todos** los trabajos del almacén (de cualquier tipo y usuario, en cualquier estado) salvo las fotos que el mismo barrido está por borrar. Una foto vinculada dentro del plazo que apunta al mismo archivo lo protege. |
 | Borradores | `ReportDraftModel.fotosPaths`, de todos, en cualquier estado (`BoxPhotoReferences.drafts`). |
-| Cola vieja de reportes | `ReportQueueItem.imagePaths`, `missingPhotoPaths` y `payload`, de todos los ítems, incluso `completed` mientras sigan en el box (`legacyReportQueue`). |
-| Cola vieja genérica | `QueueItemModel.payload` (`legacyQueue`). |
 
-Las colas de productos, visitas, uso de stock y reintento de notificaciones no llevan fotos.
+Las colas viejas (reportes y genérica) **ya no se miran**: se retiraron en SYNC-40 ([`sin-cola-vieja.md`](sin-cola-vieja.md)) y sus boxes no se abren. Un archivo que solo esas colas nombraban deja de estar protegido; no hay teléfonos con esas colas en uso (decisión «Usuarios hoy», 18/12/2026).
 
 ## Cuándo el barrido no corre (y no borra nada)
 

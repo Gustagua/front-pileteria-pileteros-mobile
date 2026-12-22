@@ -5,11 +5,11 @@
 
 import 'dart:async';
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../data/datasources/impl/notification_remote_datasource_impl.dart';
 import '../../domain/entities/entities.dart';
-import '../logging/logger_port.dart';
 
 /// Servicio de sincronización de notificaciones in-app.
 ///

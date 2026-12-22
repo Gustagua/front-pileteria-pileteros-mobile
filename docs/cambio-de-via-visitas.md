@@ -6,7 +6,7 @@ Mobile#34. Cubre D-17 (la entrada hecha sin señal rompía la visita), D-18 (la 
 
 - La entrada y la salida (`QueuedVisitaRepository.registrarEntrada` / `registrarSalida`) se **encolan siempre** en el motor nuevo, por `VisitaJobEnqueuer` (`lib/infra/sync/jobs/visita_job_enqueuer.dart`) y el almacén que despierta al motor (`sl.syncRuntime.jobStore`). Ya no hay inserción directa en `pileteria.ingresos` desde la app: sale por la RPC `pileteria.registrar_ingreso` (backend#39).
 - El worker de fondo **ya no registra** `VisitaProcessor` (`background_sync_service.dart`), en la misma versión: una visita no puede salir por las dos vías.
-- La cola vieja (`visita_queue_box`) **deja de escribirse**: la app ya no abre el box ni lo cuenta como trabajo pendiente. `VisitaProcessor`, `VisitaQueueItem` y su adaptador siguen (marcados como retirados) hasta que #44 retire la cola vieja. Lo que haya quedado en el box no se envía ni se toca.
+- La cola vieja (`visita_queue_box`) **deja de escribirse**: la app ya no abre el box ni lo cuenta como trabajo pendiente. `VisitaProcessor`, `VisitaQueueItem` y su adaptador se borraron después, en #44 ([`sin-cola-vieja.md`](sin-cola-vieja.md)). Lo que haya quedado en el box no se envía ni se toca.
 - Las visitas pendientes **cuentan para cerrar sesión** (`PendingUploads.visits`): decisión del orquestador del 21/12/2026. Una visita cuenta una vez aunque tenga entrada y salida pendientes.
 
 ## Los trabajos

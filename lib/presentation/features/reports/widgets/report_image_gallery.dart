@@ -1,18 +1,51 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:gustagua_core/gustagua_core.dart' show ReporteImagen;
+import 'package:sync_engine/sync_engine.dart' show JobState;
 
+import '../../../../data/services/report_photo_loader.dart';
 import '../../../../domain/entities/report_photo.dart';
+import '../../sync/viewmodels/sync_status_controller.dart';
+import 'report_photo_notices.dart';
 import 'report_photo_view.dart';
+import 'report_unsent_photos_notice.dart';
 
 /// Galería de fotos del detalle de un reporte: imagen principal con
 /// navegación, tira de miniaturas y zoom a pantalla completa.
 ///
 /// Las fotos archivadas ([isReportPhotoArchived]) se muestran como el cuadro
 /// «Foto archivada (histórico)»: no se piden a la red y no se pueden ampliar.
+///
+/// Una foto pendiente de envío se muestra solo si el archivo está en este
+/// teléfono; las demás pendientes y las descartadas no entran en la galería y
+/// se avisan debajo.
+///
+/// Las que se ven desde el teléfono y todavía no se enviaron también se avisan
+/// ([UnsentPhotosNotice]); el aviso sigue a la cola de envío ([sync]) y
+/// desaparece cuando el servidor confirma la foto.
 class ReportImageGallery extends StatefulWidget {
-  const ReportImageGallery({super.key, required this.imagenes});
+  const ReportImageGallery({
+    super.key,
+    required this.imagenes,
+    required this.loader,
+    this.sync,
+    this.onOpenSync,
+    this.onPhotoRemoved,
+  });
 
   final List<ReporteImagen> imagenes;
+  final ReportPhotoLoader loader;
+
+  /// La cola de envío del usuario, o `null` si no hay (motor sin arrancar).
+  final SyncStatusController? sync;
+
+  /// Abre «Sincronización».
+  final VoidCallback? onOpenSync;
+
+  /// Una foto sin enviar salió de la cola (se descartó o se sacó de nuevo): lo
+  /// que dice el servidor del reporte puede haber cambiado.
+  final VoidCallback? onPhotoRemoved;
 
   @override
   State<ReportImageGallery> createState() => _ReportImageGalleryState();
@@ -21,10 +54,184 @@ class ReportImageGallery extends StatefulWidget {
 class _ReportImageGalleryState extends State<ReportImageGallery> {
   int _selectedImageIndex = 0;
 
+  /// Las pendientes que están en el teléfono; `null` mientras se averigua.
+  Set<ReporteImagen>? _localPending;
+  int _check = 0;
+
+  /// El último estado visto en la cola de cada foto pendiente que está en el
+  /// teléfono (por `foto_id`).
+  final Map<String, JobState> _seen = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _listenQueue(widget.sync);
+    _findLocalPending();
+  }
+
+  @override
+  void didUpdateWidget(ReportImageGallery oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final queueChanged = oldWidget.sync != widget.sync;
+    if (queueChanged) {
+      oldWidget.sync?.removeListener(_onQueueChanged);
+      _seen.clear();
+      _listenQueue(widget.sync);
+    }
+    if (oldWidget.imagenes != widget.imagenes) {
+      _findLocalPending();
+    } else if (queueChanged) {
+      _trackQueue();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.sync?.removeListener(_onQueueChanged);
+    super.dispose();
+  }
+
+  void _listenQueue(SyncStatusController? sync) {
+    if (sync == null) return;
+    sync.addListener(_onQueueChanged);
+    unawaited(sync.refresh());
+  }
+
+  void _onQueueChanged() {
+    if (!mounted) return;
+    final removed = _trackQueue();
+    setState(() {
+      if (removed) _findLocalPending();
+    });
+    if (removed) widget.onPhotoRemoved?.call();
+  }
+
+  static String? _photoId(ReporteImagen photo) =>
+      photo is ArchivableReportPhoto ? photo.fotoId : null;
+
+  /// Anota cómo está en la cola cada foto pendiente que está en el teléfono.
+  /// Devuelve `true` si una que faltaba enviar ya no está.
+  bool _trackQueue() {
+    final sync = widget.sync;
+    if (sync == null || sync.status != SyncLoadStatus.ready) return false;
+    var removed = false;
+    for (final photo in _localPending ?? const <ReporteImagen>{}) {
+      final id = _photoId(photo);
+      if (id == null) continue;
+      final job = sync.job(id);
+      if (job != null) {
+        _seen[id] = job.state;
+      } else if (_seen[id] != null && _seen[id] != JobState.done) {
+        // Una hecha que se purga sigue contando como enviada.
+        _seen.remove(id);
+        removed = true;
+      }
+    }
+    return removed;
+  }
+
+  /// El estado en la cola de [photo]; `null` si no se sabe.
+  JobState? _jobState(ReporteImagen photo) {
+    final id = _photoId(photo);
+    if (id == null) return null;
+    return widget.sync?.job(id)?.state ?? _seen[id];
+  }
+
+  static bool _isPending(ReporteImagen photo) =>
+      reportPhotoUploadState(photo) == PhotoUploadState.pendiente;
+
+  Future<void> _findLocalPending() async {
+    final check = ++_check;
+    final pending = widget.imagenes.where(_isPending).toList();
+    if (pending.isEmpty) {
+      _localPending = const {};
+      return;
+    }
+    _localPending = null;
+    final found = <ReporteImagen>{};
+    for (final photo in pending) {
+      if (await widget.loader.localFile(photo) != null) found.add(photo);
+    }
+    if (!mounted || check != _check) return;
+    setState(() {
+      _localPending = found;
+      _trackQueue();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final localPending = _localPending;
+    var missing = 0;
+    var discarded = 0;
+    var unsent = 0;
+    var needsAttention = false;
+    final shown = <ReporteImagen>[];
+    for (final photo in widget.imagenes) {
+      switch (reportPhotoUploadState(photo)) {
+        case PhotoUploadState.descartada:
+          discarded++;
+        case PhotoUploadState.pendiente:
+          if (localPending == null) continue;
+          if (!localPending.contains(photo)) {
+            missing++;
+            continue;
+          }
+          shown.add(photo);
+          // Hecha en la cola = el servidor ya la confirmó.
+          final state = _jobState(photo);
+          if (state == JobState.done) continue;
+          unsent++;
+          if (state == JobState.invalid) needsAttention = true;
+        case PhotoUploadState.vinculada:
+          shown.add(photo);
+      }
+    }
+
+    if (shown.isEmpty && localPending == null) {
+      return const Card(
+        child: SizedBox(
+          height: 200,
+          child: Center(
+            child: CircularProgressIndicator(
+              semanticsLabel: kPhotoLoadingLabel,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Si todas faltan o se descartaron, «Sin imágenes» sería engañoso.
+        if (shown.isNotEmpty || (missing == 0 && discarded == 0))
+          _buildGallery(context, shown),
+        if (unsent > 0) ...[
+          const SizedBox(height: 8),
+          UnsentPhotosNotice(
+            count: unsent,
+            needsAttention: needsAttention,
+            onOpenSync: widget.onOpenSync,
+          ),
+        ],
+        if (missing > 0) ...[
+          const SizedBox(height: 8),
+          PendingPhotosNotice(
+            pending: missing,
+            total: widget.imagenes.length - discarded,
+          ),
+        ],
+        if (discarded > 0) ...[
+          const SizedBox(height: 8),
+          DiscardedPhotosNotice(count: discarded),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildGallery(BuildContext context, List<ReporteImagen> imagenes) {
     final theme = Theme.of(context);
-    final imagenes = widget.imagenes;
     // Si la lista cambió (recarga), el índice no puede quedar fuera de rango.
     final selected = _selectedImageIndex.clamp(
       0,
@@ -71,7 +278,10 @@ class _ReportImageGalleryState extends State<ReportImageGallery> {
                     : () => _showImageZoom(imagenes),
                 child: AspectRatio(
                   aspectRatio: 16 / 10,
-                  child: ReportPhotoView(photo: imagenes[selected]),
+                  child: ReportPhotoView(
+                    photo: imagenes[selected],
+                    loader: widget.loader,
+                  ),
                 ),
               ),
               // Indicador de zoom
@@ -185,6 +395,7 @@ class _ReportImageGalleryState extends State<ReportImageGallery> {
                             opacity: isSelected ? 1.0 : 0.6,
                             child: ReportPhotoView(
                               photo: imagenes[index],
+                              loader: widget.loader,
                               variant: ReportPhotoVariant.thumbnail,
                             ),
                           ),
@@ -230,6 +441,7 @@ class _ReportImageGalleryState extends State<ReportImageGallery> {
       barrierColor: Colors.black87,
       builder: (context) => _ImageZoomDialog(
         imagenes: imagenes,
+        loader: widget.loader,
         initialIndex: _selectedImageIndex.clamp(0, imagenes.length - 1),
         onIndexChanged: (index) => setState(() => _selectedImageIndex = index),
       ),
@@ -244,11 +456,13 @@ class _ReportImageGalleryState extends State<ReportImageGallery> {
 class _ImageZoomDialog extends StatefulWidget {
   const _ImageZoomDialog({
     required this.imagenes,
+    required this.loader,
     required this.initialIndex,
     required this.onIndexChanged,
   });
 
   final List<ReporteImagen> imagenes;
+  final ReportPhotoLoader loader;
   final int initialIndex;
   final ValueChanged<int> onIndexChanged;
 
@@ -295,6 +509,7 @@ class _ImageZoomDialogState extends State<_ImageZoomDialog> {
                 child: Center(
                   child: ReportPhotoView(
                     photo: widget.imagenes[index],
+                    loader: widget.loader,
                     variant: ReportPhotoVariant.zoom,
                     fit: BoxFit.contain,
                   ),

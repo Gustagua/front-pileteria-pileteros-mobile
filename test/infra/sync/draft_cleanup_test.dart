@@ -7,10 +7,10 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gpg/infra/storage/hive_boxes.dart';
 import 'package:gpg/infra/sync/draft_cleanup.dart';
+import 'package:gustagua_core/gustagua_core.dart' show NullLogger;
 import 'package:hive_ce/hive.dart';
 
 void main() {

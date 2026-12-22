@@ -16,9 +16,9 @@
 //
 // Cada paso se aísla: que falle uno no impide los demás ni corta el ciclo.
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 
-import '../../logging/logger_port.dart';
 import '../photo_cleanup/photo_file_sweeper.dart';
 import 'report_reconciler.dart';
 

@@ -3,6 +3,8 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:gustagua_core/gustagua_core.dart'
+    show ConsoleLogger, EnvironmentConfig, LoggerPort;
 import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -18,6 +20,8 @@ import '../data/datasources/impl/impl.dart';
 import '../data/repositories/job_queue_repository.dart';
 import '../data/repositories/repositories.dart';
 import '../data/services/failed_report_exporter.dart';
+import '../data/services/job_store_local_photos.dart';
+import '../data/services/report_photo_loader.dart';
 import '../data/services/diagnostics_collector.dart';
 import '../data/services/report_draft_service.dart';
 import '../data/services/sync_job_exporter.dart';
@@ -30,11 +34,12 @@ import '../domain/repositories/report_repository.dart';
 import '../domain/repositories/visita_repository.dart';
 import '../infra/app_version/app_version_gate.dart';
 import '../infra/app_version/supabase_version_requirement_source.dart';
+import '../infra/auth/secure_session_storage.dart';
+import '../infra/cache/flutter_photo_image_cache.dart';
 import '../infra/cache/visita_state_cache.dart';
 import '../infra/crash_reporting/crash_reporter.dart';
+import '../infra/edge_functions/sign_read_photo_url_signer.dart';
 import '../infra/logging/crash_reporting_logger.dart';
-import '../infra/logging/logger_port.dart';
-import '../infra/logging/console_logger.dart';
 import '../infra/logging/persistent_logger.dart';
 import '../infra/logging/models/log_entry.dart';
 import '../infra/network/connectivity_service.dart';
@@ -112,6 +117,21 @@ class ServiceLocator {
   CrashReporter crashReporter = const NoopCrashReporter();
   late final ConnectivityService _connectivityService;
   late final FlutterSecureStorage _secureStorage;
+
+  /// Dónde guarda su sesión el SDK de Supabase (mobile#134). Disponible después
+  /// de [init]; se le pasa a `Supabase.initialize`.
+  late final SecureSessionStorage sdkSessionStorage = SecureSessionStorage.forUrl(
+    EnvironmentConfig.supabaseUrl,
+    secureStorage: _secureStorage,
+    logger: _logger,
+  );
+
+  /// Antes de `Supabase.initialize`: sin sesión propia de la app, la que quedó
+  /// en el almacenamiento seguro (el llavero de iOS sobrevive a desinstalar) no
+  /// se restaura.
+  Future<void> discardOrphanSdkSession() => sdkSessionStorage.discardOrphan(
+    isAppSignedIn: _authLocalDataSource.hasStoredSession,
+  );
 
   // ══════════════════════════════════════════════════════════════════════════
   // HIVE BOXES
@@ -458,10 +478,7 @@ class ServiceLocator {
   }
 
   Future<void> _initSecureStorage() async {
-    _secureStorage = const FlutterSecureStorage(
-      aOptions: AndroidOptions(encryptedSharedPreferences: true),
-      iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
-    );
+    _secureStorage = kAppSecureStorage;
   }
 
   /// Boxes críticos para auth (session, profile, config).
@@ -575,6 +592,8 @@ class ServiceLocator {
       profileBox: _profileBox,
       configBox: _configBox,
       secureStorage: _secureStorage,
+      removeSdkSession: () => sdkSessionStorage.removePersistedSession(),
+      logger: _logger,
     );
   }
 
@@ -759,6 +778,19 @@ class ServiceLocator {
       ensureSession: () => _authRepository.ensureValidSdkSession(),
     );
   }
+
+  /// Cómo se muestran las fotos de un reporte del servidor: teléfono, caché o
+  /// link firmado de `sign-read` (ADR-009).
+  late final ReportPhotoLoader reportPhotoLoader = ReportPhotoLoader(
+    signer: SignReadPhotoUrlSigner(
+      functions: () => Supabase.instance.client.functions,
+    ),
+    cache: FlutterPhotoImageCache(),
+    localFiles: JobStoreLocalPhotos(
+      jobStore: () => _syncRuntime?.jobStore,
+      paths: _photoPaths,
+    ),
+  );
 
   /// Las rutas de las fotos: relativas a la carpeta de documentos de hoy (D-27).
   late final PhotoPaths _photoPaths = PhotoPaths(

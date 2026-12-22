@@ -4,9 +4,8 @@
 
 import 'dart:convert';
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort;
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../logging/logger_port.dart';
 
 class SignedUploadAttemptDescriptor {
   const SignedUploadAttemptDescriptor({

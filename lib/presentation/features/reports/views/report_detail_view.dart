@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:gustagua_core/gustagua_core.dart'
-    hide ConsoleLogger, LoggerPort, NullLogger;
+import 'package:gustagua_core/gustagua_core.dart';
 
 import '../../../../core/service_locator.dart';
 import '../../../../domain/repositories/report_repository.dart';
-import '../../../../infra/logging/console_logger.dart';
 import '../../../widgets/product_selector.dart';
+import '../../sync/open_sync_screen.dart';
 import '../widgets/report_detail_items.dart';
 import '../widgets/report_detail_sections.dart';
 import '../widgets/report_image_gallery.dart';
@@ -177,6 +176,27 @@ class _ReportDetailViewState extends State<ReportDetailView> {
     }
   }
 
+  int _photosRefresh = 0;
+
+  /// Vuelve a pedir las fotos del reporte sin tapar la pantalla: se descartó
+  /// (o se sacó de nuevo) una que faltaba enviar. Si falla, queda lo que había.
+  Future<void> _refreshPhotos() async {
+    final refresh = ++_photosRefresh;
+    final result = await sl.reportRepository.getReporteById(
+      _reporte.id.toString(),
+    );
+    if (!mounted || refresh != _photosRefresh) return;
+    result.when(
+      success: (fresh) => setState(
+        () => _reporte = _reporte.copyWithRelated(imagenes: fresh.imagenes),
+      ),
+      failure: (failure) => _logger.warn(
+        'Failed to refresh report photos',
+        ctx: {'message': failure.message},
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -231,7 +251,7 @@ class _ReportDetailViewState extends State<ReportDetailView> {
             flex: 5,
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
-              child: ReportImageGallery(imagenes: _reporte.imagenes ?? const []),
+              child: _buildGallery(),
             ),
           ),
           // Detalles a la derecha
@@ -250,12 +270,20 @@ class _ReportDetailViewState extends State<ReportDetailView> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        ReportImageGallery(imagenes: _reporte.imagenes ?? const []),
+        _buildGallery(),
         const SizedBox(height: 16),
         _buildDetailsSection(theme),
       ],
     );
   }
+
+  Widget _buildGallery() => ReportImageGallery(
+    imagenes: _reporte.imagenes ?? const [],
+    loader: sl.reportPhotoLoader,
+    sync: safeSyncStatus(),
+    onOpenSync: () => openSyncScreen(context),
+    onPhotoRemoved: _refreshPhotos,
+  );
 
   // ══════════════════════════════════════════════════════════════════════════
   // SECCIÓN DE DETALLES

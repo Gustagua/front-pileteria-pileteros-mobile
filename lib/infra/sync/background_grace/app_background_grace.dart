@@ -6,8 +6,8 @@
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 
-import '../../logging/logger_port.dart';
 import 'background_grace.dart';
 import 'background_grace_gateway.dart';
 import 'method_channel_background_grace_gateway.dart';

@@ -1,5 +1,7 @@
 # TODO - Upload de imágenes provider-agnóstico en backend
 
+> **Superado (diciembre de 2026).** Lo que este TODO pedía (que el cliente no conozca el proveedor) ya está: la app solo habla con `sign-upload` v3 y no conoce R2. Lo que **no** se hizo, a propósito: el respaldo en Supabase Storage. Las versiones 1 y 2 de `sign-upload` se retiraron (backend-supabase#43) y la v3 **no tiene respaldo**: si el almacenamiento no responde, contesta `almacenamiento_no_disponible` y el motor reintenta (ADR-006 y ADR-009 de `docs-organizacion`; [`cloudflare-r2.md`](cloudflare-r2.md) y [`subidor-de-fotos.md`](subidor-de-fotos.md)). El repositorio de imágenes por entorno, el `ImageUploader` y el worker de cola que menciona el texto de abajo ya no existen. Se conserva como registro del análisis de entonces.
+
 ## Objetivo
 
 Delegar completamente la elección del storage provider al backend (Edge Function `sign-upload`) para que la app móvil no dependa de si el archivo termina en Cloudflare R2, Supabase Storage u otro proveedor futuro.

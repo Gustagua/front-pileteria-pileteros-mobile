@@ -36,7 +36,8 @@ dependencies:
   permission_handler: ^11.3.1
   # Media
   image_picker: ^1.1.2
-  cached_network_image: ^3.4.1
+  # Caché de las fotos de reportes, con el id de la foto como clave
+  flutter_cache_manager: ^3.4.1
   # Utilities
   equatable: ^2.0.5
   intl: ^0.19.0
@@ -52,7 +53,7 @@ dependencies:
   path_provider: ^2.1.5
   share_plus: ^10.1.4
   # HTTP client (for R2 uploads)
-  http: ^1.2.0
+  http: ^1.5.0
   # Device & app metadata (diagnostics)
   device_info_plus: ^11.5.0
   package_info_plus: ^8.3.0

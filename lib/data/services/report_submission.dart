@@ -3,10 +3,11 @@
 // Paso de borrador a cola (D-12). Vive aparte del repositorio para poder
 // probarse sin arrastrar el ServiceLocator.
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
+
 import '../../domain/core/missing_photos_failure.dart';
 import '../../domain/core/result.dart';
 import '../../domain/repositories/queue_repository.dart';
-import '../../infra/logging/logger_port.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
 import '../datasources/report_datasource.dart';
 

@@ -9,10 +9,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:hive_ce/hive.dart';
 import 'package:path/path.dart' as p;
-
-import '../logging/logger_port.dart';
 
 /// Resultado de [openBoxPreservingCorrupt].
 class SafeBoxOpenResult<T> {

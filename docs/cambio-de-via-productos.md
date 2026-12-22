@@ -6,7 +6,7 @@ Mobile#33. Cubre D-29 (se abandonaban tras 5 errores) y deja D-21 en manos del s
 
 - Agregar un producto a un reporte ya enviado (`ReportRepositoryImpl.addProductToReport`) encola un trabajo `product` en el motor nuevo, por `ProductJobEnqueuer` (`lib/infra/sync/jobs/product_job_enqueuer.dart`) y el almacén que despierta al motor (`sl.syncRuntime.jobStore`).
 - El worker de fondo **ya no registra** `AddProductProcessor` (`background_sync_service.dart`), en la misma versión: un producto no puede salir por las dos vías.
-- La cola vieja (`add_product_queue_box`) **deja de escribirse**: la app ya no abre el box ni lo cuenta como trabajo pendiente. La clase `AddProductProcessor`, el modelo y su adaptador siguen (marcados como retirados) hasta que #44 retire la cola vieja.
+- La cola vieja (`add_product_queue_box`) **deja de escribirse**: la app ya no abre el box ni lo cuenta como trabajo pendiente. La clase `AddProductProcessor`, el modelo y su adaptador se borraron después, en #44 ([`sin-cola-vieja.md`](sin-cola-vieja.md)).
 - Los productos pendientes **cuentan para cerrar sesión** (`PendingUploads.products`): decisión del orquestador del 21/12/2026. Un producto rechazado cuenta y pide «Reintentar».
 
 ## El trabajo

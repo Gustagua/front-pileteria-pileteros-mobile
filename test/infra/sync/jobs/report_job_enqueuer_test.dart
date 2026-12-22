@@ -10,12 +10,12 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/domain/core/missing_photos_failure.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gpg/infra/sync/adapters/photo_job_payload.dart';
 import 'package:gpg/infra/sync/adapters/routing_job_transport.dart';
 import 'package:gpg/infra/sync/adapters/supabase_job_transport.dart';
 import 'package:gpg/infra/sync/jobs/report_job_enqueuer.dart';
+import 'package:gustagua_core/gustagua_core.dart' show NullLogger;
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:sync_engine/sync_engine.dart';
 import 'package:sync_engine/testing.dart';

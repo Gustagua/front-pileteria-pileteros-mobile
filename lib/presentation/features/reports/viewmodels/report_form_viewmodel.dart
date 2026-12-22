@@ -2,8 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:gustagua_core/gustagua_core.dart'
-    hide ConsoleLogger, LoggerPort, NullLogger;
+import 'package:gustagua_core/gustagua_core.dart';
 
 import '../../../../data/services/report_draft_service.dart';
 import '../../../../domain/core/missing_photos_failure.dart';
@@ -12,7 +11,6 @@ import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
 import '../../../../domain/services/photo_capture_service.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
-import '../../../../infra/logging/console_logger.dart';
 import 'report_form_catalog_loader.dart';
 import 'report_form_values.dart';
 import 'task_schedule_presenter.dart';

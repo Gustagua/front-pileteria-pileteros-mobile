@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/infra/crash_reporting/crash_reporter.dart';
 import 'package:gpg/infra/logging/crash_reporting_logger.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort;
 
 class _RecordingLogger implements LoggerPort {
   final calls = <String>[];

@@ -10,10 +10,10 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/sync/foreground/upload_foreground_service.dart';
 import 'package:gpg/infra/sync/foreground/upload_progress.dart';
 import 'package:gpg/infra/sync/foreground/upload_service_gateway.dart';
+import 'package:gustagua_core/gustagua_core.dart' show NullLogger;
 
 class _FakeGateway implements UploadServiceGateway {
   final List<String> calls = [];

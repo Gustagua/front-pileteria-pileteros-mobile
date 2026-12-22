@@ -1,14 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:gustagua_core/gustagua_core.dart'
-    hide ConsoleLogger, LoggerPort, NullLogger;
+import 'package:gustagua_core/gustagua_core.dart';
 import 'package:http/http.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/catalog_repository.dart';
-import '../../infra/logging/logger_port.dart';
 import '../datasources/catalog_changes_page.dart';
 import '../datasources/catalog_datasource.dart';
 

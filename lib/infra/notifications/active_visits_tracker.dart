@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:gustagua_core/gustagua_core.dart' show ConsoleLogger;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../logging/console_logger.dart';
 import 'visit_notification_service.dart';
 
 /// Estado de una piscina durante una visita.

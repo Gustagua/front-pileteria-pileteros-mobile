@@ -159,4 +159,4 @@ Validar:
 
 Para versión extendida de esta guía:
 
-- [docs/apps/gpg-mobile/release-codemagic-stores.md](apps/gpg-mobile/release-codemagic-stores.md)
+- [docs/apps/gpg-mobile/release-codemagic-stores.md](release-codemagic-stores.md)

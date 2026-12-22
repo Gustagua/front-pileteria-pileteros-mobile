@@ -6,13 +6,13 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/sync/foreground/background_upload_preference.dart';
 import 'package:gpg/infra/sync/foreground/sync_foreground_bridge.dart';
 import 'package:gpg/infra/sync/foreground/upload_foreground_service.dart';
 import 'package:gpg/infra/sync/foreground/upload_progress.dart';
 import 'package:gpg/infra/sync/foreground/upload_service_gateway.dart';
 import 'package:gpg/infra/sync/runtime/broadcast_sync_progress.dart';
+import 'package:gustagua_core/gustagua_core.dart' show NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 import 'package:sync_engine/testing.dart';
 

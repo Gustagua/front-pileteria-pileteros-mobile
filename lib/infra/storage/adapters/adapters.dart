@@ -22,12 +22,9 @@ export 'medicion_tipo_model.dart';
 // Modelos de relaciones
 export 'tarea_piscina_model.dart';
 export 'propiedad_piscina_model.dart';
-export 'user_cuenta_model.dart';
 export 'propiedad_medicion_model.dart';
 
 // Modelos locales (sin entidad remota)
 export 'report_draft_model.dart';
 export 'sync_state_model.dart';
 export 'session_model.dart';
-export 'user_preferences_model.dart';
-export 'report_detail_cache_model.dart';

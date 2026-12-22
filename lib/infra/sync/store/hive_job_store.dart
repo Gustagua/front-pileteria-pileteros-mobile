@@ -17,10 +17,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 
-import '../../logging/logger_port.dart';
 import '../../storage/hive_boxes.dart';
 import '../../storage/safe_box_opener.dart';
 

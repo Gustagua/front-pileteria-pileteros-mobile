@@ -5,10 +5,10 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gpg/infra/storage/hive_boxes.dart';
 import 'package:gpg/infra/storage/safe_box_opener.dart';
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort;
 import 'package:hive_ce/hive.dart';
 
 ReportDraftModel _draft(String id, {String observacion = ''}) =>

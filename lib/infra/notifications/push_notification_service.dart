@@ -5,10 +5,10 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:gustagua_core/gustagua_core.dart' show ConsoleLogger;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/services/push_token_unregistrar.dart';
-import '../logging/console_logger.dart';
 import 'notification_service.dart';
 import 'visit_notification_service.dart';
 

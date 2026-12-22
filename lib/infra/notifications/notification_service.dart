@@ -2,9 +2,8 @@ import 'dart:io';
 import 'dart:ui' show Color;
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:gustagua_core/gustagua_core.dart' show ConsoleLogger;
 import 'package:permission_handler/permission_handler.dart';
-
-import '../logging/console_logger.dart';
 
 /// Servicio de notificaciones locales para mostrar estado de subida de reportes.
 ///

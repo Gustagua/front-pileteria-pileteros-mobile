@@ -8,9 +8,9 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/sync/runtime/broadcast_sync_triggers.dart';
 import 'package:gpg/infra/sync/runtime/sync_runtime.dart';
+import 'package:gustagua_core/gustagua_core.dart' show NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 import 'package:sync_engine/testing.dart';
 

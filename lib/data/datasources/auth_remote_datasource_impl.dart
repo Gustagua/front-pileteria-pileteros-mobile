@@ -1,11 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:gustagua_core/gustagua_core.dart'
-    hide ConsoleLogger, LoggerPort, NullLogger;
+import 'package:gustagua_core/gustagua_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../infra/logging/console_logger.dart';
 import 'auth_datasource.dart';
 
 /// Implementación de AuthRemoteDataSource usando Supabase Auth.

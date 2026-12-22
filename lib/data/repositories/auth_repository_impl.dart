@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:gustagua_core/gustagua_core.dart'
-    show AuthService, AuthState, AuthStateReason;
+    show AuthService, AuthState, AuthStateReason, LoggerPort;
 import 'package:supabase_flutter/supabase_flutter.dart'
     show AuthChangeEvent, AuthException, Supabase;
 
@@ -9,7 +9,6 @@ import '../../domain/core/result.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../infra/auth/auth_error_classifier.dart';
 import '../../infra/auth/lus_key_service.dart';
-import '../../infra/logging/logger_port.dart';
 import '../../infra/storage/legacy_worker_auth_purge.dart';
 import '../datasources/auth_datasource.dart';
 
@@ -342,6 +341,11 @@ class AuthRepositoryImpl implements AuthRepository {
         'code': e.code,
         'message': e.message,
       });
+      // Sin respuesta del servidor (el SDK envuelve la falla de red en una
+      // AuthException) no es un rechazo de las credenciales.
+      if (isNetworkAuthFailure(e)) {
+        return Result.failure(NetworkFailure(message: _parseAuthError(e)));
+      }
       return Result.failure(AuthFailure(
         message: _parseAuthError(e),
         code: e.code,
@@ -350,6 +354,9 @@ class AuthRepositoryImpl implements AuthRepository {
       _logger.error('signInWithEmail: error inesperado', ctx: {
         'error': e.toString(),
       });
+      if (isNetworkAuthFailure(e)) {
+        return Result.failure(NetworkFailure(message: _parseGenericError(e)));
+      }
       return Result.failure(AuthFailure(message: _parseGenericError(e)));
     }
   }

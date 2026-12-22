@@ -8,7 +8,7 @@
 // 2. Reporta piletas → se actualiza con cuadraditos de progreso
 // 3. Sale → se actualiza con resumen final y se hace dismissible
 //
-// Sigue el patrón de WorkerNotificationService con IDs fijos y onlyAlertOnce.
+// Usa IDs fijos por visita y onlyAlertOnce.
 
 import 'dart:io';
 

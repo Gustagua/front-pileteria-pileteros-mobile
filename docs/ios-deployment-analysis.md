@@ -1,8 +1,10 @@
 # Análisis de Problemas de Deployment iOS - GPG Mobile
 
-**Fecha**: 2026-03-31  
-**Aplicación**: GPG Mobile (apps/pileteria/gpg-mobile)  
+**Fecha del análisis**: 2026-03-31  
+**Aplicación**: GPG Mobile (hoy `front-pileteria-pileteros-mobile`; el análisis es de cuando estaba en el monorepo, en `apps/pileteria/gpg-mobile`)  
 **Síntoma**: Pantalla negra al iniciar en iOS (funciona en Android)
+
+> **Análisis puntual, con un estado actualizado al final.** Describe el diagnóstico de marzo y los arreglos de entonces; los cinco siguen en el código. Lo que cambió después (modos de fondo, Workmanager, la subida fuera de la app) está en «Estado hoy».
 
 ## Problemas Identificados y Soluciones
 
@@ -105,6 +107,15 @@ git push origin claude/analyze-ios-deploy-issues
 ```
 
 ---
+
+## Estado hoy (diciembre de 2026)
+
+- **`Info.plist`** declara solo `remote-notification` en `UIBackgroundModes`, más los tres permisos de cámara y fotos. Se quitaron `fetch` y `processing` y los identificadores `BGTaskSchedulerPermittedIdentifiers` (`com.gustagua.gpg.*`): la app ya no usa Workmanager ni tareas de fondo del sistema (SYNC-40, [`sin-cola-vieja.md`](sin-cola-vieja.md)). `AppDelegate.swift` no registra tareas ni pide `setMinimumBackgroundFetchInterval`; solo inicializa Firebase si existe `GoogleService-Info.plist` y sigue en modo degradado si no.
+- **La subida con la app cerrada no existe en iOS.** La cola corre con la app abierta; al salir, iOS da solo la prórroga corta de `beginBackgroundTask` y la app avisa «quedan N fotos» ([`prorroga-ios.md`](prorroga-ios.md), ADR-005: no se hace la fase 2 de iOS salvo que las mediciones de [`observabilidad.md`](observabilidad.md) §9 lo pidan).
+- **Entitlements** (`Runner.entitlements`): `aps-environment` y `keychain-access-groups`, como se creó entonces.
+- **Los `print()`** de `main.dart`, `AppDelegate.swift` y `splash_screen.dart` siguen para poder leer el arranque en la consola de Xcode en un build de release; el resto de la app usa `LoggerPort`.
+- **Build y publicación**: Codemagic, ver [`release-codemagic-stores.md`](release-codemagic-stores.md). El `git push` de una rama de pruebas que sugería la sección «Build TestFlight» ya no es el flujo: el release es por tag `deploy/mobile/gpg-ios@*` y lo corre Cristian.
+- Swift **no se compila en Linux**: lo nativo de iOS se prueba en un iPhone (pruebas pendientes en [`cambio-de-via-reportes.md`](cambio-de-via-reportes.md)).
 
 ## Hipótesis de Causa Raíz
 

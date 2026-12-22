@@ -9,7 +9,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/service_locator.dart';
 import '../../infra/notifications/notification_service.dart';
 import '../../infra/notifications/push_notification_service.dart';
-import '../../infra/notifications/worker_notification_service.dart';
 import '../auth/lus_key_service.dart';
 import '../sync/foreground/app_upload_foreground_service.dart';
 import '../storage/encrypted_hive_service.dart';
@@ -151,11 +150,6 @@ class AppInitializationService {
       await AppUploadForegroundService.instance(
         logger: sl.logger,
       ).stopLeftover();
-      // También inicializar servicio de notificaciones de cola.
-      // El retry handler se registra más tarde, en _startBackgroundServices,
-      // cuando sl.syncRequester ya está vivo (el handler también cubre el
-      // cold-start tap si la app fue lanzada desde la notif).
-      await WorkerNotificationService.initialize();
     } catch (e) {
       // No es crítico, continuar sin notificaciones
       if (_serviceLocatorLoaded) {
@@ -277,9 +271,15 @@ class AppInitializationService {
     });
 
     try {
+      // El SDK guarda la sesión en el almacenamiento seguro y migra la que las
+      // versiones anteriores dejaron en claro (mobile#134).
+      await sl.discardOrphanSdkSession();
       await Supabase.initialize(
         url: EnvironmentConfig.supabaseUrl,
         anonKey: EnvironmentConfig.supabaseAnonKey,
+        authOptions: FlutterAuthClientOptions(
+          localStorage: sl.sdkSessionStorage,
+        ),
       );
       _supabaseLoaded = true;
 
@@ -310,13 +310,11 @@ class AppInitializationService {
   // LUS OPERATIONS
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Provisiona LUS tras primer login remoto exitoso.
+  /// Provisiona LUS tras un login remoto exitoso.
   ///
-  /// Idempotente: no hace nada si ya está provisionado.
+  /// Reemplaza lo que hubiera: el servidor acaba de aceptar [password].
   Future<void> provisionLUS(String password) async {
-    if (_lusProvisioned) return;
-    
-    await LusKeyService().provision(password);
+    await LusKeyService().replace(password);
     _lusProvisioned = true;
     
     sl.logger.info('LUS provisioned', ctx: {'event': 'lus_provisioned'});
@@ -442,19 +440,6 @@ class AppInitializationService {
     //
     // No hay tareas de fondo del sistema (SYNC-40, mobile#44): la subida corre
     // en el motor de sincronización, con la app abierta.
-
-    // Registrar handler de tap-to-retry. Si la app fue lanzada por tap en
-    // notif con payload retry, pide un ciclo al motor ahora mismo
-    // (cold-start tap).
-    try {
-      await WorkerNotificationService.setRetryHandler(
-        () => sl.syncRequester.scheduleImmediateSync(),
-      );
-    } catch (e) {
-      sl.logger.warn('Failed to register notification retry handler', ctx: {
-        'error': e.toString(),
-      });
-    }
 
     // Iniciar sync engine
     try {

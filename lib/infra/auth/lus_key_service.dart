@@ -2,8 +2,11 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart' show Hmac, sha256;
-import 'package:flutter/foundation.dart' show compute, kDebugMode;
+import 'package:flutter/foundation.dart'
+    show compute, kDebugMode, visibleForTesting;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'secure_session_storage.dart' show kAppSecureStorage;
 
 /// LUS (Local Unlock Session) - Desbloqueo local con passphrase.
 ///
@@ -17,11 +20,19 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// 2. Desbloqueo local offline (verificación LUS)
 /// 3. Derivación de clave para cifrar Hive boxes
 class LusKeyService {
-  static final LusKeyService _instance = LusKeyService._internal();
+  static final LusKeyService _instance = LusKeyService.withStorage(
+    kAppSecureStorage,
+  );
   factory LusKeyService() => _instance;
-  LusKeyService._internal();
 
-  static const _storage = FlutterSecureStorage();
+  @visibleForTesting
+  LusKeyService.withStorage(this.storage);
+
+  /// El mismo almacenamiento que la sesión (`kAppSecureStorage`). Con otras
+  /// opciones, en Android no se ven las entradas que la sesión movió a las
+  /// preferencias cifradas (mobile#139).
+  @visibleForTesting
+  final FlutterSecureStorage storage;
   
   // Keys en SecureStorage
   static const _kSalt = 'lus_salt_v1';
@@ -38,7 +49,7 @@ class LusKeyService {
 
   /// Verifica si LUS ya está provisionado (primer login completado).
   Future<bool> isProvisioned() async {
-    final v = await _storage.read(key: _kVerifier);
+    final v = await storage.read(key: _kVerifier);
     return v != null;
   }
 
@@ -48,13 +59,24 @@ class LusKeyService {
   /// Idempotente: si ya está provisionado, no hace nada.
   Future<void> provision(String password) async {
     if (await isProvisioned()) return;
-    
+    await _write(password);
+  }
+
+  /// Reemplaza lo guardado por [password]. Se llama cuando el servidor la acaba
+  /// de aceptar: lo que hubiera puede ser de otra contraseña o de otra cuenta.
+  Future<void> replace(String password) async {
+    await clear();
+    await _write(password);
+  }
+
+  /// El verificador va al final: es lo que marca el LUS como provisionado, así
+  /// una escritura que falla a mitad no deja datos a medias en uso.
+  Future<void> _write(String password) async {
     final salt = _randomBytes(_saltLen);
     final hash = await _derive(password, salt);
 
-    await _storage.write(key: _kSalt, value: base64UrlEncode(salt));
-    await _storage.write(key: _kVerifier, value: base64UrlEncode(hash));
-    await _storage.write(
+    await storage.write(key: _kSalt, value: base64UrlEncode(salt));
+    await storage.write(
       key: _kParams,
       value: jsonEncode({
         'alg': 'PBKDF2-HMAC-SHA256',
@@ -65,7 +87,8 @@ class LusKeyService {
 
     // Derivar clave de cifrado con HKDF
     final encKey = _hkdf(hash, utf8.encode('GPG-HIVE-v1'));
-    await _storage.write(key: _kEncKey, value: base64UrlEncode(encKey));
+    await storage.write(key: _kEncKey, value: base64UrlEncode(encKey));
+    await storage.write(key: _kVerifier, value: base64UrlEncode(hash));
   }
 
   /// Verifica la contraseña contra el hash almacenado.
@@ -73,8 +96,8 @@ class LusKeyService {
   /// Retorna true si la contraseña es correcta.
   /// Usado para desbloqueo offline.
   Future<bool> verify(String password) async {
-    final saltB64 = await _storage.read(key: _kSalt);
-    final verifierB64 = await _storage.read(key: _kVerifier);
+    final saltB64 = await storage.read(key: _kSalt);
+    final verifierB64 = await storage.read(key: _kVerifier);
     if (saltB64 == null || verifierB64 == null) return false;
     
     final salt = base64Url.decode(saltB64);
@@ -93,14 +116,14 @@ class LusKeyService {
     if (!ok) throw Exception('Contraseña inválida');
 
     // Intentar obtener clave cacheada
-    final encKeyB64 = await _storage.read(key: _kEncKey);
+    final encKeyB64 = await storage.read(key: _kEncKey);
     if (encKeyB64 != null) return base64Url.decode(encKeyB64);
 
     // Re-derivar si no está cacheada
-    final salt = base64Url.decode((await _storage.read(key: _kSalt))!);
+    final salt = base64Url.decode((await storage.read(key: _kSalt))!);
     final hash = await _derive(password, salt);
     final encKey = _hkdf(hash, utf8.encode('GPG-HIVE-v1'));
-    await _storage.write(key: _kEncKey, value: base64UrlEncode(encKey));
+    await storage.write(key: _kEncKey, value: base64UrlEncode(encKey));
     
     return encKey;
   }
@@ -119,27 +142,32 @@ class LusKeyService {
     final salt = _randomBytes(_saltLen);
     final hash = await _derive(newPassword, salt);
     
-    await _storage.write(key: _kSalt, value: base64UrlEncode(salt));
-    await _storage.write(key: _kVerifier, value: base64UrlEncode(hash));
+    await storage.write(key: _kSalt, value: base64UrlEncode(salt));
+    await storage.write(key: _kVerifier, value: base64UrlEncode(hash));
     
     final encKey = _hkdf(hash, utf8.encode('GPG-HIVE-v1'));
-    await _storage.write(key: _kEncKey, value: base64UrlEncode(encKey));
+    await storage.write(key: _kEncKey, value: base64UrlEncode(encKey));
   }
 
   /// Limpia todos los datos LUS (logout completo).
   Future<void> clear() async {
-    await _storage.delete(key: _kSalt);
-    await _storage.delete(key: _kVerifier);
-    await _storage.delete(key: _kParams);
-    await _storage.delete(key: _kEncKey);
+    // El verificador primero: si algo falla después, ya no queda provisionado.
+    for (final key in const [_kVerifier, _kSalt, _kParams, _kEncKey]) {
+      // En iOS el borrado filtra por accesibilidad y las versiones anteriores
+      // guardaban con otra: sin filtro se borran todas.
+      await storage.delete(
+        key: key,
+        iOptions: const IOSOptions(accessibility: null),
+      );
+    }
   }
 
   // ===== Helpers para uso en isolates (sin plugins) =====
 
   /// Lee parámetros de derivación para uso en isolate.
   Future<LusDerivationParams> readDerivationParams() async {
-    final saltB64 = await _storage.read(key: _kSalt);
-    final verifierB64 = await _storage.read(key: _kVerifier);
+    final saltB64 = await storage.read(key: _kSalt);
+    final verifierB64 = await storage.read(key: _kVerifier);
     if (saltB64 == null || verifierB64 == null) {
       throw StateError('LUS no provisionado');
     }
@@ -153,7 +181,7 @@ class LusKeyService {
 
   /// Intenta leer la clave de cifrado cacheada.
   Future<List<int>?> tryGetCachedEncKey() async {
-    final encKeyB64 = await _storage.read(key: _kEncKey);
+    final encKeyB64 = await storage.read(key: _kEncKey);
     return encKeyB64 != null ? base64Url.decode(encKeyB64) : null;
   }
 

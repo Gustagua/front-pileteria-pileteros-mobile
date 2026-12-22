@@ -3,9 +3,9 @@
 // Servicio centralizado para manejar borradores de reportes.
 // Basado en el patrón del sistema legacy que funciona correctamente.
 
+import 'package:gustagua_core/gustagua_core.dart' show ConsoleLogger;
 import 'package:hive_ce/hive.dart';
 
-import '../../infra/logging/console_logger.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
 
 /// Estado del reporte para UI (similar al legacy).

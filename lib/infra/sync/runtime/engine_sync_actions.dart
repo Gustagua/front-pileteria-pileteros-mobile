@@ -20,12 +20,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 
 import '../../../domain/services/photo_capture_service.dart';
 import '../../../data/services/sync_job_exporter.dart';
 import '../../../presentation/features/sync/sync_actions.dart';
-import '../../logging/logger_port.dart';
 import '../adapters/photo_job_payload.dart';
 import '../adapters/sign_upload_client.dart';
 import '../jobs/report_job_enqueuer.dart' show photoJobId;

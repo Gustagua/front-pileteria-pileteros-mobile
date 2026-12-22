@@ -1,201 +1,68 @@
-# Configuración Cloudflare R2 - GPG Mobile
+# Fotos y Cloudflare R2 - GPG Mobile
 
-## Visión General
+Las fotos de los reportes terminan en Cloudflare R2, pero **la app no conoce R2**: solo habla con Supabase (ADR-009 de `docs-organizacion`, «R2 detrás de Supabase»; ADR-002, solo la clave pública en el cliente). Las credenciales, el bucket, el dominio público y el límite por hora son del servidor. Este documento cuenta lo que hace el teléfono; lo del servidor está en `backend-supabase:docs/sign-upload-v3.md` y el contrato en `docs/contrato-sync.md` §4 de `docs-organizacion`.
 
-GPG Mobile sube imágenes de reportes a Cloudflare R2 usando URLs firmadas.
-Las credenciales de R2 **NUNCA** salen del servidor.
+## Qué hace el teléfono
 
-### Comportamiento por entorno
-
-- **develop (local)**: usa Supabase Storage local.
-- **debug / production**: usa Cloudflare R2 (Edge Function `sign-upload`).
+El subidor de fotos del motor de sincronización ([`subidor-de-fotos.md`](subidor-de-fotos.md), `PhotoUploadTransport`) sube cada foto en tres pasos contra la Edge Function `sign-upload` **versión 3** (la única que existe: las versiones 1 y 2 se retiraron en backend-supabase#43):
 
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                         FLUJO DE UPLOAD                                  │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│   GPG Mobile                    Edge Function                  R2        │
-│       │                              │                          │        │
-│       │  1. POST /sign-upload        │                          │        │
-│       │  {files: ['img.jpg']}        │                          │        │
-│       │─────────────────────────────>│                          │        │
-│       │                              │                          │        │
-│       │                              │ (genera firma SigV4)     │        │
-│       │                              │                          │        │
-│       │  2. {uploadUrl, headers}     │                          │        │
-│       │<─────────────────────────────│                          │        │
-│       │                              │                          │        │
-│       │  3. PUT uploadUrl            │                          │        │
-│       │     + headers firmados       │                          │        │
-│       │     + body: imagen           │                          │        │
-│       │─────────────────────────────────────────────────────────>│       │
-│       │                              │                          │        │
-│       │  4. 200 OK                   │                          │        │
-│       │<─────────────────────────────────────────────────────────│       │
-│       │                              │                          │        │
-│       │  5. Guardar publicUrl        │                          │        │
-│       │     en reporte               │                          │        │
-│                                                                          │
-└─────────────────────────────────────────────────────────────────────────┘
+ Teléfono                         Supabase (sign-upload v3)                  R2
+    │  1. accion: "subir"                  │                                  │
+    │     {foto_id, reporte_local_id,      │                                  │
+    │      bytes, tipo}                    │                                  │
+    │─────────────────────────────────────>│                                  │
+    │  {estado: "subir", url,              │                                  │
+    │   encabezados, vence_en}             │                                  │
+    │<─────────────────────────────────────│   (o estado: "ya_subida")        │
+    │  2. PUT url + encabezados tal cual   │                                  │
+    │     (el archivo, en streaming)       │                                  │
+    │─────────────────────────────────────────────────────────────────────────>│
+    │  3. accion: "confirmar", {foto_id}   │  HEAD: ¿existe y pesa lo declarado?
+    │─────────────────────────────────────>│─────────────────────────────────>│
+    │  {estado: "subida" | "vinculada"}    │                                  │
+    │<─────────────────────────────────────│                                  │
 ```
 
-## Secretos Requeridos
+- La foto queda **hecha al confirmar**, no al terminar el `PUT`. El servidor arma la clave del objeto (`reportes/<usuario>/<reporte_local_id>/<foto_id>.<ext>`; el usuario sale del token): pedir la firma de nuevo da la misma clave, así que reintentar no duplica nada.
+- La dirección es **firmada con encabezados** (`Content-Type`, `Content-Length` y `If-None-Match: *`), que se mandan tal cual en el `PUT`. Vence a los 15 minutos; un 403 en el `PUT` es «firma vencida» y se pide una nueva.
+- **Sin tope de tamaño y sin recomprimir**: las fotos suben a calidad plena (decisión de Cristian, 18/12/2026; ADR-006). El tamaño declarado sí se verifica al confirmar.
+- El teléfono no guarda ninguna URL pública: `submit_reporte_v2` recibe solo los ids de las fotos y el servidor arma las URL al vincularlas.
+- Si no hay R2 configurado o no responde, el servidor contesta `almacenamiento_no_disponible` (503): el trabajo se reintenta. **No hay respaldo en Supabase Storage**, tampoco en desarrollo local: para probar una subida real contra el Supabase local hace falta configurar los secretos `R2_*` en la función (ver el documento del backend).
+- Límite por usuario: 100 firmas nuevas por hora (configurable en el servidor). Al excederlo, 429 con `Retry-After`: el motor frena toda la subida hasta entonces ([`retry-system.md`](retry-system.md)).
 
-Configurar en Supabase (producción):
+## Cómo se clasifican las fallas
 
-```bash
-# Cloudflare Dashboard > R2 > API Tokens
-supabase secrets set R2_ACCOUNT_ID="tu-account-id"
-supabase secrets set R2_ACCESS_KEY_ID="tu-access-key"
-supabase secrets set R2_SECRET_ACCESS_KEY="tu-secret-key"
-supabase secrets set R2_BUCKET="gustagua-reportes"
-supabase secrets set R2_PUBLIC_BASE="https://cdn.gustagua.com"
-supabase secrets set R2_REGION="auto"
-```
+Por código, nunca por texto. La tabla completa está en [`subidor-de-fotos.md`](subidor-de-fotos.md) (`sign_upload_failure_classifier.dart`): `sin_sesion` frena sin contar intento; `limite` frena con `Retry-After`; `tipo_no_permitido`, `valor_fuera_de_rango`, `dato_repetido` y `foto_descartada` dejan la foto **inválida y visible** (nunca se omite en silencio; el piletero puede volver a sacarla o descartarla con constancia); lo demás (`tamano_no_coincide` una vez, `no_encontrada`, 5xx, `almacenamiento_no_disponible`, sin red) se reintenta con espera creciente y sin límite de intentos.
 
-### Opcional: Custom S3 Host
-
-Si hay problemas de TLS regional, se puede usar un proxy:
-
-```bash
-supabase secrets set R2_S3_HOST="s3.tu-dominio.com"
-```
-
-## Crear Bucket en Cloudflare
-
-1. Dashboard de Cloudflare > R2 Object Storage
-2. Create bucket: `gustagua-reportes`
-3. Settings > Public access: Allowed
-4. Crear custom domain o usar el público de R2
-
-## Crear API Token
-
-1. R2 > Manage R2 API Tokens
-2. Create API Token
-3. Permissions: Object Read & Write
-4. Specify bucket: `gustagua-reportes`
-5. Guardar Access Key ID y Secret Access Key
-
-## Estructura de Objetos
-
-Las imágenes se organizan así en R2:
-
-```
-gustagua-reportes/
-├── {userId}/
-│   ├── {reportId}/
-│   │   ├── 1706900000000_img1.jpg
-│   │   ├── 1706900000001_img2.jpg
-│   │   └── ...
-│   └── ...
-└── ...
-```
-
-## Rate Limits
-
-- **50 imágenes por hora** por usuario
-- Implementado en la Edge Function sign-upload
-- Si se excede, retorna 429 Too Many Requests
-
----
-
-## Arquitectura de Repositorios (DI)
-
-El sistema usa **Dependency Injection** para seleccionar la implementación según el entorno:
-
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                    ImageUploadRepository (interface)                     │
-├─────────────────────────────────────────────────────────────────────────┤
-│  Future<Result<ImageUploadResult, ImageUploadFailure>> uploadImage()    │
-│  int get maxFileSizeBytes                                                │
-│  List<String> get allowedFormats                                         │
-└─────────────────────────────────────────────────────────────────────────┘
-                    ▲                              ▲
-                    │                              │
-     ┌──────────────┴──────────────┐    ┌─────────┴──────────────┐
-     │  R2ImageUploadRepository    │    │ SupabaseStorage        │
-     │  (prod / staging)           │    │ ImageUploadRepository  │
-     │                              │    │ (local)                │
-     │  - Llama sign-upload EF     │    │                        │
-     │  - PUT directo a R2         │    │  - Upload directo a    │
-     │  - Max 80 MB                │    │    Supabase Storage    │
-     └─────────────────────────────┘    │  - Max 10 MB           │
-                                         └────────────────────────┘
-                    │                              │
-                    └──────────────┬───────────────┘
-                                   │
-                          ┌────────▼────────┐
-                          │  ImageUploader  │
-                          │  (clasificación │
-                          │   de errores)   │
-                          └─────────────────┘
-```
-
-### Selección de Implementación
-
-```dart
-// En ServiceLocator y BackgroundSyncService
-ImageUploadRepository _createImageUploadRepository() {
-  if (EnvironmentConfig.current == GustaguaEnvironment.local) {
-    return SupabaseStorageImageUploadRepository(...);
-  }
-  return R2ImageUploadRepository(...);
-}
-```
-
-### Clasificación de Errores para la Cola
-
-`ImageUploader` envuelve al repositorio y clasifica errores para que la cola sepa si **reintentar** o **cancelar**:
-
-| Tipo | Acción | Códigos / Condiciones |
-|------|--------|----------------------|
-| **Transitorio** | 🔄 Reintenta | 5xx, 502, 503, 504, 429, 401 (token), 403 con "expired"/"signature", SocketException, TimeoutException |
-| **Definitivo** | ❌ Cancela (hoy; ver nota) | 400, 404, 422, 403 (sin keywords), 413, 415, ImageTooLargeFailure, ImageFormatNotAllowedFailure |
-
-> **Nota**: «definitivo = cancelar/omitir la foto» es la regla superada (20/12/2026). Una foto nunca se omite en silencio: queda inválida y visible y el piletero puede descartarla con constancia. Ver `docs-organizacion` (`docs/decisiones/ADR-006` punto 6, `ADR-007`, `docs/contrato-sync.md`) y [upload-system.md](upload-system.md#41-clasificación-de-errores).
-
----
-
-## Archivos Relevantes
+## Archivos relevantes
 
 | Archivo | Descripción |
-|---------|-------------|
-| `supabase/functions/sign-upload/index.ts` | Edge Function que genera URLs firmadas |
-| `lib/infra/edge_functions/edge_functions_service.dart` | Cliente de Edge Functions |
-| `lib/data/repositories/r2_image_upload_repository.dart` | Implementación R2 (prod/staging) |
-| `lib/data/repositories/supabase_storage_image_upload_repository.dart` | Implementación Storage (local) |
-| `lib/infra/sync/queue_worker/image_uploader.dart` | Wrapper con clasificación de errores |
-| `lib/core/service_locator.dart` | Factory que selecciona implementación |
+|---|---|
+| `lib/infra/sync/adapters/photo_upload_transport.dart` | El transporte de los trabajos `photo`: firmar, `PUT`, confirmar |
+| `lib/infra/sync/adapters/sign_upload_client.dart` | Cliente de `sign-upload` (`subir`, `confirmar`, `descartar`) |
+| `lib/infra/sync/adapters/object_put_client.dart` | `PUT` en streaming con corte si no avanza ningún byte en 30 s |
+| `lib/infra/sync/adapters/sign_upload_failure_classifier.dart` | Códigos de `sign-upload` y del `PUT` → resultado del trabajo |
+| `lib/infra/sync/adapters/photo_job_payload.dart` | Lo que lleva el trabajo (`fotoId`, `reporteLocalId`, ruta relativa, bytes, tipo) |
+| `lib/infra/sync/photo_cleanup/photo_file_sweeper.dart` | Cuándo se borra el archivo del teléfono ([`limpieza-de-fotos.md`](limpieza-de-fotos.md)) |
 
-## Testing Local
+## Ver las fotos (lectura firmada)
 
-Para desarrollo local, la Edge Function requiere los secretos configurados:
+Las fotos son privadas (ADR-009): el detalle de un reporte nunca usa la URL guardada. `ReportPhotoLoader` (`lib/data/services/report_photo_loader.dart`) busca, en orden:
 
-```bash
-# En .env.local de supabase/
-R2_ACCOUNT_ID=...
-R2_ACCESS_KEY_ID=...
-R2_SECRET_ACCESS_KEY=...
-R2_BUCKET=gustagua-reportes-dev
-R2_PUBLIC_BASE=https://dev-cdn.gustagua.com
-```
+1. el archivo que sigue en el teléfono (por `foto_id`, en los trabajos de envío);
+2. la copia en caché, con el **id de la foto** como clave (así una foto ya vista se ve sin conexión);
+3. el link firmado que da la Edge Function `sign-read` (`backend-supabase:docs/sign-read.md`), que se renueva al vencer.
 
-## Troubleshooting
+Si no se puede, el aviso depende del motivo: sesión vencida (401), foto no disponible para el usuario (403) o falla de red o del servidor (la única con «Reintentar»). Una descarga sin avance por 30 s se corta en `StallTimeoutFileService`, así el reintento vuelve a pedir. Las archivadas no piden nada; una foto pendiente que no está en el teléfono y las descartadas se avisan debajo de la galería, igual que las que se ven desde el teléfono porque todavía no se enviaron (`pantalla-sincronizacion.md`).
 
-### Error 403 Forbidden en PUT
+## Las fotos viejas
 
-- Verificar que la firma no expiró (URLs válidas por ~15 min)
-- Revisar que el Content-Type del PUT coincida con el firmado
-- Verificar permisos del API Token en Cloudflare
+El servidor puede archivar o reducir las fotos de más de 90 días (ADR-009; retención y borrado son decisión de Cristian). La app lo ve como una foto «archivada» en el detalle de un reporte, sin red ni zoom (`ReportImageGallery`, #74). No cambia nada de la subida.
 
-### Error 500 en sign-upload
+## Troubleshooting (lado teléfono)
 
-- Revisar logs de la Edge Function
-- Verificar que todos los secretos R2_* estén configurados
-
-### Imágenes no aparecen públicamente
-
-- Verificar que el bucket tiene public access habilitado
-- Revisar la configuración del custom domain
+- **Una foto queda «inválida»**: mirar el motivo en la pantalla «Sincronización» ([`pantalla-sincronizacion.md`](pantalla-sincronizacion.md)); `archivo_no_encontrado` o `archivo_vacio` significa que el archivo local ya no está.
+- **Todas las fotos esperan**: puede ser «Subir fotos solo con Wi-Fi» ([`fotos-solo-wifi.md`](fotos-solo-wifi.md)) o un 429 en curso (la pantalla dice cuánto falta).
+- **`almacenamiento_no_disponible` en desarrollo**: faltan los secretos `R2_*` en la Edge Function; es del backend (`backend-supabase:docs/sign-upload-v3.md`).
+- Los secretos de R2, la creación del bucket y los tokens **nunca** van en este repo ni en la app (el repo es público).

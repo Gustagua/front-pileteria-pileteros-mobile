@@ -7,17 +7,16 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/sync/adapters/photo_job_payload.dart';
 import 'package:gpg/infra/sync/jobs/report_housekeeping_task.dart';
 import 'package:gpg/infra/sync/jobs/report_job_enqueuer.dart';
 import 'package:gpg/infra/sync/jobs/report_markers.dart';
 import 'package:gpg/infra/sync/jobs/report_reconciler.dart';
 import 'package:gpg/infra/sync/photo_cleanup/photo_file_sweeper.dart';
+import 'package:gustagua_core/gustagua_core.dart' show NullLogger;
 import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 import 'package:sync_engine/testing.dart';
-
 
 const _user = 'piletero-1';
 
