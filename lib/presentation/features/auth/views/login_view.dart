@@ -7,14 +7,21 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../application/usecases/auth/resolve_login_use_case.dart';
 import '../../../../core/service_locator.dart';
+import '../../../../domain/core/result.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
 import '../../../../infra/auth/lus_key_service.dart';
+
+/// HU-M-02.
+const _wrongPasswordMessage =
+    'Contraseña incorrecta.\nUsa la misma contraseña que configuraste en tu primer acceso.';
 
 /// Pantalla de login para pileteros con flujo LUS/RAS.
 ///
 /// Flujo:
-/// - **Primer login (sin LUS provisionado)**: Requiere conexión.
+/// - **Contra el servidor** (sin LUS provisionado, o la contraseña no coincide y
+///   hay conexión): requiere conexión.
 ///   1. Login remoto Supabase Auth
 ///   2. Provisionar LUS con la misma contraseña
 ///   3. Navegar a Home
@@ -79,7 +86,8 @@ class _LoginViewState extends State<LoginView> {
   }
 
   Future<void> _handleLogin() async {
-    if (!_formKey.currentState!.validate()) return;
+    // El teclado puede volver a enviar mientras hay un ingreso en curso.
+    if (_isLoading || !_formKey.currentState!.validate()) return;
 
     setState(() {
       _isLoading = true;
@@ -90,12 +98,26 @@ class _LoginViewState extends State<LoginView> {
     final password = _passwordController.text;
 
     try {
-      if (!_lusProvisioned) {
-        // ========== CASO 1: Primer login (requiere conexión) ==========
-        await _handleFirstLogin(email, password);
-      } else {
-        // ========== CASO 2: Login posterior (offline-first) ==========
-        await _handleOfflineFirstLogin(email, password);
+      final route = await ResolveLoginUseCase(
+        isProvisioned: _lusProvisioned,
+        verify: LusKeyService().verify,
+        isOffline: _isOffline,
+      )(password);
+
+      switch (route) {
+        case LoginRoute.online:
+          // ========== Contra el servidor (requiere conexión) ==========
+          await _handleOnlineLogin(
+            email,
+            password,
+            // Con datos guardados se llega acá porque no coincidieron.
+            isMismatch: _lusProvisioned,
+          );
+        case LoginRoute.local:
+          // ========== Con los datos del teléfono (offline-first) ==========
+          await _handleLocalLogin(email, password);
+        case LoginRoute.wrongPassword:
+          _showError(_wrongPasswordMessage);
       }
     } on AuthException catch (e) {
       _showError(_parseAuthError(e));
@@ -111,17 +133,24 @@ class _LoginViewState extends State<LoginView> {
     }
   }
 
-  /// Primer login: requiere conexión para verificar con Supabase.
-  Future<void> _handleFirstLogin(String email, String password) async {
+  Future<bool> _isOffline() async {
+    final connectivity = await Connectivity().checkConnectivity();
+    return connectivity.contains(ConnectivityResult.none);
+  }
+
+  /// Ingreso contra Supabase: requiere conexión. [isMismatch]: la contraseña no
+  /// coincidió con los datos de desbloqueo.
+  Future<void> _handleOnlineLogin(
+    String email,
+    String password, {
+    required bool isMismatch,
+  }) async {
     // En debug/local, saltamos check de conectividad porque puede dar falsos negativos
     // En producción el check es útil para UX
     final skipConnectivityCheck = EnvironmentConfig.isDebug;
     
     if (!skipConnectivityCheck) {
-      final connectivity = await Connectivity().checkConnectivity();
-      final isOffline = connectivity.contains(ConnectivityResult.none);
-
-      if (isOffline) {
+      if (await _isOffline()) {
         _showError(
           'Primera vez requiere conexión a internet. '
           'Conéctate y vuelve a intentar.',
@@ -137,7 +166,12 @@ class _LoginViewState extends State<LoginView> {
     );
 
     if (result.isFailure) {
-      _showError(result.error.message);
+      // Sin respuesta del servidor, lo guardado es lo único que hay para decir.
+      _showError(
+        isMismatch && result.error is NetworkFailure
+            ? _wrongPasswordMessage
+            : result.error.message,
+      );
       return;
     }
 
@@ -163,16 +197,8 @@ class _LoginViewState extends State<LoginView> {
     await _goHome();
   }
 
-  /// Login posterior: verificación local primero (offline-first).
-  Future<void> _handleOfflineFirstLogin(String email, String password) async {
-    // Verificar contraseña localmente con LUS
-    final lusOk = await LusKeyService().verify(password);
-
-    if (!lusOk) {
-      _showError('Contraseña incorrecta.\nUsa la misma contraseña que configuraste en tu primer acceso.');
-      return;
-    }
-
+  /// La contraseña ya coincidió con el LUS (offline-first).
+  Future<void> _handleLocalLogin(String email, String password) async {
     // Guardar email
     await _saveEmail(email);
 

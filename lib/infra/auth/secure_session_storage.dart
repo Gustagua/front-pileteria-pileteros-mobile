@@ -8,8 +8,9 @@ import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// El almacenamiento seguro de la app, para la sesión del SDK y la copia de la
-/// app. En iOS `first_unlock` deja leerlo con el teléfono bloqueado (después del
+/// El almacenamiento seguro de la app, para la sesión del SDK, la copia de la
+/// app y el desbloqueo sin conexión (`LusKeyService`). No crear otro con otras
+/// opciones: en Android una llamada cifrada mueve las entradas de todos. En iOS `first_unlock` deja leerlo con el teléfono bloqueado (después del
 /// primer desbloqueo), que es lo que necesita el envío en segundo plano.
 const kAppSecureStorage = FlutterSecureStorage(
   aOptions: AndroidOptions(encryptedSharedPreferences: true),

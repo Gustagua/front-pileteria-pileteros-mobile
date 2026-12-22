@@ -341,6 +341,11 @@ class AuthRepositoryImpl implements AuthRepository {
         'code': e.code,
         'message': e.message,
       });
+      // Sin respuesta del servidor (el SDK envuelve la falla de red en una
+      // AuthException) no es un rechazo de las credenciales.
+      if (isNetworkAuthFailure(e)) {
+        return Result.failure(NetworkFailure(message: _parseAuthError(e)));
+      }
       return Result.failure(AuthFailure(
         message: _parseAuthError(e),
         code: e.code,
@@ -349,6 +354,9 @@ class AuthRepositoryImpl implements AuthRepository {
       _logger.error('signInWithEmail: error inesperado', ctx: {
         'error': e.toString(),
       });
+      if (isNetworkAuthFailure(e)) {
+        return Result.failure(NetworkFailure(message: _parseGenericError(e)));
+      }
       return Result.failure(AuthFailure(message: _parseGenericError(e)));
     }
   }
