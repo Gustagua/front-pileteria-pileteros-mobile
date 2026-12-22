@@ -381,6 +381,38 @@ void main() {
   });
 
   group('accesibilidad', () {
+    for (final oscuro in [false, true]) {
+      for (final titulo in [
+        'Atrasadas',
+        'Programadas para hoy',
+        'Opcionales',
+      ]) {
+        // Los encabezados de grupo usan el color del estado (código previo al
+        // PR). Se mide el texto contra la tarjeta.
+        final falla =
+            !oscuro &&
+            (titulo == 'Atrasadas' || titulo == 'Programadas para hoy');
+        testWidgets(
+          '${falla ? 'QA #54: ' : ''}contraste del encabezado «$titulo», tema ${oscuro ? 'oscuro' : 'claro'}: al menos 4,5:1',
+          (tester) async {
+            await _bombear(tester, _escenarioCompleto(), oscuro: oscuro);
+            final texto = tester.widget<Text>(find.text(titulo));
+            final tarjeta = Theme.of(
+              tester.element(find.byType(TareasCard)),
+            ).colorScheme.surfaceContainerLow;
+            final ratio = _contraste(texto.style!.color!, tarjeta);
+            expect(
+              ratio,
+              greaterThanOrEqualTo(4.5),
+              reason: '${texto.style!.color} sobre $tarjeta = $ratio',
+            );
+          },
+          skip:
+              falla, // QA #54: encabezados de grupo en tema claro: «Atrasadas» 3,3:1 y «Programadas para hoy» 2,5:1 (código previo al PR)
+        );
+      }
+    }
+
     testWidgets(
       'el lector de pantalla lee nombre, estado y frecuencia juntos',
       (tester) async {
