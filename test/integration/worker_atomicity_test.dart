@@ -315,7 +315,10 @@ void main() {
     draftsBox =
         await Hive.openBox<ReportDraftModel>('test_drafts_atom_$timestamp');
     queueBox = await Hive.openBox<QueueItemModel>('test_queue_atom_$timestamp');
-    draftService = ReportDraftService(draftsBox: draftsBox);
+    draftService = ReportDraftService(
+      draftsBox: draftsBox,
+      currentUserId: () => 'test-user',
+    );
     queueDataSource = QueueLocalDataSourceImpl(queueBox: queueBox);
   });
 

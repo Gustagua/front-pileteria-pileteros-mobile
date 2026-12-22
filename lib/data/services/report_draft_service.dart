@@ -42,12 +42,62 @@ enum ReportState {
 /// - Estados claros: notStarted, inProgress, completed, submitted
 /// - Auto-limpieza de drafts antiguos
 /// - Estadísticas por cuenta
+/// - Cada borrador tiene dueño: el usuario que lo creó. Todo lo que este
+///   servicio lee, edita o borra es solo del usuario con sesión iniciada
+///   (mobile#102). Sin sesión no hay borradores a la vista.
 class ReportDraftService {
-  ReportDraftService({required Box<ReportDraftModel> draftsBox})
-      : _box = draftsBox;
+  ReportDraftService({
+    required Box<ReportDraftModel> draftsBox,
+    required String? Function() currentUserId,
+  })  : _box = draftsBox,
+        _currentUserId = currentUserId;
 
   final _logger = ConsoleLogger(tag: 'DraftService');
   final Box<ReportDraftModel> _box;
+  final String? Function() _currentUserId;
+
+  /// Usuario con sesión iniciada, o `null` si no hay.
+  String? get _owner {
+    final id = _currentUserId();
+    return (id == null || id.isEmpty) ? null : id;
+  }
+
+  /// Si el borrador es del usuario con sesión iniciada.
+  bool _isOwn(ReportDraftModel draft) {
+    final owner = _owner;
+    return owner != null && draft.ownerId == owner;
+  }
+
+  /// Asigna al usuario con sesión iniciada los borradores que no tienen dueño
+  /// (los de antes de esta versión). Los de otro usuario no se tocan. Es seguro
+  /// repetirla. Devuelve cuántos asignó.
+  Future<int> adoptUnowned() async {
+    final owner = _owner;
+    if (owner == null) return 0;
+    var adopted = 0;
+    for (final key in _box.keys.toList()) {
+      final ReportDraftModel? draft;
+      try {
+        draft = _box.get(key);
+      } catch (_) {
+        continue; // Dañado: lo trata cleanupCorruptedDrafts.
+      }
+      if (draft == null || draft.ownerId != null) continue;
+      await _box.put(
+        key,
+        draft.copyWith(ownerId: owner, updatedAt: draft.updatedAt),
+      );
+      adopted++;
+    }
+    if (adopted > 0) {
+      await _box.flush();
+      _logger.info('Borradores sin dueño asignados al usuario', ctx: {
+        'event': 'drafts_adopted',
+        'count': adopted,
+      });
+    }
+    return adopted;
+  }
 
   /// Genera la key única para un draft: "piscinaId_timestamp"
   /// 
@@ -80,6 +130,10 @@ class ReportDraftService {
 
   /// Guarda o actualiza un borrador (bajo nivel).
   Future<void> saveDraftModel(ReportDraftModel draft) async {
+    final existing = _box.get(draft.localId);
+    if (existing != null && !_isOwn(existing)) {
+      throw StateError('El borrador ${draft.localId} es de otro usuario');
+    }
     await _box.put(draft.localId, draft);
   }
 
@@ -112,6 +166,7 @@ class ReportDraftService {
       try {
         final draft = _box.get(key);
         if (draft == null) continue;
+        if (!_isOwn(draft)) continue;
         
         // Ignorar drafts ya enviados si se solicita
         // 'complete' y 'submitted' se tratan como encolados para subir
@@ -133,7 +188,8 @@ class ReportDraftService {
   /// Obtiene un draft específico por su localId (key completa).
   ReportDraftModel? getDraftByKey(String localId) {
     try {
-      return _box.get(localId);
+      final draft = _box.get(localId);
+      return draft != null && _isOwn(draft) ? draft : null;
     } catch (e) {
       _box.delete(localId);
       return null;
@@ -165,6 +221,7 @@ class ReportDraftService {
       status: DraftStatus.empty,
       createdAt: now,
       updatedAt: now,
+      ownerId: _owner,
     );
     
     return newDraft;
@@ -186,6 +243,11 @@ class ReportDraftService {
     int? estadoPiscina,
     List<String>? fotosPaths,
   }) async {
+    final owner = _owner;
+    if (owner == null) {
+      throw StateError('No se puede guardar un borrador sin sesión iniciada');
+    }
+
     // Buscar draft existente activo de hoy, o crear key nueva
     final existing = getDraft(piscinaId);
     final key = existing?.localId ?? generateDraftKey(piscinaId);
@@ -233,6 +295,7 @@ class ReportDraftService {
         status: DraftStatus.inProgress,
         createdAt: now,
         updatedAt: now,
+        ownerId: owner,
       );
       _logger.debug('Created new draft', ctx: {
         'mediciones': draft.mediciones.length,
@@ -249,6 +312,14 @@ class ReportDraftService {
   /// Elimina un borrador.
   Future<void> deleteDraft(String draftId) async {
     _logger.debug('deleteDraft', ctx: {'draftId': draftId});
+    final draft = _box.get(draftId);
+    if (draft != null && !_isOwn(draft)) {
+      _logger.warn('No se borra un borrador de otro usuario', ctx: {
+        'event': 'draft_delete_not_owner',
+        'draftId': draftId,
+      });
+      return;
+    }
     final exists = _box.containsKey(draftId);
     _logger.debug('Key status', ctx: {'existsBefore': exists});
     await _box.delete(draftId);
@@ -277,17 +348,9 @@ class ReportDraftService {
       'totalDraftsInBox': _box.length,
     });
     
-    // Listar todos los drafts para debugging
-    for (final draft in _box.values) {
-      _logger.debug('Draft found', ctx: {
-        'localId': draft.localId,
-        'cuentaId': draft.cuentaId,
-        'status': draft.status.toString(),
-      });
-    }
-    
     return _box.values
         .where((draft) => 
+            _isOwn(draft) &&
             draft.cuentaId == cuentaId && 
             _isKeyFromToday(draft.localId))
         .toList()
@@ -313,7 +376,7 @@ class ReportDraftService {
   /// Obtiene estadísticas globales de todos los drafts de hoy.
   Map<String, int> getAllStats() {
     final todayDrafts = _box.values
-        .where((draft) => _isKeyFromToday(draft.localId))
+        .where((draft) => _isOwn(draft) && _isKeyFromToday(draft.localId))
         .toList();
     
     return {
@@ -468,14 +531,14 @@ class ReportDraftService {
   // DEBUGGING Y MANTENIMIENTO
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Obtiene todos los drafts (para debugging).
+  /// Obtiene todos los drafts del usuario (para debugging).
   /// Ignora drafts corruptos.
   List<ReportDraftModel> getAllDrafts() {
     final drafts = <ReportDraftModel>[];
     for (final key in _box.keys) {
       try {
         final draft = _box.get(key);
-        if (draft != null) {
+        if (draft != null && _isOwn(draft)) {
           drafts.add(draft);
         }
       } catch (e) {

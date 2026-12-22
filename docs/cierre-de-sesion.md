@@ -17,6 +17,10 @@ Cubre D-11 (worker token), D-13 (cerrar sesión no limpia nada) y D-30 (sesión 
 
 Se vuelve a mirar al confirmar: si entró algo mientras tanto, se bloquea. `SignOutController` deja un solo pedido a la vez (doble toque) y siempre vuelve a habilitar el botón.
 
+## Los borradores no se borran al cerrar sesión
+
+Cada borrador tiene dueño y solo lo ve quien lo creó: ver `borradores-con-dueno.md` (mobile#102). Cerrar sesión no toca los borradores (no bloquean el cierre ni se limpian); los vuelve a ver el mismo usuario al entrar.
+
 ## Dueño por trabajo (T-13)
 
 Cada trabajo del motor nuevo guarda su `ownerId` y solo se envía con la sesión de ese usuario; los de otro quedan apartados, sin enviar ni borrar (`packages/sync_engine/test/engine/duenio_test.dart`). La cola vieja de reportes no tenía dueño: desde el cambio de vía (#42) los reportes y sus fotos son trabajos del motor, cada uno con su dueño, y la cola vieja ya no se lee al cerrar sesión (pendiente P4, cerrada).

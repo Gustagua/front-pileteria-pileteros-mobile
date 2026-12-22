@@ -156,6 +156,18 @@ class JobQueueRepository implements QueueRepository {
         );
       }
 
+      // Nunca se envía nada a nombre de otro usuario (mobile#102): un borrador
+      // con dueño distinto del de la sesión se trata como si no existiera.
+      if (draft.ownerId != null && draft.ownerId != owner) {
+        _logger.warn(
+          'Se pidió enviar un borrador de otro usuario',
+          ctx: {'event': 'report_enqueue_not_owner', 'reporteId': reporteId},
+        );
+        return Result.failure(
+          NotFoundFailure(message: 'Draft no encontrado: $reporteId'),
+        );
+      }
+
       final result = await _enqueuer.enqueue(
         draft,
         ownerId: owner,

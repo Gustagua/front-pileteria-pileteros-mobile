@@ -40,7 +40,10 @@ void main() {
   setUp(() async {
     // Crear box fresco para cada test
     mockBox = await Hive.openBox<ReportDraftModel>('test_drafts_${DateTime.now().millisecondsSinceEpoch}');
-    service = ReportDraftService(draftsBox: mockBox);
+    service = ReportDraftService(
+      draftsBox: mockBox,
+      currentUserId: () => 'piletero-1',
+    );
   });
 
   tearDown(() async {
@@ -545,6 +548,7 @@ void main() {
           fotosPaths: const [],
           createdAt: now,
           updatedAt: now,
+          ownerId: 'piletero-1',
         ),
       );
       await mockBox.put(
@@ -561,6 +565,7 @@ void main() {
           fotosPaths: const [],
           createdAt: now,
           updatedAt: now,
+          ownerId: 'piletero-1',
         ),
       );
       await mockBox.put(
@@ -577,6 +582,7 @@ void main() {
           fotosPaths: const [],
           createdAt: now,
           updatedAt: now,
+          ownerId: 'piletero-1',
         ),
       );
 
