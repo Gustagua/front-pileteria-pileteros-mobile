@@ -10,7 +10,7 @@ Qué deja la app para saber qué le pasa en el teléfono de un piletero: logs, r
 
 ### `LoggerPort`
 
-`lib/infra/logging/logger_port.dart`: la app nunca usa `print` (el análisis lo corta, ver [`lint-baseline.md`](lint-baseline.md)).
+El puerto, `ConsoleLogger` y `NullLogger` vienen de `gustagua_core` (`lib-core`, `lib/src/logging/`): la app no tiene copias propias. En `lib/infra/logging/` quedan solo `PersistentLogger`, `CrashReportingLogger` y `LogEntry`. La app nunca usa `print` (el análisis lo corta, ver [`lint-baseline.md`](lint-baseline.md)).
 
 ```dart
 abstract interface class LoggerPort {
@@ -87,7 +87,7 @@ Arranque en frío p95 < 3 s, tema estable < 1,5 s y las demás metas de [`requis
 ### Qué hace la app
 
 - `lib/infra/crash_reporting/`: puerto `CrashReporter` (el resto de la app no conoce Sentry), `SentryCrashReporter` (SDK `sentry_flutter`), `CrashReportingConfig` (DSN y entorno) y `CrashScrubber` (limpieza de datos personales).
-- `lib/infra/logging/crash_reporting_logger.dart`: decorador de `LoggerPort`. **Cada `logger.error(...)` sale a Sentry**, con su contexto estructurado (`ctx`). Los demás niveles solo se delegan. Se arma en `ServiceLocator` envolviendo al `PersistentLogger`. (`logging/logger.dart`, con `DevelopmentLogger`, no lo usa nadie: el puerto vivo es `logger_port.dart`.)
+- `lib/infra/logging/crash_reporting_logger.dart`: decorador de `LoggerPort`. **Cada `logger.error(...)` sale a Sentry**, con su contexto estructurado (`ctx`). Los demás niveles solo se delegan. Se arma en `ServiceLocator` envolviendo al `PersistentLogger`.
 - Errores no capturados de Flutter (`FlutterError.onError`), de la zona y de `PlatformDispatcher.onError`, y caídas nativas (Android e iOS): los engancha el SDK en `main()`.
 - Cada evento lleva **entorno** (`local`/`staging`/`production`, el de `GUSTAGUA_ENV`), **versión de la app** (`gpg@x.y.z+build`, la arma el SDK desde el paquete instalado) y **sistema operativo y modelo**.
 - **Usuario**: solo el ID real de la cuenta (`identifyUser` al ingresar o abrir con sesión; `clearUser` al cerrar sesión).

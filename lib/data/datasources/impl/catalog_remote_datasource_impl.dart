@@ -1,6 +1,5 @@
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../../infra/logging/logger_port.dart';
 import '../catalog_changes_page.dart';
 import '../catalog_datasource.dart';
 

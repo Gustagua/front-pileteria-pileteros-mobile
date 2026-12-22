@@ -18,10 +18,10 @@ import 'package:gpg/domain/core/result.dart';
 import 'package:gpg/domain/repositories/auth_repository.dart';
 import 'package:gpg/domain/services/pending_uploads.dart';
 import 'package:gpg/domain/services/push_token_unregistrar.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/presentation/features/settings/sign_out_texts.dart';
 import 'package:gpg/presentation/features/settings/viewmodels/sign_out_controller.dart';
 import 'package:gpg/presentation/features/settings/widgets/sign_out_dialogs.dart';
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort;
 import 'package:gustagua_ui/gustagua_ui.dart';
 
 class _Auth extends Fake implements AuthRepository {

@@ -7,7 +7,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/catalog_repository.dart';
-import '../../infra/logging/logger_port.dart';
 import '../datasources/catalog_changes_page.dart';
 import '../datasources/catalog_datasource.dart';
 

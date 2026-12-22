@@ -1,5 +1,6 @@
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort;
+
 import '../crash_reporting/crash_reporter.dart';
-import 'logger_port.dart';
 
 /// Decorador de [LoggerPort] que manda a [CrashReporter] cada `error(...)`
 /// (G-19). Todo el resto de los niveles solo se delega.

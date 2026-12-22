@@ -2,7 +2,6 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_ce/hive.dart';
 
-import '../../../infra/logging/logger_port.dart';
 import '../../../infra/storage/adapters/adapters.dart';
 import '../auth_datasource.dart';
 

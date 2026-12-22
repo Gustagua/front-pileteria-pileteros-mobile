@@ -12,7 +12,6 @@ import '../../../../domain/repositories/report_repository.dart';
 import '../../../../domain/services/photo_capture_service.dart';
 import '../../../../domain/services/task_scheduling_service.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
-import '../../../../infra/logging/console_logger.dart';
 import 'report_form_catalog_loader.dart';
 import 'report_form_values.dart';
 

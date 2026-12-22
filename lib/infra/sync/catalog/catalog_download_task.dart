@@ -7,9 +7,8 @@
 // encolar y «Sincronizar ahora». Antes la bajada corría una sola vez por
 // arranque, y si en ese momento no había sesión no volvía a intentarse.
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
-
-import '../../logging/logger_port.dart';
 
 /// Cuánto se tarda como mínimo entre dos bajadas exitosas disparadas por el
 /// ciclo (salvo que el piletero la pida o cambie el usuario).

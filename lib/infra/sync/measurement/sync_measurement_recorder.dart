@@ -20,10 +20,10 @@
 // del reporte. El ID de la cuenta lo agrega el reporter, igual que en los
 // errores.
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 
 import '../../crash_reporting/crash_reporter.dart';
-import '../../logging/logger_port.dart';
 import '../adapters/photo_job_payload.dart';
 
 /// Nombre del evento con las fotos que el servidor confirmó.

@@ -20,12 +20,12 @@
 
 import 'dart:async';
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 
 import '../../domain/core/result.dart';
 import '../../domain/repositories/queue_repository.dart';
-import '../../infra/logging/logger_port.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
 import '../../infra/sync/jobs/report_job_enqueuer.dart';
 import '../../infra/sync/jobs/report_markers.dart';

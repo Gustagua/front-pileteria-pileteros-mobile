@@ -1,8 +1,9 @@
 import 'dart:async';
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
+
 import '../../domain/entities/entities.dart';
 import '../../domain/repositories/notification_repository.dart';
-import '../../infra/logging/logger_port.dart';
 import '../datasources/notification_datasource.dart';
 
 /// Implementación de NotificationRepository.

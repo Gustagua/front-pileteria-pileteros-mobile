@@ -3,7 +3,8 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:gustagua_core/gustagua_core.dart' show EnvironmentConfig;
+import 'package:gustagua_core/gustagua_core.dart'
+    show ConsoleLogger, EnvironmentConfig, LoggerPort;
 import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -39,8 +40,6 @@ import '../infra/cache/visita_state_cache.dart';
 import '../infra/crash_reporting/crash_reporter.dart';
 import '../infra/edge_functions/sign_read_photo_url_signer.dart';
 import '../infra/logging/crash_reporting_logger.dart';
-import '../infra/logging/logger_port.dart';
-import '../infra/logging/console_logger.dart';
 import '../infra/logging/persistent_logger.dart';
 import '../infra/logging/models/log_entry.dart';
 import '../infra/network/connectivity_service.dart';

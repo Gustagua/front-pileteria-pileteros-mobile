@@ -19,9 +19,9 @@
 //    ids salen del borrador, no se duplica nada: el servidor responde «ya
 //    estaba» y, si una foto ya llegó, «ya subida».
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 
-import '../../logging/logger_port.dart';
 import '../../storage/adapters/report_draft_model.dart';
 import 'report_job_enqueuer.dart';
 import 'report_markers.dart';

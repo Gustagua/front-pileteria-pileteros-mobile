@@ -6,10 +6,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 
 import '../../../../domain/entities/entities.dart';
 import '../../../../domain/repositories/notification_repository.dart';
-import '../../../../infra/logging/logger_port.dart';
 import '../../../../infra/notifications/notification_sync_service.dart';
 
 /// Estado de carga de la lista de notificaciones.

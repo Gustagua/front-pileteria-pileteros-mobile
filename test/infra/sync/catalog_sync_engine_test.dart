@@ -6,9 +6,9 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/domain/core/result.dart';
 import 'package:gpg/domain/repositories/catalog_repository.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/network/connectivity_service.dart';
 import 'package:gpg/infra/sync/sync_engine.dart';
+import 'package:gustagua_core/gustagua_core.dart' show NullLogger;
 
 class _Repo implements CatalogRepository {
   int syncAllCalls = 0;

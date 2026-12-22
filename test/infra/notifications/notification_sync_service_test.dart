@@ -3,8 +3,8 @@
 // Tests unitarios para NotificationSyncService.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/notifications/notification_sync_service.dart';
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort;
 
 void main() {
   group('[SERVICE] NotificationSyncService', () {

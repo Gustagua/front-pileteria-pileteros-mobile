@@ -1,8 +1,8 @@
 import 'dart:convert';
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort;
 import 'package:hive_ce/hive.dart';
 
-import 'logger_port.dart';
 import 'models/log_entry.dart';
 
 /// Nombre de la box (sin cifrar) donde el worker y el main isolate

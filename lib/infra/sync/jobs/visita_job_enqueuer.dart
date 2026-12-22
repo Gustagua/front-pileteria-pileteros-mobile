@@ -9,10 +9,10 @@
 // visitas que D-17 dejó con identificadores distintos. Lo que haya quedado en
 // `visita_queue_box` no se envía ni se toca (lo retira #44).
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 
 import '../../../domain/core/result.dart';
-import '../../logging/logger_port.dart';
 
 /// Aviso cuando la entrada no se pudo guardar en el almacén del motor. Dice
 /// qué pasó y qué hacer; la entrada no quedó registrada.

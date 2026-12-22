@@ -20,7 +20,6 @@ import '../infra/crash_reporting/crash_reporter.dart';
 import '../infra/crash_reporting/crash_reporting_config.dart';
 import '../infra/crash_reporting/sentry_crash_reporter.dart';
 import '../infra/logging/crash_reporting_logger.dart';
-import '../infra/logging/logger_port.dart';
 
 /// ID de prueba: no es de ninguna cuenta real.
 const String _probeUserId = 'probe-crash-reporting';

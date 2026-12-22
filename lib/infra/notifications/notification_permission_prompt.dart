@@ -1,10 +1,10 @@
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
+
 // lib/infra/notifications/notification_permission_prompt.dart
 //
 // Permiso de notificaciones (Android 13+): se pide UNA sola vez, después de
 // explicarle al piletero para qué. Sin el permiso el servicio de envío
 // funciona, pero la notificación no se ve (sync-mobile.md §5.11).
-
-import '../logging/logger_port.dart';
 
 /// Lo que la plataforma sabe del permiso.
 abstract interface class NotificationPermissionGateway {

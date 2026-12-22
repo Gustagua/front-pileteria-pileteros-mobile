@@ -9,9 +9,8 @@
 // en Ajustes), así que la constancia se escribe en el almacén que usa el motor
 // y no en cada pantalla.
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
-
-import '../../logging/logger_port.dart';
 
 /// [JobStore] que delega todo en [inner] y, cuando un `discard` borró el
 /// trabajo de un **reporte**, avisa con [onReportDiscarded] el id del reporte.

@@ -16,12 +16,12 @@
 
 import 'dart:io';
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../domain/core/missing_photos_failure.dart';
 import '../../../domain/core/result.dart';
-import '../../logging/logger_port.dart';
 import '../../storage/adapters/report_draft_model.dart';
 import '../adapters/photo_job_payload.dart';
 

@@ -7,12 +7,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:gustagua_core/gustagua_core.dart' show ConsoleLogger;
 import 'package:hive_ce/hive.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 
 import '../../domain/repositories/queue_repository.dart';
-import '../../infra/logging/console_logger.dart';
 import '../../infra/logging/models/log_entry.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';
 import '../datasources/report_datasource.dart';

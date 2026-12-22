@@ -5,7 +5,6 @@
 import 'dart:async';
 
 import 'package:gpg/infra/cache/visita_state_cache.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/sync/sync_requester.dart';
 import 'package:gpg/domain/repositories/visita_repository.dart';
 import 'package:gpg/presentation/features/pools/viewmodels/visita_viewmodel.dart';

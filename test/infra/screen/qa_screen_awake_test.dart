@@ -7,8 +7,8 @@
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/screen/screen_awake.dart';
+import 'package:gustagua_core/gustagua_core.dart' show NullLogger;
 
 class _Gateway implements ScreenAwakeGateway {
   final List<bool> calls = [];

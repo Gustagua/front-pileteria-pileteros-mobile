@@ -4,9 +4,9 @@
 // si su reporte ya llegó al servidor. Nada se borra del teléfono hasta que el
 // servidor confirma.
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort;
 import 'package:hive_ce/hive.dart';
 
-import '../logging/logger_port.dart';
 import '../storage/adapters/report_draft_model.dart';
 import '../storage/hive_boxes.dart';
 import '../storage/safe_box_opener.dart';

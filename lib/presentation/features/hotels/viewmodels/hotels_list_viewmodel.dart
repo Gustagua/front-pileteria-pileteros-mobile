@@ -7,7 +7,6 @@ import '../../../../data/services/report_draft_service.dart';
 import '../../../../domain/core/result.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
-import '../../../../infra/logging/console_logger.dart';
 import '../../../../infra/sync/sync_engine.dart';
 import '../../sync/queued_reports.dart';
 import '../../sync/viewmodels/sync_status_controller.dart';
