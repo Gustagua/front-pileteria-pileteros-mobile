@@ -9,7 +9,7 @@ part of 'notification_local_cache.dart';
 class NotificationLocalStateAdapter
     extends TypeAdapter<NotificationLocalState> {
   @override
-  final int typeId = 66;
+  final typeId = 66;
 
   @override
   NotificationLocalState read(BinaryReader reader) {
@@ -18,9 +18,9 @@ class NotificationLocalStateAdapter
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return NotificationLocalState(
-      notificationId: fields[0] as int,
-      isReadLocally: fields[1] as bool,
-      isDeletedLocally: fields[2] as bool,
+      notificationId: (fields[0] as num).toInt(),
+      isReadLocally: fields[1] == null ? false : fields[1] as bool,
+      isDeletedLocally: fields[2] == null ? false : fields[2] as bool,
       lastModified: fields[3] as DateTime?,
     );
   }
@@ -53,7 +53,7 @@ class NotificationLocalStateAdapter
 class NotificationBatchActionAdapter
     extends TypeAdapter<NotificationBatchAction> {
   @override
-  final int typeId = 67;
+  final typeId = 67;
 
   @override
   NotificationBatchAction read(BinaryReader reader) {
@@ -91,7 +91,7 @@ class NotificationBatchActionAdapter
 class NotificationBatchActionTypeAdapter
     extends TypeAdapter<NotificationBatchActionType> {
   @override
-  final int typeId = 68;
+  final typeId = 68;
 
   @override
   NotificationBatchActionType read(BinaryReader reader) {
@@ -112,13 +112,10 @@ class NotificationBatchActionTypeAdapter
     switch (obj) {
       case NotificationBatchActionType.markAllAsRead:
         writer.writeByte(0);
-        break;
       case NotificationBatchActionType.deleteAll:
         writer.writeByte(1);
-        break;
       case NotificationBatchActionType.deleteRead:
         writer.writeByte(2);
-        break;
     }
   }
 

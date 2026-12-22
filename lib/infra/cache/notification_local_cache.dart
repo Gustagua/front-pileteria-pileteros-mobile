@@ -3,7 +3,7 @@
 // Cache local de estado de notificaciones para UI optimista.
 // Permite que la UI refleje acciones (leer/borrar) aunque no haya sync.
 
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 part 'notification_local_cache.g.dart';
 

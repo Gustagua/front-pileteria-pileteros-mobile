@@ -11,7 +11,7 @@ import 'package:gpg/data/datasources/impl/catalog_local_datasource_impl.dart';
 import 'package:gpg/data/repositories/catalog_repository_impl.dart';
 import 'package:gpg/infra/storage/adapters/adapters.dart';
 import 'package:gustagua_core/gustagua_core.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 bool _adaptersRegistered = false;
 

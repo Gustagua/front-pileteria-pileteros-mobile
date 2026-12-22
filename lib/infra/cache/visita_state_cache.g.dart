@@ -8,7 +8,7 @@ part of 'visita_state_cache.dart';
 
 class VisitaActivaAdapter extends TypeAdapter<VisitaActiva> {
   @override
-  final int typeId = 65;
+  final typeId = 65;
 
   @override
   VisitaActiva read(BinaryReader reader) {

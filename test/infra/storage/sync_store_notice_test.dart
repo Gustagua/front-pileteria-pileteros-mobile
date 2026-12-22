@@ -11,7 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/infra/storage/sync_store_notice.dart';
 import 'package:gpg/presentation/widgets/sync_store_notice_dialog.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 /// Un box en memoria: en un `testWidgets` el disco real no avanza con el reloj
 /// falso.

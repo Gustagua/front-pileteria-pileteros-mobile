@@ -8,7 +8,7 @@ part of 'report_draft_model.dart';
 
 class DraftMedicionItemAdapter extends TypeAdapter<DraftMedicionItem> {
   @override
-  final int typeId = 14;
+  final typeId = 14;
 
   @override
   DraftMedicionItem read(BinaryReader reader) {
@@ -17,8 +17,8 @@ class DraftMedicionItemAdapter extends TypeAdapter<DraftMedicionItem> {
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return DraftMedicionItem(
-      medicionTipoId: fields[0] as int,
-      valorNumerico: fields[1] as double?,
+      medicionTipoId: (fields[0] as num).toInt(),
+      valorNumerico: (fields[1] as num?)?.toDouble(),
       valorEnum: fields[2] as String?,
       observacion: fields[3] as String?,
       medidoAt: fields[4] as DateTime?,
@@ -54,7 +54,7 @@ class DraftMedicionItemAdapter extends TypeAdapter<DraftMedicionItem> {
 
 class DraftPropiedadItemAdapter extends TypeAdapter<DraftPropiedadItem> {
   @override
-  final int typeId = 11;
+  final typeId = 11;
 
   @override
   DraftPropiedadItem read(BinaryReader reader) {
@@ -64,7 +64,7 @@ class DraftPropiedadItemAdapter extends TypeAdapter<DraftPropiedadItem> {
     };
     return DraftPropiedadItem(
       propiedadId: fields[0] as String,
-      valor: fields[1] as double?,
+      valor: (fields[1] as num?)?.toDouble(),
       observacion: fields[2] as String?,
       medidoAt: fields[3] as DateTime?,
     );
@@ -97,7 +97,7 @@ class DraftPropiedadItemAdapter extends TypeAdapter<DraftPropiedadItem> {
 
 class DraftTareaItemAdapter extends TypeAdapter<DraftTareaItem> {
   @override
-  final int typeId = 12;
+  final typeId = 12;
 
   @override
   DraftTareaItem read(BinaryReader reader) {
@@ -107,8 +107,8 @@ class DraftTareaItemAdapter extends TypeAdapter<DraftTareaItem> {
     };
     return DraftTareaItem(
       tareaId: fields[0] as String,
-      completada: fields[1] as bool,
-      valor: fields[2] as double?,
+      completada: fields[1] == null ? false : fields[1] as bool,
+      valor: (fields[2] as num?)?.toDouble(),
       observacion: fields[3] as String?,
       realizadaAt: fields[4] as DateTime?,
     );
@@ -143,7 +143,7 @@ class DraftTareaItemAdapter extends TypeAdapter<DraftTareaItem> {
 
 class DraftProductoItemAdapter extends TypeAdapter<DraftProductoItem> {
   @override
-  final int typeId = 13;
+  final typeId = 13;
 
   @override
   DraftProductoItem read(BinaryReader reader) {
@@ -153,7 +153,7 @@ class DraftProductoItemAdapter extends TypeAdapter<DraftProductoItem> {
     };
     return DraftProductoItem(
       productoId: fields[0] as String,
-      cantidad: fields[1] as double,
+      cantidad: (fields[1] as num).toDouble(),
       unidadMedidaId: fields[2] as String?,
       observacion: fields[3] as String?,
     );
@@ -186,7 +186,7 @@ class DraftProductoItemAdapter extends TypeAdapter<DraftProductoItem> {
 
 class ReportDraftModelAdapter extends TypeAdapter<ReportDraftModel> {
   @override
-  final int typeId = 10;
+  final typeId = 10;
 
   @override
   ReportDraftModel read(BinaryReader reader) {
@@ -199,18 +199,28 @@ class ReportDraftModelAdapter extends TypeAdapter<ReportDraftModel> {
       piscinaId: fields[1] as String,
       cuentaId: fields[2] as String,
       fechaVisita: fields[3] as DateTime,
-      propiedades: (fields[4] as List).cast<DraftPropiedadItem>(),
-      tareas: (fields[5] as List).cast<DraftTareaItem>(),
-      productos: (fields[6] as List).cast<DraftProductoItem>(),
+      propiedades: fields[4] == null
+          ? const []
+          : (fields[4] as List).cast<DraftPropiedadItem>(),
+      tareas: fields[5] == null
+          ? const []
+          : (fields[5] as List).cast<DraftTareaItem>(),
+      productos: fields[6] == null
+          ? const []
+          : (fields[6] as List).cast<DraftProductoItem>(),
       observacionGeneral: fields[7] as String?,
-      fotosPaths: (fields[8] as List).cast<String>(),
-      status: fields[9] as DraftStatus,
+      fotosPaths: fields[8] == null
+          ? const []
+          : (fields[8] as List).cast<String>(),
+      status: fields[9] == null ? DraftStatus.empty : fields[9] as DraftStatus,
       createdAt: fields[10] as DateTime,
       updatedAt: fields[11] as DateTime,
-      schemaVersion: fields[12] as int,
-      mediciones: (fields[13] as List).cast<DraftMedicionItem>(),
-      estadoPiscina: fields[14] as int?,
-      marcaId: fields[15] as int?,
+      schemaVersion: fields[12] == null ? 2 : (fields[12] as num).toInt(),
+      mediciones: fields[13] == null
+          ? const []
+          : (fields[13] as List).cast<DraftMedicionItem>(),
+      estadoPiscina: (fields[14] as num?)?.toInt(),
+      marcaId: (fields[15] as num?)?.toInt(),
       ownerId: fields[16] as String?,
     );
   }
@@ -268,7 +278,7 @@ class ReportDraftModelAdapter extends TypeAdapter<ReportDraftModel> {
 
 class DraftStatusAdapter extends TypeAdapter<DraftStatus> {
   @override
-  final int typeId = 19;
+  final typeId = 19;
 
   @override
   DraftStatus read(BinaryReader reader) {
@@ -289,13 +299,10 @@ class DraftStatusAdapter extends TypeAdapter<DraftStatus> {
     switch (obj) {
       case DraftStatus.empty:
         writer.writeByte(0);
-        break;
       case DraftStatus.inProgress:
         writer.writeByte(1);
-        break;
       case DraftStatus.complete:
         writer.writeByte(2);
-        break;
     }
   }
 

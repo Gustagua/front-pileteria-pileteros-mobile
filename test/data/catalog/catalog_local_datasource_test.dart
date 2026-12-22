@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/data/datasources/catalog_datasource.dart';
 import 'package:gpg/infra/storage/adapters/adapters.dart';
 import 'package:gustagua_core/gustagua_core.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 import 'catalog_sync_rig.dart';
 

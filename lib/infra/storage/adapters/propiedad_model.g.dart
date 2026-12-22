@@ -8,7 +8,7 @@ part of 'propiedad_model.dart';
 
 class PropiedadModelAdapter extends TypeAdapter<PropiedadModel> {
   @override
-  final int typeId = 4;
+  final typeId = 4;
 
   @override
   PropiedadModel read(BinaryReader reader) {
@@ -17,12 +17,12 @@ class PropiedadModelAdapter extends TypeAdapter<PropiedadModel> {
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return PropiedadModel(
-      id: fields[0] as int,
+      id: (fields[0] as num).toInt(),
       codigo: fields[1] as String,
       nombre: fields[2] as String,
       descripcion: fields[3] as String?,
       icono: fields[4] as String?,
-      activo: fields[5] as bool,
+      activo: fields[5] == null ? true : fields[5] as bool,
       updatedAt: fields[6] as DateTime,
       createdAt: fields[7] as DateTime,
     );

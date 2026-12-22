@@ -3,7 +3,7 @@
 // Servicio centralizado para manejar borradores de reportes.
 // Basado en el patrón del sistema legacy que funciona correctamente.
 
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 import '../../infra/logging/console_logger.dart';
 import '../../infra/storage/adapters/report_draft_model.dart';

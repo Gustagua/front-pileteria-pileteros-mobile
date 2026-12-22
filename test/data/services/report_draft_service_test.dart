@@ -4,7 +4,7 @@
 // Verifica el correcto funcionamiento del sistema de borradores.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:gpg/data/services/report_draft_service.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 

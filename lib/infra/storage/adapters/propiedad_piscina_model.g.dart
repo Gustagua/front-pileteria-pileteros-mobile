@@ -8,7 +8,7 @@ part of 'propiedad_piscina_model.dart';
 
 class PropiedadPiscinaModelAdapter extends TypeAdapter<PropiedadPiscinaModel> {
   @override
-  final int typeId = 22;
+  final typeId = 22;
 
   @override
   PropiedadPiscinaModel read(BinaryReader reader) {
@@ -17,11 +17,13 @@ class PropiedadPiscinaModelAdapter extends TypeAdapter<PropiedadPiscinaModel> {
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return PropiedadPiscinaModel(
-      propiedadId: fields[0] as int,
-      piscinaId: fields[1] as int,
-      metadata: (fields[2] as Map).cast<String, dynamic>(),
+      propiedadId: (fields[0] as num).toInt(),
+      piscinaId: (fields[1] as num).toInt(),
+      metadata: fields[2] == null
+          ? const {}
+          : (fields[2] as Map).cast<String, dynamic>(),
       updatedAt: fields[3] as DateTime,
-      schemaVersion: fields[4] as int,
+      schemaVersion: fields[4] == null ? 1 : (fields[4] as num).toInt(),
     );
   }
 

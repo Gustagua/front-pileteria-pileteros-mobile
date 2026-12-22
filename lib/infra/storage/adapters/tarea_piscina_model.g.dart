@@ -8,7 +8,7 @@ part of 'tarea_piscina_model.dart';
 
 class TareaPiscinaModelAdapter extends TypeAdapter<TareaPiscinaModel> {
   @override
-  final int typeId = 20;
+  final typeId = 20;
 
   @override
   TareaPiscinaModel read(BinaryReader reader) {
@@ -17,18 +17,18 @@ class TareaPiscinaModelAdapter extends TypeAdapter<TareaPiscinaModel> {
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return TareaPiscinaModel(
-      tareaId: fields[0] as int,
-      piscinaId: fields[1] as int,
-      obligatorio: fields[2] as bool,
+      tareaId: (fields[0] as num).toInt(),
+      piscinaId: (fields[1] as num).toInt(),
+      obligatorio: fields[2] == null ? false : fields[2] as bool,
       updatedAt: fields[3] as DateTime,
-      schemaVersion: fields[4] as int,
+      schemaVersion: fields[4] == null ? 3 : (fields[4] as num).toInt(),
       tipoFrecuencia: fields[5] as String?,
       diasSemana: (fields[6] as List?)?.cast<int>(),
-      intervalo: fields[7] as int,
-      prioridad: fields[8] as int?,
+      intervalo: fields[7] == null ? 1 : (fields[7] as num).toInt(),
+      prioridad: (fields[8] as num?)?.toInt(),
       ultimaEjecucion: fields[9] as DateTime?,
-      activo: fields[10] as bool,
-      diaDelMes: fields[11] as int?,
+      activo: fields[10] == null ? true : fields[10] as bool,
+      diaDelMes: (fields[11] as num?)?.toInt(),
     );
   }
 

@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/hive_boxes.dart';
 import 'package:gpg/infra/sync/store/hive_job_store.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 
 class _RecordingLogger extends NullLogger {

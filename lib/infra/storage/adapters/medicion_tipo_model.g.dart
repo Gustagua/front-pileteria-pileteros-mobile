@@ -8,7 +8,7 @@ part of 'medicion_tipo_model.dart';
 
 class MedicionTipoModelAdapter extends TypeAdapter<MedicionTipoModel> {
   @override
-  final int typeId = 54;
+  final typeId = 54;
 
   @override
   MedicionTipoModel read(BinaryReader reader) {
@@ -17,23 +17,23 @@ class MedicionTipoModelAdapter extends TypeAdapter<MedicionTipoModel> {
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return MedicionTipoModel(
-      id: fields[0] as int,
+      id: (fields[0] as num).toInt(),
       codigo: fields[1] as String,
       nombre: fields[2] as String,
       unidad: fields[3] as String?,
       tipoValor: fields[4] as String,
       enumValores: (fields[5] as List?)?.cast<String>(),
-      valorMin: fields[6] as double?,
-      valorMax: fields[7] as double?,
-      rangoCriticoBajo: fields[8] as double?,
-      rangoWarningBajo: fields[9] as double?,
-      rangoIdealMin: fields[10] as double?,
-      rangoIdealMax: fields[11] as double?,
-      rangoWarningAlto: fields[12] as double?,
-      rangoCriticoAlto: fields[13] as double?,
+      valorMin: (fields[6] as num?)?.toDouble(),
+      valorMax: (fields[7] as num?)?.toDouble(),
+      rangoCriticoBajo: (fields[8] as num?)?.toDouble(),
+      rangoWarningBajo: (fields[9] as num?)?.toDouble(),
+      rangoIdealMin: (fields[10] as num?)?.toDouble(),
+      rangoIdealMax: (fields[11] as num?)?.toDouble(),
+      rangoWarningAlto: (fields[12] as num?)?.toDouble(),
+      rangoCriticoAlto: (fields[13] as num?)?.toDouble(),
       icono: fields[14] as String?,
-      orden: fields[15] as int,
-      activo: fields[16] as bool,
+      orden: fields[15] == null ? 0 : (fields[15] as num).toInt(),
+      activo: fields[16] == null ? true : fields[16] as bool,
       updatedAt: fields[17] as DateTime,
       createdAt: fields[18] as DateTime,
     );

@@ -8,7 +8,7 @@ part of 'piscina_model.dart';
 
 class PiscinaModelAdapter extends TypeAdapter<PiscinaModel> {
   @override
-  final int typeId = 1;
+  final typeId = 1;
 
   @override
   PiscinaModel read(BinaryReader reader) {
@@ -17,14 +17,14 @@ class PiscinaModelAdapter extends TypeAdapter<PiscinaModel> {
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return PiscinaModel(
-      id: fields[0] as int,
+      id: (fields[0] as num).toInt(),
       cuentaId: fields[1] as String,
       nombre: fields[2] as String,
       ubicacion: fields[3] as String?,
-      litros: fields[4] as int?,
-      superficieM2: fields[5] as int?,
+      litros: (fields[4] as num?)?.toInt(),
+      superficieM2: (fields[5] as num?)?.toInt(),
       descripcion: fields[6] as String?,
-      activo: fields[7] as bool,
+      activo: fields[7] == null ? true : fields[7] as bool,
       updatedAt: fields[8] as DateTime,
       createdAt: fields[9] as DateTime,
     );

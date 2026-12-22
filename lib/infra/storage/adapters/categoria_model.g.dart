@@ -8,7 +8,7 @@ part of 'categoria_model.dart';
 
 class CategoriaModelAdapter extends TypeAdapter<CategoriaModel> {
   @override
-  final int typeId = 6;
+  final typeId = 6;
 
   @override
   CategoriaModel read(BinaryReader reader) {
@@ -17,14 +17,14 @@ class CategoriaModelAdapter extends TypeAdapter<CategoriaModel> {
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return CategoriaModel(
-      id: fields[0] as int,
+      id: (fields[0] as num).toInt(),
       nombre: fields[1] as String,
       descripcion: fields[2] as String?,
-      categoriaPadreId: fields[3] as int?,
-      orden: fields[4] as int,
-      activo: fields[5] as bool,
+      categoriaPadreId: (fields[3] as num?)?.toInt(),
+      orden: fields[4] == null ? 0 : (fields[4] as num).toInt(),
+      activo: fields[5] == null ? true : fields[5] as bool,
       updatedAt: fields[6] as DateTime,
-      schemaVersion: fields[7] as int,
+      schemaVersion: fields[7] == null ? 1 : (fields[7] as num).toInt(),
     );
   }
 

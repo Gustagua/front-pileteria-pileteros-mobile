@@ -11,7 +11,7 @@ import 'package:gpg/data/datasources/impl/report_local_datasource_impl.dart';
 import 'package:gpg/data/services/report_draft_service.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gustagua_core/gustagua_core.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 import '../../infra/sync/jobs/report_test_support.dart';
 

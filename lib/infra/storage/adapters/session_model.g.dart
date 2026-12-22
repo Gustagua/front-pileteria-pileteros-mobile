@@ -8,7 +8,7 @@ part of 'session_model.dart';
 
 class SessionModelAdapter extends TypeAdapter<SessionModel> {
   @override
-  final int typeId = 33;
+  final typeId = 33;
 
   @override
   SessionModel read(BinaryReader reader) {
@@ -24,7 +24,7 @@ class SessionModelAdapter extends TypeAdapter<SessionModel> {
       email: fields[4] as String?,
       lastActivityAt: fields[5] as DateTime?,
       deviceId: fields[6] as String?,
-      schemaVersion: fields[7] as int,
+      schemaVersion: fields[7] == null ? 1 : (fields[7] as num).toInt(),
     );
   }
 

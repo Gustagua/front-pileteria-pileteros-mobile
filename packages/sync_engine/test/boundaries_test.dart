@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 void main() {
   test('lib/ no importa Flutter, la app ni librerías de plataforma', () {
     final forbidden = RegExp(
-      r'''^\s*(import|export)\s+['"](package:(flutter|gpg|gustagua_core|gustagua_ui|hive|hive_flutter|supabase|supabase_flutter|workmanager|connectivity_plus|shared_preferences|flutter_secure_storage)\b[^'"]*|dart:(ui|html|js|js_interop))['"]''',
+      r'''^\s*(import|export)\s+['"](package:(flutter|gpg|gustagua_core|gustagua_ui|hive|hive_flutter|hive_ce|hive_ce_flutter|supabase|supabase_flutter|workmanager|connectivity_plus|shared_preferences|flutter_secure_storage)\b[^'"]*|dart:(ui|html|js|js_interop))['"]''',
       multiLine: true,
     );
     final offenders = <String>[];

@@ -8,7 +8,7 @@ part of 'account_model.dart';
 
 class AccountModelAdapter extends TypeAdapter<AccountModel> {
   @override
-  final int typeId = 0;
+  final typeId = 0;
 
   @override
   AccountModel read(BinaryReader reader) {
@@ -22,10 +22,10 @@ class AccountModelAdapter extends TypeAdapter<AccountModel> {
       direccion: fields[2] as String?,
       telefono: fields[3] as String?,
       email: fields[4] as String?,
-      tipo: fields[5] as String,
-      activo: fields[6] as bool,
+      tipo: fields[5] == null ? 'empresa' : fields[5] as String,
+      activo: fields[6] == null ? true : fields[6] as bool,
       updatedAt: fields[7] as DateTime,
-      schemaVersion: fields[8] as int,
+      schemaVersion: fields[8] == null ? 1 : (fields[8] as num).toInt(),
     );
   }
 

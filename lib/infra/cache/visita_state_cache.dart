@@ -3,7 +3,7 @@
 // Cache local del estado de visita activa del piletero.
 // Permite saber si hay una visita en curso aunque no haya conexión.
 
-import 'package:hive/hive.dart';
+import 'package:hive_ce/hive.dart';
 
 part 'visita_state_cache.g.dart';
 

@@ -1,0 +1,13 @@
+name: hive2_fixtures
+description: >-
+  Genera con Hive 2.2.3 (el de antes de hive_ce) los boxes de test/fixtures/hive2.
+  No forma parte de la app ni del check: se corre a mano (ver README.md).
+publish_to: none
+
+environment:
+  sdk: ">=3.9.0 <4.0.0"
+
+dependencies:
+  hive: 2.2.3
+  sync_engine:
+    path: ../../packages/sync_engine
