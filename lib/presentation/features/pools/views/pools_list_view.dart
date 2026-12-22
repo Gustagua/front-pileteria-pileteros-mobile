@@ -323,6 +323,7 @@ class PoolsListViewState extends State<PoolsListView> {
           return PoolCard(
             piscina: piscina,
             state: viewModel.getReportState(piscina.id.toString()),
+            syncGroup: viewModel.syncGroupOfToday(piscina.id.toString()),
             onTap: () => widget.onPiscinaSelected?.call(piscina),
           );
         },

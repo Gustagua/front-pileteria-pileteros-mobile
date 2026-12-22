@@ -29,7 +29,7 @@ Mobile#34. Cubre D-17 (la entrada hecha sin señal rompía la visita), D-18 (la 
 
 - **Sin red / 5xx / tiempo agotado / conflicto de serialización**: el trabajo queda pendiente y reintenta con espera creciente (15 s a 5 min), **sin límite de intentos** (D-29). Una salida cuya entrada espera no sale antes.
 - **`entrada_pendiente`**: se reintenta.
-- **`hotel_no_asignado`, `valor_fuera_de_rango`, `dato_repetido`**: queda `inválido`, visible en «Sincronización» (`SyncView`, #72) con «Reintentar» y «Descartar», **pero todavía no se abre desde ninguna pantalla** (la cablea M-39b / #73). Hasta entonces, una visita rechazada cuenta para el bloqueo de cerrar sesión (`needAttention`) y no hay dónde reintentarla ni descartarla. Hueco aceptado, igual que P3/P4 de la decisión del orquestador del 21/12/2026 (la app no está en producción); **M-39b tiene que estar hecho antes de volver a publicar la app**.
+- **`hotel_no_asignado`, `valor_fuera_de_rango`, `dato_repetido`**: queda `inválido`, visible en «Sincronización» (`SyncView`, #72) con «Reintentar» y «Descartar». Una visita rechazada cuenta para el bloqueo de cerrar sesión (`needAttention`) y **ya tiene salida** (M-39b, mobile#73): Configuración → «Cola de Envío» abre «Sincronización» y el aviso de cierre de sesión manda ahí (`pantalla-sincronizacion.md`).
 - **Sesión vencida**: el motor se detiene hasta que haya sesión; nada se envía a nombre de otro usuario.
 - **El motor no arrancó** (`sl.syncRuntime == null`) o el almacén falla al guardar: la entrada devuelve una falla (`VisitaNotSavedException`) con un aviso que dice qué pasó y qué hacer, y **la visita no queda abierta** en el teléfono (el caché se deshace). Una salida que no se pudo guardar deja la visita abierta para volver a intentar.
 

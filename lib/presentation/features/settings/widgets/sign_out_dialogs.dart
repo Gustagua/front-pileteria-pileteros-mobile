@@ -8,17 +8,19 @@ import '../../../../application/usecases/auth/request_sign_out_use_case.dart';
 import '../sign_out_texts.dart';
 
 /// Avisa que no se puede cerrar sesión: cuántos reportes, fotos, productos o visitas
-/// quedan y qué hacer. Un solo botón, sin forma de saltearlo.
-Future<void> showSignOutBlockedDialog(
+/// quedan y qué hacer. Sin forma de saltearlo. Cuando lo bloquea algo sin enviar
+/// suma «Ver lo pendiente», que lleva a la pantalla «Sincronización»; devuelve
+/// `true` si el piletero lo tocó.
+Future<bool> showSignOutBlockedDialog(
   BuildContext context,
   SignOutOutcome outcome,
-) {
+) async {
   final body = switch (outcome) {
     SignOutBlockedByPending(:final pending) => signOutBlockedBody(pending),
     SignOutFailed() => signOutFailedBody,
     _ => signOutUnknownBody,
   };
-  return showDialog<void>(
+  final seePending = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(
@@ -26,13 +28,22 @@ Future<void> showSignOutBlockedDialog(
       ),
       content: SingleChildScrollView(child: Text(body)),
       actions: [
+        if (outcome is SignOutBlockedByPending)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+            ),
+            child: const Text(signOutSeePendingLabel),
+          ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () => Navigator.of(context).pop(false),
           child: const Text('Entendido'),
         ),
       ],
     ),
   );
+  return seePending == true;
 }
 
 /// Pide confirmar el cierre de sesión (ya se sabe que no queda nada sin enviar).
@@ -71,15 +82,20 @@ Future<bool> confirmSignOutDialog(BuildContext context) async {
 ///
 /// [check] y [signOut] devuelven `null` si ya hay un pedido en curso: en ese
 /// caso no se muestra nada (un doble toque no abre dos avisos).
+///
+/// [onSeePending] abre la pantalla «Sincronización» cuando el piletero toca
+/// «Ver lo pendiente» en el aviso.
 Future<bool> runSignOutFlow(
   BuildContext context, {
   required Future<SignOutOutcome?> Function() check,
   required Future<SignOutOutcome?> Function() signOut,
+  VoidCallback? onSeePending,
 }) async {
   final checked = await check();
   if (checked == null || !context.mounted) return false;
   if (checked is! SignOutAllowed) {
-    await showSignOutBlockedDialog(context, checked);
+    final seePending = await showSignOutBlockedDialog(context, checked);
+    if (seePending && context.mounted) onSeePending?.call();
     return false;
   }
 
@@ -92,6 +108,7 @@ Future<bool> runSignOutFlow(
   // login sola): el resultado vale igual.
   if (outcome is SignedOut) return true;
   if (!context.mounted) return false;
-  await showSignOutBlockedDialog(context, outcome);
+  final seePending = await showSignOutBlockedDialog(context, outcome);
+  if (seePending && context.mounted) onSeePending?.call();
   return false;
 }

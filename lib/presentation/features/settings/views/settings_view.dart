@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../sync/sync.dart';
+import '../../sync/open_sync_screen.dart';
 import '../viewmodels/settings_viewmodel.dart';
 import '../widgets/sign_out_dialogs.dart';
 import 'queue_debug_view.dart';
@@ -247,6 +249,16 @@ class SettingsView extends StatelessWidget {
             ),
           ),
           const Divider(height: 1),
+          // La pantalla «Sincronización»: lo pendiente por reporte, visita o
+          // producto, con «Reintentar», «Exportar» y «Descartar».
+          Padding(
+            padding: const EdgeInsets.all(GustaguaSpacing.md),
+            child: SyncEntry(
+              controller: safeSyncStatus(),
+              onOpen: () => openSyncScreen(context),
+            ),
+          ),
+          const Divider(height: 1),
           ListTile(
             leading: CircleAvatar(
               radius: 16,
@@ -400,6 +412,7 @@ class SettingsView extends StatelessWidget {
       context,
       check: viewModel.checkSignOut,
       signOut: viewModel.signOut,
+      onSeePending: () => openSyncScreen(context),
     );
     if (!signedOut) return;
     if (context.mounted) {

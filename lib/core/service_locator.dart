@@ -16,7 +16,11 @@ import '../data/datasources/auth_remote_datasource_impl.dart';
 import '../data/datasources/impl/impl.dart';
 import '../data/repositories/job_queue_repository.dart';
 import '../data/repositories/repositories.dart';
+import '../data/services/failed_report_exporter.dart';
+import '../data/services/diagnostics_collector.dart';
 import '../data/services/report_draft_service.dart';
+import '../data/services/sync_job_exporter.dart';
+import '../domain/services/photo_capture_service.dart';
 import '../domain/repositories/auth_repository.dart';
 import '../domain/repositories/catalog_repository.dart';
 import '../domain/repositories/image_upload_repository.dart';
@@ -69,10 +73,15 @@ import '../infra/sync/photo_cleanup/photo_file_sweeper.dart';
 import '../infra/sync/photo_cleanup/photo_reference_source.dart';
 import '../infra/sync/runtime/broadcast_sync_progress.dart';
 import '../infra/sync/runtime/broadcast_sync_triggers.dart';
+import '../infra/sync/runtime/engine_sync_actions.dart';
 import '../infra/sync/runtime/sync_runtime.dart';
 import '../infra/sync/store/hive_job_store.dart';
 import '../infra/sync/sync_engine.dart';
 import '../infra/sync/background_sync_service.dart';
+import '../presentation/features/sync/queued_reports.dart';
+import '../presentation/features/sync/sync_status_hub.dart';
+import '../presentation/features/sync/viewmodels/sync_status_controller.dart';
+import 'package:share_plus/share_plus.dart';
 
 /// Contenedor de servicios y dependencias.
 ///
@@ -177,6 +186,7 @@ class ServiceLocator {
   SupabaseSessionPort? _syncSessionPort;
   PluginConnectivityPort? _syncConnectivityPort;
   BroadcastSyncProgress? _syncProgress;
+  SignUploadApi? _signUploadApi;
 
   /// Enciende y apaga el servicio en primer plano de Android según los avisos
   /// del motor (mobile#70). `null` fuera de Android o si no pudo armarse.
@@ -220,6 +230,86 @@ class ServiceLocator {
   /// El motor nuevo con sus disparadores conectados, o `null` si todavía no
   /// arrancó (o no pudo arrancar). La app le avisa de su ciclo de vida.
   SyncRuntime? get syncRuntime => _syncRuntime;
+
+  /// El estado de la cola que ven el indicador de Home, las listas y la pantalla
+  /// «Sincronización» (SYNC-32, mobile#73): uno por usuario de la sesión.
+  /// `null` sin sesión o si el motor no arrancó.
+  SyncStatusController? get syncStatus => _syncStatusHub.controller;
+
+  late final SyncStatusHub _syncStatusHub = SyncStatusHub(
+    currentUserId: () => _authRepository.currentUserId,
+    create: _createSyncStatus,
+  );
+
+  /// Nombres de las piletas para titular los reportes de la cola. Se cargan la
+  /// primera vez y se refrescan con cada lectura; sin catálogo, el reporte se
+  /// titula por su fecha.
+  final Map<int, String> _poolNames = {};
+
+  SyncStatusController? _createSyncStatus(String ownerId) {
+    final runtime = _syncRuntime;
+    final progress = _syncProgress;
+    final signUpload = _signUploadApi;
+    if (runtime == null || progress == null || signUpload == null) return null;
+    final controller = SyncStatusController(
+      store: runtime.jobStore,
+      progress: progress,
+      actions: _createSyncActions(runtime, signUpload),
+      ownerId: ownerId,
+      groupTitle: syncGroupTitles((id) => _poolNames[id]),
+    );
+    unawaited(_loadPoolNames().then((_) => controller.refresh()));
+    return controller;
+  }
+
+  Future<void> _loadPoolNames() async {
+    try {
+      final result = await _catalogRepository.getPiscinas();
+      if (!result.isSuccess) return;
+      for (final piscina in result.value) {
+        _poolNames[piscina.id] = piscina.nombre;
+      }
+    } on Object catch (e) {
+      logIgnored('sync_pool_names', e);
+    }
+  }
+
+  EngineSyncActions _createSyncActions(
+    SyncRuntime runtime,
+    SignUploadApi signUpload,
+  ) {
+    final capture = PhotoCaptureService();
+    return EngineSyncActions(
+      engine: () => _syncRuntime?.engine,
+      store: () => _syncRuntime?.jobStore,
+      signUpload: () => signUpload,
+      exporter: SyncJobExporter(
+        store: () => _syncRuntime?.jobStore,
+        exportReport: (reportId) async {
+          final directory = await getApplicationDocumentsDirectory();
+          return FailedReportExporter(
+            queueRepository: _queueRepository,
+            reportLocalDataSource: _reportLocalDataSource,
+            draftsBox: _draftsBox,
+            exportDirectory: directory.path,
+            diagnosticsCollector: DiagnosticsCollector(
+              queueRepository: _queueRepository,
+              configBox: _configBox,
+            ),
+            workerLogsBox: _workerLogsBox,
+          ).exportReports([reportId]);
+        },
+        exportDirectory: () async =>
+            (await getApplicationDocumentsDirectory()).path,
+        share: (zipPath, subject) async {
+          await Share.shareXFiles([XFile(zipPath)], subject: subject);
+        },
+      ),
+      capturePhoto: capture.takePhoto,
+      paths: _photoPaths,
+      logger: _logger,
+    );
+  }
 
   /// true mientras la subida corre con el servicio en primer plano (Android).
   /// La pantalla principal lo mira: con subidas en curso, Atrás deja la app en
@@ -711,6 +801,7 @@ class ServiceLocator {
       );
       _reportReconciler = reconciler;
       final progress = BroadcastSyncProgress();
+      final signUpload = SupabaseSignUploadApi.fromClient(client);
       final runtime = SyncRuntime(
         store: store,
         transport: RoutingJobTransport(
@@ -720,7 +811,7 @@ class ServiceLocator {
             lookup: store.get,
           ),
           photos: PhotoUploadTransport(
-            api: SupabaseSignUploadApi.fromClient(client),
+            api: signUpload,
             putClient: HttpObjectPutClient(),
             paths: _photoPaths,
             session: session,
@@ -780,6 +871,7 @@ class ServiceLocator {
         logger: _logger,
       );
       _syncProgress = progress;
+      _signUploadApi = signUpload;
       _syncStoreOpening = opening;
       _syncSessionPort = session;
       _syncConnectivityPort = connectivity;
@@ -928,6 +1020,7 @@ class ServiceLocator {
     _connectivityService.dispose();
     unawaited(_notificationSyncService.dispose());
     await _syncForegroundBridge?.dispose();
+    _syncStatusHub.release();
     await _syncRuntime?.dispose();
     _syncProgress?.dispose();
     await _syncSessionPort?.dispose();

@@ -3,6 +3,9 @@ import 'package:gustagua_core/gustagua_core.dart';
 
 import '../../../../data/services/report_draft_service.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
+import '../../sync/queued_reports.dart';
+import '../../sync/sync_overview.dart';
+import '../../sync/viewmodels/sync_status_controller.dart';
 
 /// Estado de la lista de piscinas.
 enum PoolsState {
@@ -30,9 +33,53 @@ class PoolsListViewModel extends ChangeNotifier {
     required CatalogRepository catalogRepository,
     required ReportDraftService draftService,
     required this.cuentaId,
+    SyncStatusController? syncStatus,
+    DateTime Function()? now,
   })  : _catalogRepository = catalogRepository,
-        _draftService = draftService {
+        _draftService = draftService,
+        _syncStatus = syncStatus,
+        _now = now ?? DateTime.now {
+    _syncStatus?.addListener(_onQueueChanged);
     loadPools();
+  }
+
+  /// El estado de la cola de envío (SYNC-32). Sin él, la lista dice solo
+  /// «Reporte completado».
+  final SyncStatusController? _syncStatus;
+  final DateTime Function() _now;
+  bool _disposed = false;
+
+  void _onQueueChanged() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _syncStatus?.removeListener(_onQueueChanged);
+    super.dispose();
+  }
+
+  /// El estado real de envío del reporte de hoy de una piscina, o `null` si ya
+  /// llegó completo (o no se mandó nada): «En el teléfono», «Enviando»,
+  /// «Enviado, faltan 2 fotos» o «Necesita atención».
+  SyncGroup? syncGroupOfToday(String piscinaId) {
+    final id = int.tryParse(piscinaId);
+    if (id == null) return null;
+    final today = _now();
+    SyncGroup? found;
+    for (final group in queuedReportGroups(_syncStatus?.overview).values) {
+      final job = reportJobOf(group);
+      if (job == null || job.payload['p_piscina_id'] != id) continue;
+      final at = group.createdAt;
+      if (at.year != today.year ||
+          at.month != today.month ||
+          at.day != today.day) {
+        continue;
+      }
+      found = group; // el último de la cola es el más nuevo
+    }
+    return found;
   }
 
   final CatalogRepository _catalogRepository;
