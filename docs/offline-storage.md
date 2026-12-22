@@ -62,7 +62,16 @@ No hay un box de «detalle de reporte en caché»: el detalle se lee siempre del
 - **iOS**: el llavero sobrevive a desinstalar la app. Si la app arranca sin sesión propia, la del SDK que quedó en el llavero se descarta antes de `Supabase.initialize`.
 - **Copia automática de Android** (`res/xml/backup_rules.xml` hasta Android 11 y `data_extraction_rules.xml` desde Android 12): quedan afuera `FlutterSecureStorage.xml`, `FlutterSecureKeyStorage.xml` y `FlutterSharedPreferences.xml`, donde el SDK guardaba la sesión. Android excluye archivos enteros: con el último tampoco se copian las preferencias de `shared_preferences` (correo recordado, ajustes de subida, aviso de permisos). El resto se copia como antes.
 
-`EncryptedHiveService`, `encrypted_credentials` y `LusKeyService` no cambiaron. Cifrar o no los borradores y la cola de envío sigue en manos de Cristian.
+### El desbloqueo sin conexión (LUS)
+
+- **Una sola configuración.** El LUS y la sesión usan la misma instancia (`kAppSecureStorage`, `lib/infra/auth/secure_session_storage.dart`). No crear otra `FlutterSecureStorage` con otras opciones: en Android, cualquier llamada cifrada mueve las entradas de las demás a las preferencias cifradas y quien lee sin esa opción deja de verlas (mobile#139).
+- **Actualizar la app** encuentra los datos de las versiones anteriores, estén movidos (Android) o guardados con otra accesibilidad (iOS).
+- **Cerrar sesión** los borra. En iOS el borrado no filtra por accesibilidad, para alcanzar también los anteriores.
+- **Cada ingreso contra el servidor los reemplaza** por la contraseña que el servidor aceptó.
+- **Contraseña que no coincide con lo guardado**: con conexión decide el servidor (lo guardado puede ser de otra contraseña o de otra cuenta; las versiones anteriores, en Android, no lo borraban al cerrar sesión). Sin conexión se rechaza.
+- El ingreso con contraseña aparece cuando no hay sesión guardada. Con sesión guardada, la app abre directo, con o sin conexión.
+
+`EncryptedHiveService` y `encrypted_credentials` no cambiaron. Cifrar o no los borradores y la cola de envío sigue en manos de Cristian.
 
 Lo que sí protege al dato es que el almacenamiento de la app es privado del sistema operativo y que la autoridad de permisos es la RLS del servidor, no el teléfono. Cifrar los boxes sería una decisión nueva: no se promete ni se asume en ningún lado. (La clave de Hive derivada de LUS que mencionaban versiones anteriores de este documento no se usa para ningún box de datos.)
 

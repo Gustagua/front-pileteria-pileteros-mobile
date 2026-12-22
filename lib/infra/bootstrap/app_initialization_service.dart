@@ -310,13 +310,11 @@ class AppInitializationService {
   // LUS OPERATIONS
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Provisiona LUS tras primer login remoto exitoso.
+  /// Provisiona LUS tras un login remoto exitoso.
   ///
-  /// Idempotente: no hace nada si ya está provisionado.
+  /// Reemplaza lo que hubiera: el servidor acaba de aceptar [password].
   Future<void> provisionLUS(String password) async {
-    if (_lusProvisioned) return;
-    
-    await LusKeyService().provision(password);
+    await LusKeyService().replace(password);
     _lusProvisioned = true;
     
     sl.logger.info('LUS provisioned', ctx: {'event': 'lus_provisioned'});
