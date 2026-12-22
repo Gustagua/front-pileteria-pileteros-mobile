@@ -275,7 +275,6 @@ void main() {
         await expectLater(tester, meetsGuideline(textContrastGuideline));
         handle.dispose();
       },
-      skip: true,
     );
 
     testWidgets(
@@ -289,7 +288,6 @@ void main() {
         await expectLater(tester, meetsGuideline(textContrastGuideline));
         handle.dispose();
       },
-      skip: true,
     );
 
     testWidgets(
@@ -307,7 +305,6 @@ void main() {
         await expectLater(tester, meetsGuideline(textContrastGuideline));
         handle.dispose();
       },
-      skip: true,
     );
 
     testWidgets(
@@ -325,7 +322,6 @@ void main() {
         );
         handle.dispose();
       },
-      skip: true,
     );
 
     testWidgets(
@@ -350,7 +346,6 @@ void main() {
             (l1 > l2 ? l2 + 0.05 : l1 + 0.05);
         expect(ratio, greaterThanOrEqualTo(4.5));
       },
-      skip: true,
     );
 
     testWidgets(
@@ -383,7 +378,6 @@ void main() {
               'Salida» y no ve por qué no pasa nada',
         );
       },
-      skip: true,
     );
 
     testWidgets(
@@ -404,7 +398,9 @@ void main() {
         expect(rig.repository.exits, 1);
         // Sigue «Registrando…»: el piletero toca afuera y el aviso se cierra.
         await tester.tapAt(const Offset(180, 40));
-        await tester.pumpAndSettle();
+        // El aviso sigue con su indicador girando: no hay nada que «asentar».
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Registrando...'), findsOneWidget);
         gate.complete();
         await tester.pumpAndSettle();
         expect(
@@ -415,7 +411,6 @@ void main() {
               'fue «cancelada»: no vuelve al inicio ni avisa',
         );
       },
-      skip: true,
     );
 
     testWidgets(

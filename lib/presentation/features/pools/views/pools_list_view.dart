@@ -118,6 +118,7 @@ class PoolsListViewState extends State<PoolsListView> {
           ),
           actions: [
             IconButton(
+              tooltip: 'Configuración',
               icon: const Icon(Icons.settings),
               onPressed: () => SettingsView.navigateTo(context),
             ),
@@ -149,6 +150,9 @@ class PoolsListViewState extends State<PoolsListView> {
       onPressed: () => _showCheckOut(context, viewModel),
       backgroundColor:
           allCompleted ? GustaguaColors.success : GustaguaColors.primaryCyan,
+      // Texto y ícono oscuros: sobre el celeste/verde el color del tema oscuro
+      // no llega a 4,5:1.
+      foregroundColor: Colors.black,
       icon: const Icon(Icons.logout_rounded),
       label: const Text('Registrar Salida'),
     );

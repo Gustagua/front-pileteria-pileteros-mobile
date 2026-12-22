@@ -55,7 +55,10 @@ class CheckOutBottomSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       isDismissible: true,
-      enableDrag: true,
+      // Sin arrastre: un arrastre cerraría el aviso mientras registra la salida
+      // y la lista lo tomaría por cancelado. Se cierra con «Cancelar», tocando
+      // afuera o con Atrás (los tres quedan bloqueados mientras registra).
+      enableDrag: false,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -84,6 +87,10 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
   /// Hay un registro de salida en curso: un segundo toque no lo repite.
   bool _registering = false;
 
+  /// Por qué no se puede registrar con la hora elegida (anterior a la entrada
+  /// o futura). Se muestra dentro del aviso: un SnackBar quedaría detrás.
+  String? _timeError;
+
   bool get _needsConfirmation =>
       widget.pendingPools > 0 || widget.draftsCount > 0;
 
@@ -101,7 +108,11 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
     final viewModel = context.watch<VisitaViewModel>();
     final isProcesando = viewModel.state == VisitaUiState.procesando;
 
-    return Padding(
+    // Mientras registra la salida no se puede cerrar el aviso (tocar afuera o
+    // Atrás): la salida quedaría registrada y la lista lo tomaría por cancelado.
+    return PopScope(
+      canPop: !isProcesando,
+      child: Padding(
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
@@ -144,6 +155,7 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -215,10 +227,10 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(
+                Icon(
                   Icons.timer_outlined,
                   size: 18,
-                  color: GustaguaColors.primaryCyan,
+                  color: theme.colorScheme.onSurface,
                 ),
                 const SizedBox(width: GustaguaSpacing.xs),
                 // Flexible: con texto ampliado el renglón baja de línea.
@@ -226,7 +238,8 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
                   child: Text(
                     'Tiempo en el hotel: ${viewModel.duracionFormateada}',
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      color: GustaguaColors.primaryCyan,
+                      // El celeste sobre su propio fondo no llega a 4,5:1.
+                      color: theme.colorScheme.onSurface,
                       fontWeight: FontWeight.w600,
                     ),
                     textAlign: TextAlign.center,
@@ -257,10 +270,11 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
         _buildTimePicker(context, theme, isProcesando),
         const SizedBox(height: GustaguaSpacing.lg),
 
-        // Error
-        if (viewModel.errorMessage != null &&
-            (viewModel.state == VisitaUiState.error ||
-                viewModel.hasVisitaActiva)) ...[
+        // Error (la hora no válida o el que dejó el registro)
+        if (_timeError != null ||
+            (viewModel.errorMessage != null &&
+                (viewModel.state == VisitaUiState.error ||
+                    viewModel.hasVisitaActiva))) ...[
           Container(
             padding: const EdgeInsets.all(GustaguaSpacing.sm),
             decoration: BoxDecoration(
@@ -277,7 +291,7 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
                 const SizedBox(width: GustaguaSpacing.sm),
                 Expanded(
                   child: Text(
-                    viewModel.errorMessage!,
+                    _timeError ?? viewModel.errorMessage!,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.error,
                     ),
@@ -312,6 +326,9 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
         ),
         const SizedBox(height: GustaguaSpacing.sm),
         TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: theme.colorScheme.onSurface,
+          ),
           onPressed: isProcesando
               ? null
               : () => Navigator.of(context).pop(CheckOutResult.cancelled),
@@ -385,7 +402,10 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
       helpText: 'Hora de salida',
     );
     if (picked != null) {
-      setState(() => _selectedTime = picked);
+      setState(() {
+        _selectedTime = picked;
+        _timeError = null;
+      });
     }
   }
 
@@ -432,12 +452,11 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
     final error = _validateSalidaTimestamp(timestamp, viewModel.entradaTimestamp);
     if (error != null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error), backgroundColor: GustaguaColors.warning),
-      );
+      setState(() => _timeError = error);
       return;
     }
 
+    if (_timeError != null) setState(() => _timeError = null);
     _registering = true;
     final bool success;
     try {

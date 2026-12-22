@@ -231,6 +231,8 @@ class CheckOutPendingStep extends StatelessWidget {
               onPressed: onRegisterAnyway,
               style: FilledButton.styleFrom(
                 backgroundColor: GustaguaColors.warning,
+                // Blanco sobre ámbar da 1,6:1: texto oscuro.
+                foregroundColor: Colors.black,
               ),
               child: const Text(
                 kCheckOutRegisterAnyway,
@@ -242,6 +244,9 @@ class CheckOutPendingStep extends StatelessWidget {
           const SizedBox(height: GustaguaSpacing.sm),
           TextButton(
             onPressed: onKeepWorking,
+            style: TextButton.styleFrom(
+              foregroundColor: theme.colorScheme.onSurface,
+            ),
             child: const Text(kCheckOutBackToPools),
           ),
         ],
@@ -302,7 +307,14 @@ class CheckOutDeleteStep extends StatelessWidget {
           ),
         ),
         const SizedBox(height: GustaguaSpacing.sm),
-        TextButton(onPressed: onBack, child: const Text(kCheckOutDeleteBack)),
+        TextButton(
+          onPressed: onBack,
+          // El celeste del tema sobre el aviso da 4,1:1: texto de la superficie.
+          style: TextButton.styleFrom(
+            foregroundColor: theme.colorScheme.onSurface,
+          ),
+          child: const Text(kCheckOutDeleteBack),
+        ),
       ],
     );
   }
