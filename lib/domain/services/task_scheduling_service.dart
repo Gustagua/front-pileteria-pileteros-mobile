@@ -250,7 +250,12 @@ class TaskSchedulingService {
 
   /// Describe la frecuencia de una tarea en texto legible.
   ///
-  /// Ejemplos: "Diaria", "Semanal (L-M-V)", "Cada 3 días", "Mensual (día 15)".
+  /// Ejemplos: "Diaria", "Semanal (Lun-Mié-Vie)", "Cada 3 días",
+  /// "Cada semana (Lun)", "Mensual (día 15)". Devuelve null si la tarea no
+  /// tiene frecuencia programada (es opcional).
+  ///
+  /// Un intervalo de 1 (o un dato inválido, menor a 1) se dice en singular:
+  /// "Cada día", no "Cada 1 días".
   String? describeFrequency(TareaPiscina tarea) {
     if (tarea.tipoFrecuencia == null) return null;
 
@@ -267,17 +272,21 @@ class TaskSchedulingService {
         final dia = tarea.diaDelMes;
         return dia != null ? 'Mensual (día $dia)' : 'Mensual';
       case TipoFrecuencia.cadaXDias:
-        return 'Cada ${tarea.intervalo} días';
+        return _cadaN(tarea.intervalo, 'día', 'días');
       case TipoFrecuencia.cadaXSemanas:
         final dias = _formatDiasSemana(tarea.diasSemana);
-        final base = 'Cada ${tarea.intervalo} semanas';
+        final base = _cadaN(tarea.intervalo, 'semana', 'semanas');
         return dias != null ? '$base ($dias)' : base;
       case TipoFrecuencia.cadaXMeses:
         final dia = tarea.diaDelMes;
-        final base = 'Cada ${tarea.intervalo} meses';
+        final base = _cadaN(tarea.intervalo, 'mes', 'meses');
         return dia != null ? '$base (día $dia)' : base;
     }
   }
+
+  /// "Cada día" / "Cada 3 días": el intervalo 1 va en singular.
+  String _cadaN(int intervalo, String singular, String plural) =>
+      intervalo <= 1 ? 'Cada $singular' : 'Cada $intervalo $plural';
 
   /// Formatea los días de la semana como texto corto.
   /// [0=Dom, 1=Lun, 2=Mar, 3=Mié, 4=Jue, 5=Vie, 6=Sáb]
