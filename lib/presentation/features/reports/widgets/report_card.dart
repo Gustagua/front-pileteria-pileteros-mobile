@@ -11,6 +11,10 @@ bool _isLocalReportId(dynamic id) {
   return id.toString().startsWith('local_');
 }
 
+/// El texto que dice que una tarjeta de un reporte que solo está en el teléfono
+/// abre la pantalla «Sincronización».
+const String kReportCardViewSyncLabel = 'Ver envío';
+
 class ReportCard extends StatelessWidget {
   const ReportCard({
     super.key,
@@ -39,6 +43,11 @@ class ReportCard extends StatelessWidget {
   /// Indica si este reporte es local (pendiente de subir a Supabase).
   bool get isPendingUpload => isQueued || _isLocalReportId(reporte.id);
 
+  /// Se ve «apagada» (como deshabilitada) solo la tarjeta que no se puede
+  /// tocar: un reporte solo en el teléfono se toca para ver su envío, así que
+  /// va con los colores normales.
+  bool get _isDimmed => isPendingUpload && !isQueued;
+
   /// Indica si este reporte ya fue revisado/finalizado.
   bool get isFinalized => reporte.revisorId != null;
 
@@ -54,7 +63,7 @@ class ReportCard extends StatelessWidget {
       child: Material(
         elevation: isHighContrast ? 8.0 : 4.0,
         borderRadius: BorderRadius.circular(12),
-        color: isPendingUpload
+        color: _isDimmed
             ? theme.cardColor.withValues(alpha: 0.7)
             : theme.cardColor,
         child: InkWell(
@@ -82,7 +91,7 @@ class ReportCard extends StatelessWidget {
                       children: [
                         Icon(
                           Icons.pool,
-                          color: isPendingUpload
+                          color: _isDimmed
                               ? theme.colorScheme.onSurface.withValues(
                                   alpha: 0.5,
                                 )
@@ -95,7 +104,7 @@ class ReportCard extends StatelessWidget {
                             '$hotelNombre - $piscinaNombre',
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.bold,
-                              color: isPendingUpload
+                              color: _isDimmed
                                   ? theme.colorScheme.onSurface.withValues(
                                       alpha: 0.6,
                                     )
@@ -152,6 +161,10 @@ class ReportCard extends StatelessWidget {
                     if (group != null) ...[
                       const SizedBox(height: 8),
                       ReportSyncStatusRow(group: group),
+                    ],
+                    if (isQueued) ...[
+                      const SizedBox(height: 8),
+                      _ViewSyncHint(color: theme.colorScheme.primary),
                     ],
                     const SizedBox(height: 8),
                     // Chips de mediciones (usa MedicionChip de gustagua_ui)
@@ -268,6 +281,32 @@ class PendingUploadBadgeState extends State<PendingUploadBadge>
           ),
         );
       },
+    );
+  }
+}
+
+/// «Ver envío» con una flecha: la pista de que la tarjeta se puede tocar y de
+/// qué abre. Va en el color de acción (no el gris de «deshabilitado»).
+class _ViewSyncHint extends StatelessWidget {
+  const _ViewSyncHint({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyMedium?.copyWith(
+      color: color,
+      fontWeight: FontWeight.w600,
+    );
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Flexible(
+          child: Text(kReportCardViewSyncLabel, style: style),
+        ),
+        const SizedBox(width: 4),
+        Icon(Icons.arrow_forward, size: 18, color: color),
+      ],
     );
   }
 }
