@@ -138,18 +138,17 @@ void main() {
 
         _registrarUnaVez();
 
-        // 66-68 (`notification_local_cache.dart`) son modelos que nadie usa ni
-        // abre en un box: ya estaban sin registrar antes de hive_ce.
-        const sinUso = {66, 67, 68};
-        final sinRegistrar = ids
-            .where((id) => !sinUso.contains(id))
-            .where((id) => !Hive.isAdapterRegistered(id));
+        final sinRegistrar = ids.where((id) => !Hive.isAdapterRegistered(id));
         expect(sinRegistrar, isEmpty);
       },
     );
 
-    test('ningún @HiveType usa un typeId retirado con las colas viejas', () {
-      const retirados = {15, 17, 18, 60, 64, 69, 70};
+    test('ningún @HiveType usa un typeId retirado', () {
+      // Colas viejas (mobile#44) y modelos sin uso (mobile#134).
+      const retirados = {
+        ...{15, 17, 18, 60, 64, 69, 70},
+        ...{30, 34, 35, 40, 41, 42, 43, 66, 67, 68},
+      };
       final anotacion = RegExp(r'@HiveType\(\s*typeId:\s*(\d+)');
       final usados = <int>[];
       for (final f in dartDe(['lib'])) {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copia automática hasta Android 11: la sesión queda afuera (mobile#134).
+     Todo lo demás se copia como antes. -->
+<full-backup-content>
+    <!-- Preferencias donde el SDK de Supabase guardaba la sesión -->
+    <exclude domain="sharedpref" path="FlutterSharedPreferences.xml" />
+    <!-- flutter_secure_storage: los valores y la clave que los cifra -->
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
+</full-backup-content>

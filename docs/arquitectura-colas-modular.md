@@ -37,16 +37,6 @@ ADR-005 lo reemplaza por una cola única que corre en el proceso principal con l
 | `NotificationRetryProcessor` y `StockUsageProcessor` («futuro») | Nunca se armaron y sus clases y boxes se retiraron. Una cola de reintento de notificaciones no existe: las notificaciones push y las in-app tienen su propio camino ([`notifications-inapp.md`](./notifications-inapp.md)) |
 | Notificaciones unificadas con prioridad del worker | No hay worker. El avance de una subida lo muestra la pantalla «Sincronización», el indicador de Home y, en Android, el servicio en primer plano ([`servicio-primer-plano-android.md`](./servicio-primer-plano-android.md)); en iOS, el aviso «quedan N fotos» ([`prorroga-ios.md`](./prorroga-ios.md)) |
 
-### Sobre `WorkerNotificationService`
-
-La clase `lib/infra/notifications/worker_notification_service.dart` (canal `gpg_queue_channel`) **sigue en el código**, pero ya no es el sistema de avisos de la cola:
-
-- Hoy se inicializa al arrancar y registra el toque en una notificación de «reintentar», que pide un ciclo al motor (`sl.syncRequester.scheduleImmediateSync()`).
-- Su `showProgress` y `showResult` solo los llama `UploadStatusBanner` (`lib/presentation/widgets/upload_status_banner.dart`), un widget que ninguna pantalla usa hoy.
-- La «Regla de Oro» del RFC («el worker tiene prioridad») ya no aplica: no hay worker.
-
-Es código residual, anterior al motor; retirarlo o reaprovecharlo no es parte de este documento.
-
 ## Dónde mirar
 
 - Diseño vigente: [`queue-architecture.md`](./queue-architecture.md), [`upload-system.md`](./upload-system.md), [`retry-system.md`](./retry-system.md), [`pipeline-reportes.md`](./pipeline-reportes.md).
