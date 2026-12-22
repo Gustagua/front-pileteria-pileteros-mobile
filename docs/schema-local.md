@@ -28,7 +28,7 @@ Los modelos que la app guarda en Hive, tal como están en el código. Para qué 
 | `sync_jobs_box` | `String` (JSON de `SyncJob`) | id del trabajo; `__meta__` guarda la última secuencia |
 | `worker_logs_box` | `LogEntry` | automática |
 
-Definidos pero **sin box que los abra** hoy: `UserCuentaModel`, `UserPreferencesModel` (las preferencias están en `shared_preferences`), `ReportDetailCacheModel` con sus tres ítems (el detalle de un reporte se lee siempre del servidor, RF5) y los modelos de la caché local de notificaciones (`NotificationLocalState` y compañía).
+Definidos pero **sin box que los abra** hoy: `UserCuentaModel`, `UserPreferencesModel` (las preferencias están en `shared_preferences`), `ReportDetailCacheModel` con sus tres ítems (el detalle de un reporte se lee siempre del servidor, RF5) y los modelos de la caché local de notificaciones (`NotificationLocalState` y compañía). Se borran en [mobile#134](http://localhost:3000/Gustagua/front-pileteria-pileteros-mobile/issues/134) (decisión del orquestador, 22/12/2026, mobile#132); sus `typeId` quedan reservados.
 
 ## 2. `typeId`
 

@@ -2,7 +2,7 @@
 
 Cómo guarda la app sus datos en el teléfono para funcionar sin red. Todo vive en Hive (`hive_ce`, ver [`migracion-hive-ce.md`](migracion-hive-ce.md)); las fotos, como archivos en la carpeta de documentos.
 
-> **Nada de lo que guarda Hive está cifrado.** Los boxes de datos (borradores, catálogos, cola de envío, sesión, ajustes, logs) se abren sin cifrar, y la propia cola de envío también ([`almacen-hive.md`](almacen-hive.md), [`cableado-del-motor.md`](cableado-del-motor.md)). Lo único protegido por el sistema es el **refresh token** de la sesión, que va a `flutter_secure_storage` (Keychain en iOS; en Android, preferencias cifradas por el sistema). Si los datos locales deben cifrarse es una decisión que hoy no está tomada (el diseño de sincronización no la impide); mientras no lo esté, ningún documento ni pantalla puede prometerlo. Ver §3.
+> **Nada de lo que guarda Hive está cifrado.** Los boxes de datos (borradores, catálogos, cola de envío, sesión, ajustes, logs) se abren sin cifrar, y la propia cola de envío también ([`almacen-hive.md`](almacen-hive.md), [`cableado-del-motor.md`](cableado-del-motor.md)). Lo único protegido por el sistema es el **refresh token** de la sesión, que va a `flutter_secure_storage` (Keychain en iOS; en Android, preferencias cifradas por el sistema). Si los datos locales deben cifrarse es una decisión pendiente de Cristian (el diseño de sincronización no la impide); mientras no la tome, ningún documento ni pantalla puede prometerlo. Ver §3.
 
 ---
 
@@ -52,6 +52,8 @@ No hay un box de «detalle de reporte en caché»: existe el modelo (`ReportDeta
 | LUS («Local Unlock Session», `lib/infra/auth/lus_key_service.dart`) | Verificador PBKDF2-HMAC-SHA256 de la contraseña (con sal y parámetros en `flutter_secure_storage`); sirve para desbloquear la app sin red | El desbloqueo local. No cifra los datos. |
 | `EncryptedHiveService` (`lib/infra/storage/encrypted_hive_service.dart`) | Al desbloquear deriva una clave y abre el box `encrypted_credentials` con `HiveAesCipher` | **Nada**: es el único box cifrado y la app no guarda nada ahí (`encryptedCredentialsBox` no lo usa nadie). |
 | Borradores, catálogos, cola de envío, access token, logs | Boxes comunes de Hive | Nada: texto plano en el almacenamiento privado de la app. |
+
+> **Decidido el 22/12/2026 (orquestador, mobile#132), todavía sin implementar ([mobile#134](http://localhost:3000/Gustagua/front-pileteria-pileteros-mobile/issues/134)):** el access token pasa a `flutter_secure_storage`, junto al refresh token, y deja de escribirse en el box `session`; y se borra el código sin uso. `EncryptedHiveService`, `encrypted_credentials` y `LusKeyService` no se tocan ahí. Cifrar o no los borradores y la cola de envío sigue en manos de Cristian.
 
 Lo que sí protege al dato es que el almacenamiento de la app es privado del sistema operativo y que la autoridad de permisos es la RLS del servidor, no el teléfono. Cifrar los boxes sería una decisión nueva: no se promete ni se asume en ningún lado. (La clave de Hive derivada de LUS que mencionaban versiones anteriores de este documento no se usa para ningún box de datos.)
 
