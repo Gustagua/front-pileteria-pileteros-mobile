@@ -10,7 +10,6 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +20,8 @@ import 'package:gpg/presentation/features/reports/widgets/report_image_gallery.d
 import 'package:gpg/presentation/features/reports/widgets/report_photo_view.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
+
+import 'photo_loader_fakes.dart';
 
 ReporteImagen _activa(int n) => ArchivableReportPhoto(
   id: n,
@@ -35,6 +36,7 @@ ReporteImagen _archivada(int n) => ArchivableReportPhoto(
 );
 
 final _capturaKey = GlobalKey();
+late FakeSigner _signer;
 
 Future<void> _bombear(
   WidgetTester tester,
@@ -62,7 +64,12 @@ Future<void> _bombear(
         child: Scaffold(
           body: ListView(
             padding: const EdgeInsets.all(16),
-            children: [ReportImageGallery(imagenes: imagenes)],
+            children: [
+              ReportImageGallery(
+                imagenes: imagenes,
+                loader: fakePhotoLoader(signer: _signer),
+              ),
+            ],
           ),
         ),
       ),
@@ -136,6 +143,8 @@ Color _componer(Color primerPlano, Color fondo) =>
 final _combinacionesConSolape = <(double, double)>{};
 
 void main() {
+  setUp(() => _signer = FakeSigner());
+
   setUpAll(_cargarFuentes);
 
   group('contraste del cuadro «Foto archivada (histórico)»', () {
@@ -392,10 +401,8 @@ void main() {
         await _bombear(tester, reporte.imagenes ?? const []);
         expect(find.text(kArchivedPhotoLabel), findsOneWidget);
         // Solo se pide la activa (principal no, miniatura sí): la archivada no.
-        final pedidas = tester
-            .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
-            .map((w) => w.imageUrl);
-        expect(pedidas, isNot(contains('https://x.test/1.jpg')));
+        await tester.pump();
+        expect(_signer.asked, [2]);
       },
     );
 

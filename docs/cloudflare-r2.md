@@ -46,6 +46,16 @@ Por código, nunca por texto. La tabla completa está en [`subidor-de-fotos.md`]
 | `lib/infra/sync/adapters/photo_job_payload.dart` | Lo que lleva el trabajo (`fotoId`, `reporteLocalId`, ruta relativa, bytes, tipo) |
 | `lib/infra/sync/photo_cleanup/photo_file_sweeper.dart` | Cuándo se borra el archivo del teléfono ([`limpieza-de-fotos.md`](limpieza-de-fotos.md)) |
 
+## Ver las fotos (lectura firmada)
+
+Las fotos son privadas (ADR-009): el detalle de un reporte nunca usa la URL guardada. `ReportPhotoLoader` (`lib/data/services/report_photo_loader.dart`) busca, en orden:
+
+1. el archivo que sigue en el teléfono (por `foto_id`, en los trabajos de envío);
+2. la copia en caché, con el **id de la foto** como clave (así una foto ya vista se ve sin conexión);
+3. el link firmado que da la Edge Function `sign-read` (`backend-supabase:docs/sign-read.md`), que se renueva al vencer.
+
+Si no se puede, el aviso depende del motivo: sesión vencida (401), foto no disponible para el usuario (403) o falla de red o del servidor (la única con «Reintentar»). Una descarga sin avance por 30 s se corta en `StallTimeoutFileService`, así el reintento vuelve a pedir. Las archivadas no piden nada; una foto pendiente que no está en el teléfono y las descartadas se avisan debajo de la galería.
+
 ## Las fotos viejas
 
 El servidor puede archivar o reducir las fotos de más de 90 días (ADR-009; retención y borrado son decisión de Cristian). La app lo ve como una foto «archivada» en el detalle de un reporte, sin red ni zoom (`ReportImageGallery`, #74). No cambia nada de la subida.
