@@ -266,9 +266,24 @@ void main() {
     await enter(tester, 'mal-escrita');
 
     expect(busy(), isFalse);
-    expect(find.textContaining('tardó demasiado'), findsOneWidget);
+    expect(find.text(_wrongPassword), findsOneWidget);
     expect(await unlocks(tester, _password), isTrue);
   });
+
+  testWidgets(
+    'primera vez sin llegar al servidor: no dice que la contraseña está mal',
+    (tester) async {
+      _server = _Server.unreachable;
+      await open(tester, provisioned: false);
+
+      await enter(tester, _password);
+
+      expect(busy(), isFalse);
+      expect(_passwordRequests, greaterThan(0));
+      expect(find.textContaining('Contraseña incorrecta'), findsNothing);
+      expect(find.textContaining('Error de autenticación'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'el segundo envío del teclado durante un ingreso no manda otro pedido',
@@ -305,11 +320,8 @@ void main() {
 
       expect(busy(), isFalse);
       expect(await unlocks(tester, _password), isTrue);
-      expect(find.textContaining('Contraseña incorrecta'), findsOneWidget);
+      expect(find.text(_wrongPassword), findsOneWidget);
     },
-    // QA #139: sin llegar al servidor, la contraseña mala muestra «Error de
-    // autenticación. Intenta nuevamente» en vez del texto de HU-M-02.
-    skip: true,
   );
 
   testWidgets('accesibilidad: tamaño de toque', (tester) async {
