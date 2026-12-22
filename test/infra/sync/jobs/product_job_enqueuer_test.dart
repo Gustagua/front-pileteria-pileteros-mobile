@@ -8,9 +8,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/domain/repositories/report_repository.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/sync/adapters/supabase_job_transport.dart';
 import 'package:gpg/infra/sync/jobs/product_job_enqueuer.dart';
+import 'package:gustagua_core/gustagua_core.dart' show NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 import 'package:sync_engine/testing.dart';
 

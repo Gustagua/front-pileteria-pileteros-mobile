@@ -3,7 +3,6 @@ import 'package:gustagua_core/gustagua_core.dart';
 
 import '../../../../core/service_locator.dart';
 import '../../../../domain/repositories/report_repository.dart';
-import '../../../../infra/logging/console_logger.dart';
 import '../../../widgets/product_selector.dart';
 import '../../sync/open_sync_screen.dart';
 import '../widgets/report_detail_items.dart';

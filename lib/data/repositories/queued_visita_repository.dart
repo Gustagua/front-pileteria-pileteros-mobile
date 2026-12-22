@@ -6,13 +6,13 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:gustagua_core/gustagua_core.dart' show Ingreso, IngresoTipo, Visita;
+import 'package:gustagua_core/gustagua_core.dart'
+    show Ingreso, IngresoTipo, LoggerPort, Visita;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/repositories/visita_repository.dart';
 import '../../infra/cache/visita_state_cache.dart';
-import '../../infra/logging/logger_port.dart';
 import '../../infra/sync/jobs/visita_job_enqueuer.dart';
 
 /// Repositorio de visitas con soporte offline completo.

@@ -11,9 +11,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/legacy_worker_auth_purge.dart';
 import 'package:gpg/infra/sync/sync_requester.dart';
+import 'package:gustagua_core/gustagua_core.dart' show NullLogger;
 import 'package:hive_ce/hive.dart';
 
 String _source(String path) => File(path).readAsStringSync();

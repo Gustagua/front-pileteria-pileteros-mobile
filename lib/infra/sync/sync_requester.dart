@@ -1,3 +1,5 @@
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort;
+
 // lib/infra/sync/sync_requester.dart
 //
 // Puente entre quien pide «subí ya» (los botones de Ajustes, «Reintentar», una
@@ -7,8 +9,6 @@
 // cola vieja y las tareas de fondo retiradas (SYNC-40, mobile#44) quedó solo
 // esto: el motor corre con la app abierta y no hay tarea de fondo del sistema.
 // Sin plataforma, así que se prueba en un test normal.
-
-import '../logging/logger_port.dart';
 
 /// Pide ciclos al motor nuevo. No sabe del motor: recibe qué hacer por
 /// parámetro, porque el motor se arma después y puede no haber arrancado.

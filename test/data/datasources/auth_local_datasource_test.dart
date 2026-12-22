@@ -11,7 +11,6 @@ import 'package:gpg/core/di/hive_adapters.dart';
 import 'package:gpg/data/datasources/impl/auth_local_datasource_impl.dart';
 import 'package:gpg/data/repositories/auth_repository_impl.dart';
 import 'package:gpg/infra/auth/secure_session_storage.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/adapters/adapters.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_ce/hive.dart';

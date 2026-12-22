@@ -24,9 +24,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 
-import '../../logging/logger_port.dart';
 import 'background_upload_preference.dart';
 import 'upload_foreground_service.dart';
 import 'upload_progress.dart';

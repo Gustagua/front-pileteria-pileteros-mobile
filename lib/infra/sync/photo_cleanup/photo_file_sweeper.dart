@@ -21,9 +21,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 
-import '../../logging/logger_port.dart';
 import '../adapters/photo_job_payload.dart';
 import '../adapters/sign_upload_client.dart';
 import '../store/hive_job_store.dart';

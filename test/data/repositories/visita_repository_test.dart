@@ -7,14 +7,14 @@
 // directa, y el cache local manda mientras el servidor no las confirme.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gustagua_core/gustagua_core.dart' show Ingreso, IngresoTipo, Visita;
+import 'package:gustagua_core/gustagua_core.dart'
+    show Ingreso, IngresoTipo, LoggerPort, Visita;
 import 'package:hive_ce/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:gpg/data/repositories/queued_visita_repository.dart';
 import 'package:gpg/domain/repositories/visita_repository.dart';
 import 'package:gpg/infra/cache/visita_state_cache.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/sync/jobs/visita_job_enqueuer.dart';
 import 'package:sync_engine/sync_engine.dart';
 import 'package:sync_engine/testing.dart';

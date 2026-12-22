@@ -14,7 +14,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/data/datasources/auth_datasource.dart';
 import 'package:gpg/data/repositories/auth_repository_impl.dart';
 import 'package:gpg/domain/repositories/auth_repository.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:http/http.dart' as http;

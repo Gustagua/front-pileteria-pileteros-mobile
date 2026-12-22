@@ -14,10 +14,10 @@ import 'package:gpg/domain/core/result.dart';
 import 'package:gpg/domain/repositories/auth_repository.dart';
 import 'package:gpg/domain/repositories/catalog_repository.dart';
 import 'package:gpg/domain/repositories/queue_repository.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/sync/sync_engine.dart';
 import 'package:gpg/infra/sync/sync_requester.dart';
 import 'package:gpg/presentation/features/settings/viewmodels/settings_viewmodel.dart';
+import 'package:gustagua_core/gustagua_core.dart' show NullLogger;
 import 'package:mocktail/mocktail.dart';
 
 class _MockAuth extends Mock implements AuthRepository {}

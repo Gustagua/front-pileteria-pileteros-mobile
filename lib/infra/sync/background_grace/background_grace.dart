@@ -15,7 +15,8 @@
 
 import 'dart:async';
 
-import '../../logging/logger_port.dart';
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
+
 import 'background_grace_gateway.dart';
 import 'pending_photos_notice.dart';
 

@@ -1,8 +1,9 @@
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
+
 import '../../../domain/core/result.dart';
 import '../../../domain/repositories/auth_repository.dart';
 import '../../../domain/services/pending_uploads.dart';
 import '../../../domain/services/push_token_unregistrar.dart';
-import '../../../infra/logging/logger_port.dart';
 
 /// Qué pasó al pedir cerrar sesión (o al preguntar si se puede).
 sealed class SignOutOutcome {

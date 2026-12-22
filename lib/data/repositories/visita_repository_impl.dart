@@ -2,12 +2,12 @@
 //
 // Implementación del repositorio de visitas usando Supabase.
 
-import 'package:gustagua_core/gustagua_core.dart' show Ingreso, IngresoTipo, Visita;
+import 'package:gustagua_core/gustagua_core.dart'
+    show Ingreso, IngresoTipo, LoggerPort, NullLogger, Visita;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/repositories/visita_repository.dart';
-import '../../infra/logging/logger_port.dart';
 
 /// Implementación de VisitaRepository usando Supabase.
 class VisitaRepositoryImpl implements VisitaRepository {

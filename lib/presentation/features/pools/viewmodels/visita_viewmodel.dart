@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort;
 import 'package:uuid/uuid.dart';
 
 import '../../../../domain/repositories/visita_repository.dart';
 import '../../../../infra/cache/visita_state_cache.dart';
-import '../../../../infra/logging/logger_port.dart';
 import '../../../../infra/sync/sync_requester.dart';
 
 /// Estado de la visita para la UI.

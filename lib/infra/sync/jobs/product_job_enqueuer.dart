@@ -8,11 +8,11 @@
 // app, así que no se migran los ítems de la cola vieja. Lo que haya quedado en
 // `add_product_queue_box` no se envía ni se toca (lo retira #44).
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 
 import '../../../domain/core/result.dart';
 import '../../../domain/repositories/report_repository.dart';
-import '../../logging/logger_port.dart';
 
 /// Aviso cuando el almacén del motor no arrancó. Dice qué pasó y qué hacer; el
 /// producto no se guardó, así que no se muestra como «agregado».

@@ -39,7 +39,7 @@ lib/
 │   ├── auth/                # LUS (desbloqueo local), clasificador de errores de auth
 │   ├── network/             # conectividad
 │   ├── notifications/       # push (Firebase), notificaciones locales y en la app
-│   ├── logging/             # LoggerPort y sus implementaciones
+│   ├── logging/             # PersistentLogger y CrashReportingLogger (el puerto es de gustagua_core)
 │   ├── crash_reporting/     # Sentry
 │   ├── edge_functions/      # cliente de Edge Functions
 │   ├── bootstrap/           # AppInitializationService: orden de arranque
@@ -120,7 +120,7 @@ Todo lo que sube (reportes, fotos, productos agregados, entradas y salidas de vi
 | `CatalogRepository` | Copia local de catálogos y su bajada con el cursor del servidor |
 | `AuthRepository` | Sesión de Supabase Auth |
 | `JobStore`, `JobTransport`, `SessionPort`, `ConnectivityPort`, `SyncProgressPort`, `SyncTriggerPort`, `SyncClock` (motor) | Puertos del motor; implementaciones reales en `lib/infra/sync/adapters/` y `store/` |
-| `LoggerPort` | Logs estructurados (ver [`observabilidad.md`](observabilidad.md)) |
+| `LoggerPort` (de `gustagua_core`) | Logs estructurados (ver [`observabilidad.md`](observabilidad.md)) |
 
 > La autenticación es solo Supabase Auth: no hay registro de dispositivos ni firmas (`DeviceIdentityPort` y `SignaturePort` se eliminaron), y **tampoco hay «worker tokens»** para un proceso de fondo: la sesión la renueva solo el SDK.
 

@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:gustagua_core/gustagua_core.dart'
-    show AuthService, AuthState, AuthStateReason;
+    show AuthService, AuthState, AuthStateReason, LoggerPort;
 import 'package:supabase_flutter/supabase_flutter.dart'
     show AuthChangeEvent, AuthException, Supabase;
 
@@ -9,7 +9,6 @@ import '../../domain/core/result.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../infra/auth/auth_error_classifier.dart';
 import '../../infra/auth/lus_key_service.dart';
-import '../../infra/logging/logger_port.dart';
 import '../../infra/storage/legacy_worker_auth_purge.dart';
 import '../datasources/auth_datasource.dart';
 

@@ -1,9 +1,9 @@
 import 'dart:async';
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../domain/entities/entities.dart';
-import '../../../infra/logging/logger_port.dart';
 import '../notification_datasource.dart';
 
 /// Implementación de NotificationRemoteDataSource usando Supabase.

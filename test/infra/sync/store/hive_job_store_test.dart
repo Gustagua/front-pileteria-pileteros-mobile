@@ -11,9 +11,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/hive_boxes.dart';
 import 'package:gpg/infra/sync/store/hive_job_store.dart';
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 

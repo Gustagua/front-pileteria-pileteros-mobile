@@ -12,7 +12,6 @@ import 'package:gpg/data/services/report_draft_service.dart';
 import 'package:gpg/domain/core/result.dart';
 import 'package:gpg/domain/repositories/catalog_repository.dart';
 import 'package:gpg/infra/cache/visita_state_cache.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/sync/foreground/background_upload_preference.dart';
 import 'package:gpg/infra/sync/sync_requester.dart';
 import 'package:gpg/presentation/features/pools/viewmodels/pools_list_viewmodel.dart';

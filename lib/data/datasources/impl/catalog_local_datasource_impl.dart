@@ -1,6 +1,5 @@
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_ce/hive.dart';
-import '../../../infra/logging/console_logger.dart';
 import '../../../infra/storage/adapters/adapters.dart';
 import '../catalog_datasource.dart';
 

@@ -10,10 +10,10 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/sync/background_grace/background_grace.dart';
 import 'package:gpg/infra/sync/background_grace/background_grace_gateway.dart';
 import 'package:gpg/infra/sync/background_grace/pending_photos_notice.dart';
+import 'package:gustagua_core/gustagua_core.dart' show NullLogger;
 
 class _FakeGateway implements BackgroundGraceGateway {
   final List<String> calls = [];

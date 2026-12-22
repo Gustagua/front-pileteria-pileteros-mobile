@@ -4,10 +4,9 @@
 // `SharedPreferences`, que la deja en claro (mobile#134).
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../logging/logger_port.dart';
 
 /// El almacenamiento seguro de la app, para la sesión del SDK y la copia de la
 /// app. En iOS `first_unlock` deja leerlo con el teléfono bloqueado (después del

@@ -10,9 +10,9 @@
 
 import 'dart:async';
 
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 
-import '../../logging/logger_port.dart';
 import '../background_grace/background_grace.dart';
 import '../background_grace/background_grace_gateway.dart';
 

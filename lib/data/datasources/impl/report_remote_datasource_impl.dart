@@ -4,7 +4,6 @@ import 'package:gustagua_core/gustagua_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../domain/entities/report_photo.dart';
-import '../../../infra/logging/console_logger.dart';
 import '../report_datasource.dart';
 
 /// Implementación de ReportRemoteDataSource usando Supabase.
@@ -52,7 +51,6 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
 
   /// Bucket de Storage para imágenes de reportes.
   static const String _storageBucket = 'reportes';
-
 
   @override
   Future<List<Reporte>> fetchReportesFiltered(ReporteQueryParams params) async {

@@ -6,7 +6,8 @@
 
 import 'dart:async';
 
-import '../logging/logger_port.dart';
+import 'package:gustagua_core/gustagua_core.dart' show LoggerPort;
+
 import '../network/connectivity_service.dart';
 import '../../domain/core/result.dart';
 import '../../domain/repositories/catalog_repository.dart';
