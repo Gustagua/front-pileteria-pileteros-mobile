@@ -174,6 +174,10 @@ class _SyncViewState extends State<SyncView> {
       if (_c.isListStale) (_) => const SyncInfoBanner(text: kSyncStaleBanner),
       if (overview.progress.phase == SyncPhase.needsSession)
         (_) => const SyncInfoBanner(text: kSyncNeedsSession, isError: true),
+      if (overview.progress.photosWaitForWifi)
+        (_) => SyncInfoBanner(
+          text: syncPhotosWaitForWifiText(overview.progress.pendingBytes),
+        ),
       if (overview.isEmpty)
         (_) => const SyncStateMessage(
           icon: Icons.cloud_done_outlined,

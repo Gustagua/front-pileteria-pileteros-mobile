@@ -7,6 +7,7 @@ import '../../../../core/service_locator.dart';
 import '../../sync/sync.dart';
 import '../../sync/open_sync_screen.dart';
 import '../viewmodels/settings_viewmodel.dart';
+import '../widgets/photo_wifi_only_tile.dart';
 import '../widgets/sign_out_dialogs.dart';
 import 'queue_debug_view.dart';
 
@@ -173,6 +174,13 @@ class SettingsView extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+          const Divider(height: 1),
+          // «Subir fotos solo con Wi-Fi» (SYNC-33): solo afecta a las fotos.
+          PhotoWifiOnlyTile(
+            preference: sl.photoUploadPreference,
+            progress: sl.syncProgress,
+            onChanged: sl.notifyPhotoPreferenceChanged,
           ),
           const Divider(height: 1),
           ListTile(

@@ -137,6 +137,38 @@ String _oneDecimal(double value) =>
     value.toStringAsFixed(1).replaceAll('.', ',');
 
 // ---------------------------------------------------------------------------
+// «Subir fotos solo con Wi-Fi» (SYNC-33, mobile#40)
+// ---------------------------------------------------------------------------
+
+const String kPhotosWifiOnlyTitle = 'Subir fotos solo con Wi-Fi';
+const String kPhotosWifiOnlyOffHint =
+    'Las fotos se envían con cualquier red, también con datos móviles.';
+const String kPhotosWifiOnlyOnHint =
+    'Con datos móviles se envían los reportes y las visitas, pero las fotos '
+    'esperan a tener Wi-Fi.';
+const String kPhotosWifiOnlyLoading = 'Leyendo el ajuste…';
+const String kPhotosWifiOnlyLoadFailed =
+    'No pudimos leer este ajuste. Cerrá esta pantalla y volvé a abrirla.';
+const String kPhotosWifiOnlySaveFailed =
+    'No se pudo guardar el cambio. Probá de nuevo.';
+
+/// El aviso de lo que espera el Wi-Fi: dice qué pasa, cuánto falta y qué hacer.
+/// Sin el peso de las fotos (no se conoce), no inventa una cifra.
+///
+/// En la pantalla «Sincronización» ([inSettings] en `false`) dice dónde se
+/// apaga la preferencia; en el propio ajuste ya se está ahí.
+String syncPhotosWaitForWifiText(int bytes, {bool inSettings = false}) {
+  final left = bytes > 0
+      ? 'Quedan ${formatSyncBytes(bytes)} de fotos esperando Wi-Fi.'
+      : 'Hay fotos esperando Wi-Fi.';
+  final what = inSettings
+      ? 'Conectate a una red Wi-Fi o apagá esta opción para enviarlas.'
+      : 'Conectate a una red Wi-Fi o apagá «$kPhotosWifiOnlyTitle» en '
+            'Configuración para enviarlas.';
+  return '$left $what';
+}
+
+// ---------------------------------------------------------------------------
 // Confirmación de «Descartar»
 // ---------------------------------------------------------------------------
 

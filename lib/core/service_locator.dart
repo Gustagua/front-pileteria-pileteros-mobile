@@ -8,7 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sync_engine/sync_engine.dart'
-    show NetworkKind, SyncTriggerReason, SystemClock;
+    show NetworkKind, SyncProgressPort, SyncTriggerReason, SystemClock;
 import 'package:uuid/uuid.dart';
 
 import 'di/hive_adapters.dart';
@@ -74,6 +74,8 @@ import '../infra/sync/queue/models/report_queue_item.dart';
 import '../infra/sync/pending_uploads/storage_pending_uploads_reader.dart';
 import '../infra/sync/photo_cleanup/photo_file_sweeper.dart';
 import '../infra/sync/photo_cleanup/photo_reference_source.dart';
+import '../infra/sync/photo_policy/photo_upload_preference.dart';
+import '../infra/sync/photo_policy/wifi_only_photo_policy.dart';
 import '../infra/sync/runtime/broadcast_sync_progress.dart';
 import '../infra/sync/runtime/broadcast_sync_triggers.dart';
 import '../infra/sync/runtime/engine_sync_actions.dart';
@@ -248,6 +250,19 @@ class ServiceLocator {
   /// El motor nuevo con sus disparadores conectados, o `null` si todavía no
   /// arrancó (o no pudo arrancar). La app le avisa de su ciclo de vida.
   SyncRuntime? get syncRuntime => _syncRuntime;
+
+  /// La preferencia «Subir fotos solo con Wi-Fi» (SYNC-33, mobile#40). Es del
+  /// teléfono: la lee la política del motor y la cambia el ajuste.
+  PhotoUploadPreference get photoUploadPreference => _photoUploadPreference;
+  final PhotoUploadPreference _photoUploadPreference =
+      const SharedPrefsPhotoUploadPreference();
+
+  /// Los avisos de avance del motor, o `null` si el motor no arrancó.
+  SyncProgressPort? get syncProgress => _syncProgress;
+
+  /// Avisa al motor que cambió la preferencia de fotos: las que esperaban el
+  /// Wi-Fi salen ya, o se muestra que esperan. No hace nada sin motor.
+  void notifyPhotoPreferenceChanged() => _syncRuntime?.preferenceChanged();
 
   /// El estado de la cola que ven el indicador de Home, las listas y la pantalla
   /// «Sincronización» (SYNC-32, mobile#73): uno por usuario de la sesión.
@@ -839,6 +854,12 @@ class ServiceLocator {
         connectivity: connectivity,
         triggers: triggers,
         progress: progress,
+        // «Subir fotos solo con Wi-Fi» (SYNC-33, mobile#40): el motor le
+        // pregunta antes de tomar cada foto.
+        photoPolicy: WifiOnlyPhotoPolicy(
+          preference: _photoUploadPreference,
+          connectivity: connectivity,
+        ),
         measurement: measurement,
         // La prórroga al salir existe solo en iOS (M-38b).
         backgroundGrace: Platform.isIOS

@@ -22,6 +22,10 @@ enum SyncTriggerReason {
   /// Venció la espera de un reintento: lo arma el propio motor, con la app
   /// abierta, para el trabajo que vuelve a poder salir primero.
   retryTimer,
+
+  /// El piletero cambió una preferencia que decide qué sale (por ejemplo,
+  /// «Subir fotos solo con Wi-Fi»): lo que estaba esperando puede salir ya.
+  preferenceChanged,
 }
 
 /// Los disparadores: quien los produce (el ciclo de vida de la app, la

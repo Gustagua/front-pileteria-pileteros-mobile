@@ -56,4 +56,4 @@ La espera de un 429 frena toda la subida, también al botón. El aviso del motor
 
 Sin pendientes, cargando, error de lectura (con «Reintentar»; si ya había lista, se sigue mostrando con un aviso), subiendo, inválido, sin red y sin sesión. Una acción en curso sobre un trabajo ignora el segundo toque, las acciones se hacen de a una y en orden, y una falla vuelve a habilitar los botones sin mostrar el error crudo. Volver atrás y reentrar con el mismo controlador o con uno nuevo muestra lo mismo. Listas largas (se arman de a poco), textos largos y texto al 200 %.
 
-Fuera de esta pantalla: la preferencia «Subir fotos solo con Wi-Fi» (SYNC-33) y los trabajos de otro usuario apartados (§5.9).
+Fuera de esta pantalla: la preferencia «Subir fotos solo con Wi-Fi» (SYNC-33, está en Configuración; la pantalla solo avisa cuántos MB esperan el Wi-Fi: ver `fotos-solo-wifi.md`) y los trabajos de otro usuario apartados (§5.9).

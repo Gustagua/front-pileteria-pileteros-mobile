@@ -62,6 +62,7 @@ final class SyncProgress {
     this.active,
     this.lastFullSyncAt,
     this.waitingUntil,
+    this.photosWaitForWifi = false,
   });
 
   final SyncPhase phase;
@@ -86,6 +87,11 @@ final class SyncProgress {
   /// fases.
   final DateTime? waitingUntil;
 
+  /// Hay fotos pendientes y no salen porque el piletero eligió «Subir fotos
+  /// solo con Wi-Fi» y la red de ahora no es Wi-Fi. Los datos del reporte y las
+  /// visitas no esperan. [pendingBytes] dice cuántos MB de fotos quedan.
+  final bool photosWaitForWifi;
+
   /// «Todo enviado»: nada pendiente ni inválido.
   bool get isAllSent => pendingJobs == 0 && invalidJobs == 0;
 
@@ -98,7 +104,8 @@ final class SyncProgress {
       other.pendingBytes == pendingBytes &&
       other.active == active &&
       other.lastFullSyncAt == lastFullSyncAt &&
-      other.waitingUntil == waitingUntil;
+      other.waitingUntil == waitingUntil &&
+      other.photosWaitForWifi == photosWaitForWifi;
 
   @override
   int get hashCode => Object.hash(
@@ -109,6 +116,7 @@ final class SyncProgress {
         active,
         lastFullSyncAt,
         waitingUntil,
+        photosWaitForWifi,
       );
 
   @override
