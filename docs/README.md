@@ -22,7 +22,7 @@ App móvil **offline-first** para pileteros en campo.
 - Catálogos cacheados localmente y actualizados con el cursor del servidor.
 - Fotos a calidad plena, subidas por `sign-upload` a R2 detrás de Supabase (la app no conoce R2).
 - Temas adaptativos (sol intenso, noche).
-- Autenticación con Supabase Auth; el refresh token va al almacén seguro del sistema. **Los datos locales (Hive) no se cifran**: ver [`offline-storage.md`](offline-storage.md) §3.
+- Autenticación con Supabase Auth. **La sesión (access y refresh token, que el SDK guarda en `SharedPreferences`) y los datos locales (Hive) no se cifran**: ver [`offline-storage.md`](offline-storage.md) §3.
 
 ---
 
@@ -131,5 +131,5 @@ docker compose -f compose.dev.yml run --rm flutter flutter test test/infra/sync/
 - `sync_engine` - El motor de sincronización (paquete local `packages/sync_engine`, Dart puro)
 - `hive_ce` y `hive_ce_flutter` - Persistencia local (sucesor mantenido de Hive 2; ver [`migracion-hive-ce.md`](migracion-hive-ce.md))
 - `connectivity_plus` - Detección de red
-- `flutter_secure_storage` - Refresh token y datos de desbloqueo local
+- `flutter_secure_storage` - Copia del refresh token y datos de desbloqueo local
 - `sentry_flutter` - Reporte de errores (con DSN por `--dart-define`; sin DSN no reporta)

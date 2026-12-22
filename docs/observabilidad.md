@@ -53,7 +53,7 @@ La sincronización es observable desde la propia app, sin herramientas:
 1. **Mirar «Sincronización»**: ¿hay trabajos `inválidos`? Cada uno trae su motivo (por código, nunca el texto del servidor) y «Reintentar» / «Descartar» / «Exportar». Un reporte `inválido` frena a sus fotos; una foto inválida no frena al reporte.
 2. **¿Espera?** Un trabajo que falló por red o por el servidor reintenta solo con espera creciente (15 s a 5 min), **sin límite de intentos**: no se «agota». «Sincronizar ahora» ignora la espera de un trabajo, no el freno global de un 429.
 3. **¿Sin sesión?** El motor se detiene hasta que haya sesión («Iniciá sesión para terminar de enviar»). Nada sale a nombre de otro usuario.
-4. **¿Solo Wi-Fi?** Con «Subir fotos solo con Wi-Fi» las fotos esperan datos móviles ([`fotos-solo-wifi.md`](fotos-solo-wifi.md)).
+4. **¿Solo Wi-Fi?** Con «Subir fotos solo con Wi-Fi» las fotos esperan a que haya Wi-Fi y no salen por datos móviles ([`fotos-solo-wifi.md`](fotos-solo-wifi.md)).
 5. **¿La app está cerrada?** Si el piletero no vuelve a abrir la app, lo pendiente no sale: no hay tarea de fondo (ADR-005). iOS da solo una prórroga corta al salir.
 6. **¿El almacén se apartó?** Si Home mostró «No pudimos leer lo pendiente de envío», el archivo original quedó al lado (`sync_jobs_box.hive.corrupto-<fecha>`) y los reportes se vuelven a preparar desde los borradores ([`cambio-de-via-reportes.md`](cambio-de-via-reportes.md), [`almacen-hive.md`](almacen-hive.md)).
 7. **Foto lenta**: las fotos suben a calidad plena y sin tope de tamaño (ADR-006); si el problema es el ancho de banda, esperar a una red mejor: el motor reintenta solo. El `PUT` corta si no avanza ningún byte en 30 s y vuelve a intentar.

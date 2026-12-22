@@ -24,7 +24,7 @@
 | RF1 | Crear reportes offline | Crear y subir reportes con imágenes, sync posterior por la cola única del motor ([`pipeline-reportes.md`](pipeline-reportes.md)) | ✅ |
 | RF2 | Borradores | Drafts rellenables gradualmente, persisten entre sesiones | ✅ |
 | RF3 | Cache catálogos | Cuentas, piscinas, productos (stock.items), tareas | ✅ |
-| RF4 | Autenticación Supabase | Auth JWT; el refresh token queda en el almacén seguro del sistema (`flutter_secure_storage`); desbloqueo local sin red con LUS ([`offline-storage.md`](offline-storage.md) §3) | ✅ |
+| RF4 | Autenticación Supabase | Auth JWT; hoy el SDK guarda la sesión en claro en `SharedPreferences`; desbloqueo local sin red con LUS ([`offline-storage.md`](offline-storage.md) §3) | ✅ |
 | RF5 | Listados siempre remotos | Reportes se consultan siempre desde servidor | ✅ |
 
 ### Backlog Futuro (Priorizado)
@@ -59,7 +59,7 @@
 | RNF4 | Arranque rápido | Presentar login ASAP | p95 < 3000ms (meta: hoy no se mide automáticamente) |
 | RNF5 | Mantenibilidad | Modularización, interfaces claras | Capas verificadas por el análisis y por tests de estructura; sin cobertura mínima configurada |
 | RNF6 | Observabilidad | Logs estructurados, reporte de errores (Sentry) y medición de la sincronización | Ver [observabilidad.md](observabilidad.md) |
-| RNF7 | Seguridad local | Supabase Auth, refresh token en el almacén seguro del sistema, la RLS como única barrera de permisos, ningún secreto en la app. **Los datos locales (borradores, catálogos, cola) no se cifran hoy**: cifrarlos no está decidido ([`offline-storage.md`](offline-storage.md) §3) | Sin secretos en el cliente; solo la clave pública |
+| RNF7 | Seguridad local | Supabase Auth, la RLS como única barrera de permisos, ningún secreto en la app. **La sesión (access y refresh token en `SharedPreferences`) y los datos locales (borradores, catálogos, cola) no se cifran hoy**: cifrar los datos locales no está decidido ([`offline-storage.md`](offline-storage.md) §3) | Sin secretos en el cliente; solo la clave pública |
 | RNF8 | Consistencia eventual | Catálogos toleran < 24h desactualización | Bajada en cada ciclo, a lo sumo cada 5 min |
 | RNF9 | UX simple | Flujo lineal, pocos taps, validación amigable | < 5 taps nuevo reporte |
 | RNF10 | Multi-plataforma | Sin branch code divergente | Android + iOS |
