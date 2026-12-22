@@ -8,6 +8,11 @@ import '../../infra/storage/adapters/adapters.dart';
 /// Los `typeId` 15, 17, 18, 60, 64, 69 y 70 eran de las colas viejas (retiradas
 /// en SYNC-40, mobile#44): no se vuelven a usar para otro modelo.
 ///
+/// Tampoco los de los modelos sin uso borrados en mobile#134: 30
+/// (`UserCuentaModel`), 34 y 35 (`UserPreferencesModel`, `AppThemeMode`), 40 a
+/// 43 (`ReportDetailCacheModel` y sus ítems) y 66 a 68 (caché local de
+/// notificaciones).
+///
 /// Los `typeId` tienen que coincidir con los `@HiveType` de los `.g.dart`; se
 /// registra solo lo que falta para poder llamarla más de una vez.
 void registerHiveAdapters() {
@@ -75,10 +80,7 @@ void registerHiveAdapters() {
     Hive.registerAdapter(PropiedadMedicionModelAdapter());
   }
 
-  // Config/Sync/Session (30-35)
-  if (!Hive.isAdapterRegistered(30)) {
-    Hive.registerAdapter(UserCuentaModelAdapter());
-  }
+  // Sync/Session (31-33)
   if (!Hive.isAdapterRegistered(31)) {
     Hive.registerAdapter(SyncStateModelAdapter());
   }
@@ -87,26 +89,6 @@ void registerHiveAdapters() {
   }
   if (!Hive.isAdapterRegistered(33)) {
     Hive.registerAdapter(SessionModelAdapter());
-  }
-  if (!Hive.isAdapterRegistered(34)) {
-    Hive.registerAdapter(UserPreferencesModelAdapter());
-  }
-  if (!Hive.isAdapterRegistered(35)) {
-    Hive.registerAdapter(AppThemeModeAdapter());
-  }
-
-  // Cache (40-43)
-  if (!Hive.isAdapterRegistered(40)) {
-    Hive.registerAdapter(ReportDetailCacheModelAdapter());
-  }
-  if (!Hive.isAdapterRegistered(41)) {
-    Hive.registerAdapter(CachedPropiedadItemAdapter());
-  }
-  if (!Hive.isAdapterRegistered(42)) {
-    Hive.registerAdapter(CachedTareaItemAdapter());
-  }
-  if (!Hive.isAdapterRegistered(43)) {
-    Hive.registerAdapter(CachedProductoItemAdapter());
   }
 
   // Estado de la visita activa (65)

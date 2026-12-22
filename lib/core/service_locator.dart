@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:gustagua_core/gustagua_core.dart' show EnvironmentConfig;
 import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -32,6 +33,7 @@ import '../domain/repositories/report_repository.dart';
 import '../domain/repositories/visita_repository.dart';
 import '../infra/app_version/app_version_gate.dart';
 import '../infra/app_version/supabase_version_requirement_source.dart';
+import '../infra/auth/secure_session_storage.dart';
 import '../infra/cache/flutter_photo_image_cache.dart';
 import '../infra/cache/visita_state_cache.dart';
 import '../infra/crash_reporting/crash_reporter.dart';
@@ -116,6 +118,21 @@ class ServiceLocator {
   CrashReporter crashReporter = const NoopCrashReporter();
   late final ConnectivityService _connectivityService;
   late final FlutterSecureStorage _secureStorage;
+
+  /// Dónde guarda su sesión el SDK de Supabase (mobile#134). Disponible después
+  /// de [init]; se le pasa a `Supabase.initialize`.
+  late final SecureSessionStorage sdkSessionStorage = SecureSessionStorage.forUrl(
+    EnvironmentConfig.supabaseUrl,
+    secureStorage: _secureStorage,
+    logger: _logger,
+  );
+
+  /// Antes de `Supabase.initialize`: sin sesión propia de la app, la que quedó
+  /// en el almacenamiento seguro (el llavero de iOS sobrevive a desinstalar) no
+  /// se restaura.
+  Future<void> discardOrphanSdkSession() => sdkSessionStorage.discardOrphan(
+    isAppSignedIn: _authLocalDataSource.hasStoredSession,
+  );
 
   // ══════════════════════════════════════════════════════════════════════════
   // HIVE BOXES
@@ -462,10 +479,7 @@ class ServiceLocator {
   }
 
   Future<void> _initSecureStorage() async {
-    _secureStorage = const FlutterSecureStorage(
-      aOptions: AndroidOptions(encryptedSharedPreferences: true),
-      iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
-    );
+    _secureStorage = kAppSecureStorage;
   }
 
   /// Boxes críticos para auth (session, profile, config).
@@ -579,6 +593,8 @@ class ServiceLocator {
       profileBox: _profileBox,
       configBox: _configBox,
       secureStorage: _secureStorage,
+      removeSdkSession: () => sdkSessionStorage.removePersistedSession(),
+      logger: _logger,
     );
   }
 

@@ -131,5 +131,5 @@ docker compose -f compose.dev.yml run --rm flutter flutter test test/infra/sync/
 - `sync_engine` - El motor de sincronización (paquete local `packages/sync_engine`, Dart puro)
 - `hive_ce` y `hive_ce_flutter` - Persistencia local (sucesor mantenido de Hive 2; ver [`migracion-hive-ce.md`](migracion-hive-ce.md))
 - `connectivity_plus` - Detección de red
-- `flutter_secure_storage` - Copia del refresh token y datos de desbloqueo local
+- `flutter_secure_storage` - Sesión (access y refresh token) y datos de desbloqueo local
 - `sentry_flutter` - Reporte de errores (con DSN por `--dart-define`; sin DSN no reporta)

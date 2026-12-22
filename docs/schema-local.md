@@ -2,7 +2,7 @@
 
 Los modelos que la app guarda en Hive, tal como están en el código. Para qué box guarda qué y cómo se limpia, ver [`offline-storage.md`](offline-storage.md). Este documento se arma desde los `@HiveType` / `@HiveField` de `lib/infra/storage/adapters/` y `lib/infra/cache/`: si cambia un modelo, cambia la tabla.
 
-> **Cifrado.** Ninguno de estos modelos se guarda cifrado: todos los boxes se abren sin `encryptionCipher`. El único box cifrado de la app es `encrypted_credentials` (clave derivada de LUS), que hoy no guarda nada. La sesión tampoco está protegida: el SDK de Supabase la guarda en claro en `SharedPreferences` (access y refresh token). En Hive, `SessionModel.refreshToken` existe pero la app lo deja en `null` y escribe una copia en `flutter_secure_storage`. Ver §3 de `offline-storage.md`.
+> **Cifrado.** Ninguno de estos modelos se guarda cifrado: todos los boxes se abren sin `encryptionCipher`. El único box cifrado de la app es `encrypted_credentials` (clave derivada de LUS), que hoy no guarda nada. Los tokens de la sesión no se guardan en Hive: `SessionModel.accessToken` y `refreshToken` se dejan en `null` y los tokens van a `flutter_secure_storage`. Ver §3 de `offline-storage.md`.
 
 > **La cola de envío no tiene modelos de Hive.** El box `sync_jobs_box` guarda cada trabajo del motor como su JSON (`SyncJob.toJson`, paquete `packages/sync_engine`) bajo su id: ver [`almacen-hive.md`](almacen-hive.md) y [`queue-architecture.md`](queue-architecture.md). Los modelos de las colas viejas (`ReportQueueItem`, `VisitaQueueItem`, `AddProductQueueItem`, `StockUsageQueueItem`, `NotificationRetryItem`, `QueueItemModel`) se retiraron en SYNC-40 ([`sin-cola-vieja.md`](sin-cola-vieja.md)).
 
@@ -28,8 +28,6 @@ Los modelos que la app guarda en Hive, tal como están en el código. Para qué 
 | `sync_jobs_box` | `String` (JSON de `SyncJob`) | id del trabajo; `__meta__` guarda la última secuencia |
 | `worker_logs_box` | `LogEntry` | automática |
 
-Definidos pero **sin box que los abra** hoy: `UserCuentaModel`, `UserPreferencesModel` (las preferencias están en `shared_preferences`), `ReportDetailCacheModel` con sus tres ítems (el detalle de un reporte se lee siempre del servidor, RF5) y los modelos de la caché local de notificaciones (`NotificationLocalState` y compañía). Se borran en [mobile#134](http://localhost:3000/Gustagua/front-pileteria-pileteros-mobile/issues/134) (decisión del orquestador, 22/12/2026, mobile#132); sus `typeId` quedan reservados.
-
 ## 2. `typeId`
 
 Son los de cada `@HiveType`; los registra a mano `registerHiveAdapters()` (`lib/core/di/hive_adapters.dart`).
@@ -39,13 +37,13 @@ Son los de cada `@HiveType`; los registra a mano `registerHiveAdapters()` (`lib/
 | 0-8 | `AccountModel`, `PiscinaModel`, `TareaModel`, `WorkerProfileModel`, `PropiedadModel`, `ProductoModel`, `CategoriaModel`, `MarcaModel`, `UnidadMedidaModel` |
 | 10-14, 19 | `ReportDraftModel`, `DraftPropiedadItem`, `DraftTareaItem`, `DraftProductoItem`, `DraftMedicionItem`, `DraftStatus` |
 | 20, 22, 24 | `TareaPiscinaModel`, `PropiedadPiscinaModel`, `PropiedadMedicionModel` |
-| 30-35 | `UserCuentaModel`, `SyncStateModel`, `SyncStatus`, `SessionModel`, `UserPreferencesModel`, `AppThemeMode` |
-| 40-43 | `ReportDetailCacheModel` y sus ítems |
+| 31-33 | `SyncStateModel`, `SyncStatus`, `SessionModel` |
 | 54 | `MedicionTipoModel` |
-| 65-68 | `VisitaActiva`, caché de notificaciones |
+| 65 | `VisitaActiva` |
 | 71 | `LogEntry` |
 | **15, 17, 18, 60, 64, 69, 70** | **Reservados, no se reusan**: eran de las colas viejas (retiradas en SYNC-40) |
 | 21 | Era `TaskConfigModel` (unificado en `TareaPiscinaModel`); no se reusa |
+| **30, 34, 35, 40-43, 66-68** | **Reservados, no se reusan**: `UserCuentaModel`, `UserPreferencesModel`, `AppThemeMode`, `ReportDetailCacheModel` y sus ítems, y la caché local de notificaciones (borrados en mobile#134) |
 
 Un `typeId` o un número de campo nunca se reasigna: un dato viejo en un teléfono se leería como otra cosa.
 
@@ -273,19 +271,6 @@ Modelo Hive para el perfil del trabajador autenticado.
 | 7 | `DateTime` | `updatedAt` |
 | 8 | `int` | `schemaVersion` |
 
-**`UserCuentaModel`** (typeId 30, `lib/infra/storage/adapters/user_cuenta_model.dart`)
-
-Modelo Hive para relación usuario-cuenta (qué cuentas atiende el piletero).
-
-| Campo | Tipo | Nombre |
-|---|---|---|
-| 0 | `String` | `id` |
-| 1 | `String` | `userId` |
-| 2 | `String` | `cuentaId` |
-| 3 | `bool` | `activo` |
-| 4 | `DateTime` | `updatedAt` |
-| 5 | `int` | `schemaVersion` |
-
 **`SyncStateModel`** (typeId 31, `lib/infra/storage/adapters/sync_state_model.dart`)
 
 Modelo Hive para estado de sincronización de catálogos.
@@ -319,7 +304,7 @@ Estado de sincronización de un catálogo.
 
 **`SessionModel`** (typeId 33, `lib/infra/storage/adapters/session_model.dart`)
 
-Modelo Hive para sesión del usuario. Se guarda **sin cifrar** en el box `session`.
+Modelo Hive para sesión del usuario. Se guarda **sin cifrar** en el box `session`, sin tokens: los campos 1 y 2 quedan en `null` (solo se leen para migrar lo que dejó una versión anterior).
 
 | Campo | Tipo | Nombre |
 |---|---|---|
@@ -331,37 +316,6 @@ Modelo Hive para sesión del usuario. Se guarda **sin cifrar** en el box `sessio
 | 5 | `DateTime?` | `lastActivityAt` |
 | 6 | `String?` | `deviceId` |
 | 7 | `int` | `schemaVersion` |
-
-**`UserPreferencesModel`** (typeId 34, `lib/infra/storage/adapters/user_preferences_model.dart`)
-
-Modelo Hive para preferencias del usuario.
-
-| Campo | Tipo | Nombre |
-|---|---|---|
-| 0 | `String` | `id` |
-| 1 | `AppThemeMode` | `themeMode` |
-| 2 | `bool` | `notificationsEnabled` |
-| 3 | `bool` | `autoSyncEnabled` |
-| 4 | `int` | `autoSyncIntervalMinutes` |
-| 5 | `bool` | `wifiOnlySync` |
-| 6 | `String?` | `defaultCuentaId` |
-| 7 | `bool` | `showCompletedTasks` |
-| 8 | `bool` | `vibrationEnabled` |
-| 9 | `String` | `locale` |
-| 10 | `DateTime` | `updatedAt` |
-| 11 | `int` | `schemaVersion` |
-
-**`AppThemeMode`** (typeId 35, `lib/infra/storage/adapters/user_preferences_model.dart`)
-
-Tema de la aplicación.
-
-| Campo | Tipo | Nombre |
-|---|---|---|
-| 0 | `` | `system` |
-| 1 | `` | `light` |
-| 2 | `` | `dark` |
-| 3 | `` | `highContrastLight` |
-| 4 | `` | `highContrastDark` |
 
 ### Borradores
 
@@ -458,93 +412,6 @@ Estado de la visita activa guardado localmente.
 | 2 | `String` | `cuentaNombre` |
 | 3 | `String` | `pileteroId` |
 | 4 | `DateTime` | `entradaTimestamp` |
-
-**`ReportDetailCacheModel`** (typeId 40, `lib/infra/storage/adapters/report_detail_cache_model.dart`)
-
-Modelo Hive para cache de detalles de reportes remotos. Usado para mostrar reportes históricos sin conexión.
-
-| Campo | Tipo | Nombre |
-|---|---|---|
-| 0 | `String` | `reporteId` |
-| 1 | `String` | `piscinaId` |
-| 2 | `String` | `piscinaNombre` |
-| 3 | `String` | `cuentaId` |
-| 4 | `String` | `cuentaNombre` |
-| 5 | `DateTime` | `fechaVisita` |
-| 6 | `String?` | `pileteroNombre` |
-| 7 | `String?` | `observacionGeneral` |
-| 8 | `List<CachedPropiedadItem>` | `propiedades` |
-| 9 | `List<CachedTareaItem>` | `tareas` |
-| 10 | `List<CachedProductoItem>` | `productos` |
-| 11 | `List<String>` | `fotosUrls` |
-| 12 | `String?` | `estado` |
-| 13 | `DateTime` | `cachedAt` |
-| 14 | `DateTime?` | `expiresAt` |
-| 15 | `int` | `schemaVersion` |
-
-**`CachedPropiedadItem`** (typeId 41, `lib/infra/storage/adapters/report_detail_cache_model.dart`)
-
-Item de propiedad cacheado.
-
-| Campo | Tipo | Nombre |
-|---|---|---|
-| 0 | `String` | `nombre` |
-| 1 | `double?` | `valor` |
-| 2 | `String?` | `unidad` |
-| 3 | `String?` | `observacion` |
-| 4 | `bool` | `enRango` |
-
-**`CachedTareaItem`** (typeId 42, `lib/infra/storage/adapters/report_detail_cache_model.dart`)
-
-Item de tarea cacheado.
-
-| Campo | Tipo | Nombre |
-|---|---|---|
-| 0 | `String` | `nombre` |
-| 1 | `bool` | `completada` |
-| 2 | `double?` | `valor` |
-| 3 | `String?` | `observacion` |
-
-**`CachedProductoItem`** (typeId 43, `lib/infra/storage/adapters/report_detail_cache_model.dart`)
-
-Item de producto cacheado.
-
-| Campo | Tipo | Nombre |
-|---|---|---|
-| 0 | `String` | `nombre` |
-| 1 | `double` | `cantidad` |
-| 2 | `String?` | `unidad` |
-| 3 | `String?` | `observacion` |
-
-**`NotificationLocalState`** (typeId 66, `lib/infra/cache/notification_local_cache.dart`)
-
-Estado local de una notificación.
-
-| Campo | Tipo | Nombre |
-|---|---|---|
-| 0 | `int` | `notificationId` |
-| 1 | `bool` | `isReadLocally` |
-| 2 | `bool` | `isDeletedLocally` |
-| 3 | `DateTime` | `lastModified` |
-
-**`NotificationBatchAction`** (typeId 67, `lib/infra/cache/notification_local_cache.dart`)
-
-Acciones batch sobre notificaciones.
-
-| Campo | Tipo | Nombre |
-|---|---|---|
-| 0 | `NotificationBatchActionType` | `action` |
-| 1 | `DateTime` | `timestamp` |
-
-**`NotificationBatchActionType`** (typeId 68, `lib/infra/cache/notification_local_cache.dart`)
-
-Tipos de acciones batch.
-
-| Campo | Tipo | Nombre |
-|---|---|---|
-| 0 | `` | `markAllAsRead` |
-| 1 | `` | `deleteAll` |
-| 2 | `` | `deleteRead` |
 
 ---
 
