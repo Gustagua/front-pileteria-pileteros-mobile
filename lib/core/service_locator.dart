@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sync_engine/sync_engine.dart'
@@ -24,6 +25,8 @@ import '../domain/repositories/notification_repository.dart';
 import '../domain/repositories/queue_repository.dart';
 import '../domain/repositories/report_repository.dart';
 import '../domain/repositories/visita_repository.dart';
+import '../infra/app_version/app_version_gate.dart';
+import '../infra/app_version/supabase_version_requirement_source.dart';
 import '../infra/cache/visita_state_cache.dart';
 import '../infra/crash_reporting/crash_reporter.dart';
 import '../infra/logging/crash_reporting_logger.dart';
@@ -213,6 +216,21 @@ class ServiceLocator {
 
   VisitaRepository get visitaRepository => _visitaRepository;
   VisitaStateCache get visitaStateCache => _visitaStateCache;
+
+  /// Versión mínima obligatoria (SYNC-42). Se arma sola la primera vez que se
+  /// pide, antes y sin depender de [init]: la guarda de `MaterialApp` la lee
+  /// desde el primer cuadro. La lectura de `public.app_versions` recién se hace
+  /// cuando alguien llama a `check()` (hay sesión iniciada).
+  AppVersionGate get appVersionGate => _appVersionGate ??= AppVersionGate(
+    installedVersion: () async => (await PackageInfo.fromPlatform()).version,
+    source: supabaseVersionRequirementSource(
+      client: () => Supabase.instance.client,
+      appCode: 'gpg',
+      platform: Platform.isIOS ? 'ios' : 'android',
+    ),
+    onIgnored: logIgnored,
+  );
+  AppVersionGate? _appVersionGate;
 
   SyncEngine get syncEngine => _syncEngine;
   BackgroundSyncService get backgroundSync => _backgroundSyncService;

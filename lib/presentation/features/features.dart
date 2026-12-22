@@ -1,6 +1,7 @@
 /// Presentation features barrel export.
 library;
 
+export 'app_update/app_update.dart';
 export 'auth/auth.dart';
 export 'home/home.dart';
 export 'hotels/hotels.dart';
