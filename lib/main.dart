@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import 'core/service_locator.dart';
 import 'domain/repositories/auth_repository.dart';
+import 'infra/app_version/store_opener.dart';
 import 'infra/crash_reporting/crash_reporting_config.dart';
 import 'infra/crash_reporting/sentry_crash_reporter.dart';
 import 'infra/notifications/active_visits_tracker.dart';
@@ -82,6 +83,13 @@ class GpgApp extends StatelessWidget {
       theme: GustaguaTheme.light,
       darkTheme: GustaguaTheme.dark,
       themeMode: ThemeMode.system,
+      // Versión mínima obligatoria (SYNC-42): la pantalla «Actualizá la app»
+      // va por encima de todo, también de lo que esté abierto.
+      builder: (context, child) => AppUpdateGuard(
+        gate: ServiceLocator.instance.appVersionGate,
+        openStore: openStoreUrl,
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: const _AppRoot(),
     );
   }
@@ -156,8 +164,23 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     }
   }
 
+  /// Versión mínima obligatoria (SYNC-42). Sin red o con cualquier falla no
+  /// bloquea; nunca lanza ni demora el arranque.
+  void _checkMinimumVersion({bool onlyIfStale = false}) {
+    try {
+      final gate = ServiceLocator.instance.appVersionGate;
+      unawaited(onlyIfStale ? gate.checkIfStale() : gate.check());
+    } catch (e) {
+      ServiceLocator.instance.logIgnored('app_version_check_call', e);
+    }
+  }
+
   /// Cuando la app vuelve, pausar notificación de sync si no hay pendientes.
   Future<void> _onAppResumed() async {
+    // Una app que queda días abierta también tiene que enterarse (con tope de
+    // una consulta por hora).
+    _checkMinimumVersion(onlyIfStale: true);
+
     // El motor nuevo (mobile#65). Va primero y aparte, como el pedido viejo.
     _notifySyncRuntime((runtime) => runtime.appResumed());
 
@@ -186,6 +209,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     if (mounted) {
       setState(() => _isAuthenticated = isAuthenticated);
       if (isAuthenticated) {
+        _checkMinimumVersion();
         _identifyForCrashReports();
         _startAuthStateListener();
         _notifySyncRuntime((runtime) => runtime.appStarted());
@@ -214,6 +238,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
 
   void _handleLoginSuccess() {
     setState(() => _isAuthenticated = true);
+    _checkMinimumVersion();
     _identifyForCrashReports();
     _startAuthStateListener();
     // El piletero acaba de iniciar sesión: lo pendiente de su usuario sale ya.
