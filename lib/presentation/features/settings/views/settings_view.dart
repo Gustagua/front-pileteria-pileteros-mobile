@@ -30,7 +30,7 @@ class SettingsView extends StatelessWidget {
             catalogRepository: sl.catalogRepository,
             queueRepository: sl.queueRepository,
             syncEngine: sl.syncEngine,
-            backgroundSyncService: sl.backgroundSync,
+            syncRequester: sl.syncRequester,
             requestSignOut: sl.requestSignOut,
           ),
           child: SettingsView(onSignOut: onSignOut),

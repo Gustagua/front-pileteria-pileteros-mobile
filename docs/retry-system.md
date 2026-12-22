@@ -1,5 +1,7 @@
 # Sistema de Reintentos - GPG Mobile Upload Pipeline
 
+> **Obsoleto (SYNC-40, mobile#44).** Este documento describe la cola vieja y el worker de Workmanager, que ya se retiraron: hoy la cola es una sola, la del motor de sincronización ([`cableado-del-motor.md`](./cableado-del-motor.md), [`almacen-hive.md`](./almacen-hive.md), [`subidor-de-fotos.md`](./subidor-de-fotos.md)). Se conserva por su historia; su reescritura es SYNC-45.
+
 > **Versión**: 2.0 (Consolidación WorkManager)
 > **Última actualización**: 25/01/2026
 

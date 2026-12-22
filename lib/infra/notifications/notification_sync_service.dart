@@ -18,7 +18,7 @@ import '../logging/logger_port.dart';
 /// - Suscripción realtime a nuevas notificaciones
 /// - Caché local del conteo de no leídas
 ///
-/// Diseñado para NO interferir con el WorkManager de reportes.
+/// Es independiente de la subida de reportes (la hace el motor de sincronización).
 /// La sincronización realtime es la principal fuente de actualizaciones.
 class NotificationSyncService {
   NotificationSyncService({

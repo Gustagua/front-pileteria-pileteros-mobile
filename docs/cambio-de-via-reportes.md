@@ -11,9 +11,8 @@ Decisiones de Cristian que mandan sobre el informe (`sync-mobile.md` §5.13):
 ## Qué cambió
 
 - Enviar un reporte (`ReportRepositoryImpl.submitReporte`) encola en el motor nuevo el reporte y todas sus fotos, **en una sola escritura**, por `ReportJobEnqueuer` (`lib/infra/sync/jobs/report_job_enqueuer.dart`) a través de `JobQueueRepository` (`lib/data/repositories/job_queue_repository.dart`). **Primero se guardan los trabajos y después se marca el borrador** (`enqueueThenMarkComplete`, D-12).
-- El worker de fondo **ya no registra** ningún procesador y su punto de entrada (`_callbackDispatcher`, mismo nombre) **es inerte**: devuelve «listo» sin abrir Hive. Al arrancar se **cancelan todas las tareas de Workmanager** que dejó una versión anterior (`BackgroundSyncService.retireLegacyTasks`). Ya no se registra la subida periódica, la inmediata ni la limpieza de borradores.
-- La cola vieja de reportes (`report_queue_modular_box`) **deja de escribirse**. El box sigue abierto en la app solo de lectura, para que el barrido de fotos sepa qué archivos nombra un ítem viejo (T-25). `ReportProcessor` y `QueueRepositoryImpl` quedan marcados como retirados hasta #44.
-- «Reintentar» (Ajustes, «Cola de Envío») y «Sincronizar» ya no programan una tarea: le piden un ciclo al motor (`BackgroundSyncService.scheduleImmediateSync`).
+- **Retirado en SYNC-40 (mobile#44):** el worker de fondo, la cola vieja (`report_queue_modular_box`, `ReportProcessor`, `QueueRepositoryImpl`) y Workmanager entero se borraron; el barrido de fotos ya no mira la cola vieja (solo borradores y trabajos del motor). Ver `docs/sin-cola-vieja.md`.
+- «Reintentar» (Ajustes, «Cola de Envío») y «Sincronizar» no programan una tarea: le piden un ciclo al motor (`SyncRequester.scheduleImmediateSync`).
 - Los reportes pendientes cuentan, con su dueño, para cerrar sesión (cierra la pendiente P4 de #35: la cola vieja no tenía dueño).
 - Ya no se presta el token de sesión a un proceso de fondo (`handOffSessionToWorker` deja de llamarse) y se saca la notificación «pendientes» del worker al salir de la app: lo que muestra el avance es el servicio en primer plano de Android (#70) y el aviso de iOS (#71).
 
@@ -84,7 +83,7 @@ Un paso que falla no impide los demás ni corta el ciclo. Una foto que el servid
 - `test/infra/sync/jobs/discard_recording_job_store_test.dart`, `report_housekeeping_task_test.dart`.
 - `test/data/repositories/job_queue_repository_test.dart`: la cola de reportes sobre el motor (estados combinados, reintentar, cancelar).
 - `test/infra/storage/sync_store_notice_test.dart`: la marca, el aviso y su texto.
-- `test/infra/sync/jobs/cambio_de_via_reportes_test.dart`: guardas por texto fuente (los archivos con Workmanager no compilan en test): el worker inerte, sin tareas nuevas, nadie escribe la cola vieja, el cableado del arranque.
+- `test/infra/sync/jobs/cambio_de_via_reportes_test.dart`: guardas por texto fuente (el ServiceLocator no se arma en test): nadie nombra la cola vieja, el cableado del arranque.
 
 ## Pruebas en dispositivo (§9.6 de `sync-mobile.md`) — pendientes
 

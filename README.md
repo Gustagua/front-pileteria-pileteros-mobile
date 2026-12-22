@@ -43,13 +43,13 @@ Los tags `vX.Y.Z` de las libs **se envían a GitHub en el momento** (no con el e
 2. **Esperar a que el tag esté en GitHub**: `git ls-remote --tags https://github.com/Gustagua/lib-core.git vX.Y.Z`. Si todavía no está, pedirle a infra el envío antes de seguir.
 3. Recién entonces subir el `ref` en `pubspec.yaml`, correr `flutter pub get` en Docker (actualiza `pubspec.lock`: `resolved-ref` es el SHA del tag) y commitear ambos archivos. Con un `ref` que no está en GitHub, `pub get` falla en Docker, CI y deploy.
 
-### Deuda conocida de tests
+### Tests fuera del check
 
-`bin/check.sh` excluye, con comentario, `test/integration/*` (necesitan Supabase; la cola de reportes se prueba contra el backend en `test/contrato/`) y cinco tests unitarios que **no compilan** contra el código actual (mocks desactualizados). El resto (297 tests) corre y pasa. Arreglar esos cinco y sacarlos de la lista es trabajo pendiente.
+`bin/check.sh` excluye `test/integration/*` (necesitan un Supabase real o local) y `test/contrato/*` (corren aparte, contra el backend; ver abajo). Todo lo demás corre en el check y en el CI de PR.
 
-### Carril de contrato (cola de reportes contra el backend)
+### Carril de contrato (la app contra el backend)
 
-`test/contrato/` corre el procesador **real** de la cola de reportes (`ReportProcessor`) contra el backend real: Postgres de Supabase con las migraciones de `backend-supabase` más PostgREST, la API REST que usa `supabase_flutter`. Cubre que un reporte con mediciones, tarea, ítem e imagen entra, que el reenvío con el mismo `client_local_id` es idempotente, y deja registrado qué hace hoy la cola cuando el servidor rechaza (`success=false`: host de imagen no permitido o piscina ajena). El almacenamiento de fotos (R2) se reemplaza por un doble.
+`test/contrato/` corre código de la app contra el backend real: Postgres de Supabase con las migraciones de `backend-supabase` más PostgREST, la API REST que usa `supabase_flutter`. Hoy cubre la versión mínima obligatoria (`public.app_versions`). Las pruebas de contrato de la cola de reportes vieja se retiraron junto con ella (SYNC-40, mobile#44); el contrato del motor nuevo contra el servidor es trabajo aparte.
 
 ```bash
 bash bin/contrato.sh                                   # migraciones de origin/develop de backend-supabase

@@ -1,32 +1,22 @@
 import 'dart:io' show Platform;
 
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:hive/hive.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 import '../../domain/repositories/queue_repository.dart';
-import '../../infra/storage/worker_auth_storage.dart';
-
-/// Clave en el config box donde el worker registra el timestamp de su
-/// ultimo run exitoso. Permite distinguir "worker nunca corrio en 9 dias"
-/// vs "worker corrio pero fallo".
-const String kLastSuccessfulWorkerRunAtKey = 'last_successful_worker_run_at';
 
 /// Recopila un snapshot del estado de la app para diagnostico remoto.
 ///
-/// Incluye device, app version, estado de auth del worker, stats de cola
-/// y timestamp del ultimo run exitoso. Se exporta junto con los reportes
-/// pendientes para que podamos diagnosticar por que un piletero remoto
-/// no esta subiendo.
+/// Incluye device, app version, estado de la sesion del SDK y stats de cola.
+/// Se exporta junto con los reportes pendientes para que podamos diagnosticar
+/// por que un piletero remoto no esta subiendo.
 class DiagnosticsCollector {
   DiagnosticsCollector({
     required QueueRepository queueRepository,
-    required Box<dynamic> configBox,
-  })  : _queueRepository = queueRepository,
-        _configBox = configBox;
+  }) : _queueRepository = queueRepository;
 
   final QueueRepository _queueRepository;
-  final Box<dynamic> _configBox;
 
   Future<Map<String, dynamic>> collect() async {
     final results = await Future.wait([
@@ -42,7 +32,6 @@ class DiagnosticsCollector {
       'device': results[1],
       'auth': results[2],
       'queue_stats': results[3],
-      'sync_state': _collectSyncState(),
     };
   }
 
@@ -96,12 +85,16 @@ class DiagnosticsCollector {
 
   Future<Map<String, dynamic>> _collectAuthInfo() async {
     try {
-      final creds = await WorkerAuthStorage.getCredentials();
+      final session = Supabase.instance.client.auth.currentSession;
+      final expiresAt = session?.expiresAt;
+      final expiresAtUtc = expiresAt == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(expiresAt * 1000, isUtc: true);
       return {
-        'has_credentials': creds != null,
-        'access_token_expires_at': creds?.expiresAt?.toIso8601String(),
-        'access_token_expired': creds?.isExpired,
-        'user_id': creds?.userId,
+        'has_session': session != null,
+        'access_token_expires_at': expiresAtUtc?.toIso8601String(),
+        'access_token_expired': session?.isExpired,
+        'user_id': session?.user.id,
       };
     } catch (e) {
       return {'error': e.toString()};
@@ -117,21 +110,6 @@ class DiagnosticsCollector {
         },
         failure: (err) => {'error': err.message},
       );
-    } catch (e) {
-      return {'error': e.toString()};
-    }
-  }
-
-  Map<String, dynamic> _collectSyncState() {
-    try {
-      final lastRun = _configBox.get(kLastSuccessfulWorkerRunAtKey) as String?;
-      return {
-        'last_successful_worker_run_at': lastRun,
-        if (lastRun != null)
-          'minutes_since_last_run': DateTime.now()
-              .difference(DateTime.parse(lastRun))
-              .inMinutes,
-      };
     } catch (e) {
       return {'error': e.toString()};
     }

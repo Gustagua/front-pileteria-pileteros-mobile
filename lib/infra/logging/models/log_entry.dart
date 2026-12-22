@@ -2,9 +2,9 @@ import 'package:hive/hive.dart';
 
 /// Entrada de log persistida en Hive.
 ///
-/// Source `'worker'` corresponde al isolate de Workmanager (background);
-/// `'main'` al isolate principal de la app. `runId` agrupa los logs de
-/// una corrida específica del worker.
+/// Source `'main'` es el isolate principal de la app. `'worker'` era el
+/// isolate de la tarea de fondo (retirada en SYNC-40, mobile#44): solo queda en
+/// logs viejos. `runId` agrupa los logs de una corrida.
 class LogEntry {
   LogEntry({
     required this.timestamp,

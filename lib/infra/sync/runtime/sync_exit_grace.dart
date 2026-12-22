@@ -5,7 +5,7 @@
 // primero los datos y siga con la foto, y si la prórroga está por vencer corta
 // limpio y deja el trabajo `pendiente` (nunca `en vuelo`).
 //
-// No sabe de Workmanager ni de plugins: habla con el motor y con la API Dart
+// No sabe de plugins: habla con el motor y con la API Dart
 // de la prórroga (`BackgroundGrace`), así que se prueba con dobles.
 
 import 'dart:async';

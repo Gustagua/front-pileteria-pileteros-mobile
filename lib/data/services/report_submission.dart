@@ -1,7 +1,7 @@
 // lib/data/services/report_submission.dart
 //
 // Paso de borrador a cola (D-12). Vive aparte del repositorio para poder
-// probarse sin las dependencias de Workmanager.
+// probarse sin arrastrar el ServiceLocator.
 
 import '../../domain/core/missing_photos_failure.dart';
 import '../../domain/core/result.dart';

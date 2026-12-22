@@ -9,8 +9,6 @@ import '../../../../core/service_locator.dart';
 import '../../../../data/services/diagnostics_collector.dart';
 import '../../../../data/services/failed_report_exporter.dart';
 import '../../../../domain/repositories/queue_repository.dart';
-import '../../../../infra/sync/sync_events.dart';
-import '../../../../infra/sync/sync_state_bus.dart';
 import 'worker_logs_view.dart';
 import '../widgets/queue_debug_header.dart';
 import '../widgets/queue_debug_menu.dart';
@@ -36,7 +34,6 @@ class _QueueDebugViewState extends State<QueueDebugView> {
   String? _error;
   Timer? _refreshTimer;
   bool _isExporting = false;
-  StreamSubscription<SyncEvent>? _syncSub;
   
   // Filtro activo - por defecto NO muestra completados
   QueueItemStatus? _filterStatus;
@@ -47,35 +44,15 @@ class _QueueDebugViewState extends State<QueueDebugView> {
     super.initState();
     _loadItems();
     
-    // Suscribirse al bus de eventos de sync
-    _syncSub = SyncStateBus().stream.listen(_onSyncEvent);
-    
     // Auto-refresh cada 5 segundos como fallback
     _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _loadItems();
     });
   }
   
-  void _onSyncEvent(SyncEvent event) {
-    // Refrescar ante cualquier evento de item o ciclo
-    if (event is ItemStarted ||
-        event is ItemProgress ||
-        event is ItemSucceeded ||
-        event is ItemRetryScheduled ||
-        event is ItemFailed ||
-        event is SyncCycleStarted ||
-        event is SyncCycleCompleted ||
-        event is QueueItemAdded ||
-        event is QueueItemRemoved ||
-        event is QueueCleared) {
-      _loadItems();
-    }
-  }
-
   @override
   void dispose() {
     _refreshTimer?.cancel();
-    _syncSub?.cancel();
     super.dispose();
   }
 
@@ -292,7 +269,6 @@ class _QueueDebugViewState extends State<QueueDebugView> {
       // es la exportacion que el usuario manda cuando hay un piletero stuck.
       final diagnostics = DiagnosticsCollector(
         queueRepository: sl.queueRepository,
-        configBox: sl.configBox,
       );
 
       final exporter = FailedReportExporter(
@@ -371,17 +347,16 @@ class _QueueDebugViewState extends State<QueueDebugView> {
   Future<void> _processAll() async {
     final messenger = ScaffoldMessenger.of(context);
     messenger.showSnackBar(
-      const SnackBar(content: Text('Agendando procesamiento de cola...')),
+      const SnackBar(content: Text('Pidiendo la sincronización de la cola...')),
     );
     
-    // Agendar procesamiento vía WorkManager usando service locator
-    // El procesamiento ocurre en background y funciona con app cerrada
-    await sl.backgroundSync.scheduleImmediateSync();
+    // Le pide un ciclo al motor de sincronización (corre con la app abierta).
+    await sl.syncRequester.scheduleImmediateSync();
     
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       const SnackBar(
-        content: Text('Cola agendada. WorkManager procesará en background.'),
+        content: Text('Sincronización pedida. La cola se envía con la app abierta.'),
       ),
     );
     

@@ -6,7 +6,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
-import 'package:gpg/infra/storage/hive_config.dart';
+import 'package:gpg/infra/storage/hive_boxes.dart';
 import 'package:gpg/infra/storage/safe_box_opener.dart';
 import 'package:hive/hive.dart';
 

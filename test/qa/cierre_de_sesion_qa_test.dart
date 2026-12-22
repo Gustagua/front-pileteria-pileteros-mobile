@@ -3,8 +3,8 @@
 // accesibilidad, tamaños, navegación y casos límite. Sobre el flujo real
 // (`runSignOutFlow`) con el tema real de la app (`GustaguaTheme`).
 //
-// `SettingsView` no se puede construir en tests (su ViewModel importa
-// `background_sync_service.dart`): el botón se arma como el de la pantalla.
+// `SettingsView` no se puede construir en tests (arrastra el ServiceLocator, con
+// toda la app): el botón se arma como el de la pantalla.
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;

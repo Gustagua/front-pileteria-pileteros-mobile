@@ -10,7 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gpg/infra/storage/drafts_recovery_notice.dart';
-import 'package:gpg/infra/storage/hive_config.dart';
+import 'package:gpg/infra/storage/hive_boxes.dart';
 import 'package:gpg/infra/storage/safe_box_opener.dart';
 import 'package:gpg/presentation/widgets/drafts_recovery_dialog.dart';
 import 'package:hive/hive.dart';

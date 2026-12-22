@@ -2,12 +2,11 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../../infra/cache/visita_state_cache.dart';
 import '../../infra/logging/models/log_entry.dart';
 import '../../infra/storage/adapters/adapters.dart';
-import '../../infra/sync/queue/models/add_product_queue_item.dart';
-import '../../infra/sync/queue/models/report_queue_item.dart';
-import '../../infra/sync/queue/models/visita_queue_item.dart';
-import '../../infra/sync/queue/queue_status.dart';
 
-/// Registra los adapters de Hive que usa la app (main y worker).
+/// Registra los adapters de Hive que usa la app.
+///
+/// Los `typeId` 15, 17, 18, 60, 64, 69 y 70 eran de las colas viejas (retiradas
+/// en SYNC-40, mobile#44): no se vuelven a usar para otro modelo.
 ///
 /// Los `typeId` tienen que coincidir con los `@HiveType` de los `.g.dart`; se
 /// registra solo lo que falta para poder llamarla más de una vez.
@@ -56,15 +55,6 @@ void registerHiveAdapters() {
   }
   if (!Hive.isAdapterRegistered(14)) {
     Hive.registerAdapter(DraftMedicionItemAdapter()); // typeId=14 - ¡FALTABA!
-  }
-  if (!Hive.isAdapterRegistered(15)) {
-    Hive.registerAdapter(QueueItemModelAdapter()); // typeId=15
-  }
-  if (!Hive.isAdapterRegistered(17)) {
-    Hive.registerAdapter(QueueItemTypeAdapter()); // typeId=17
-  }
-  if (!Hive.isAdapterRegistered(18)) {
-    Hive.registerAdapter(QueueItemStatusAdapter()); // typeId=18
   }
   if (!Hive.isAdapterRegistered(19)) {
     Hive.registerAdapter(DraftStatusAdapter()); // typeId=19
@@ -119,25 +109,9 @@ void registerHiveAdapters() {
     Hive.registerAdapter(CachedProductoItemAdapter());
   }
 
-  // Visita Queue + State (60, 64, 65)
-  if (!Hive.isAdapterRegistered(60)) {
-    Hive.registerAdapter(VisitaQueueItemAdapter());
-  }
-  if (!Hive.isAdapterRegistered(64)) {
-    Hive.registerAdapter(QueueStatusAdapter());
-  }
+  // Estado de la visita activa (65)
   if (!Hive.isAdapterRegistered(65)) {
     Hive.registerAdapter(VisitaActivaAdapter());
-  }
-
-  // Add Product Queue (69)
-  if (!Hive.isAdapterRegistered(69)) {
-    Hive.registerAdapter(AddProductQueueItemAdapter());
-  }
-
-  // Report Queue modular (70)
-  if (!Hive.isAdapterRegistered(70)) {
-    Hive.registerAdapter(ReportQueueItemAdapter());
   }
 
   // Worker logs (71)

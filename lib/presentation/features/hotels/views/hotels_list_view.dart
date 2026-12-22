@@ -204,7 +204,7 @@ class _HotelsListContent extends StatelessWidget {
     final visitaVm = VisitaViewModel(
       visitaRepository: sl.visitaRepository,
       visitaStateCache: sl.visitaStateCache,
-      backgroundSyncService: sl.backgroundSync,
+      syncRequester: sl.syncRequester,
       logger: sl.logger,
       getPileteroId: () => sl.authRepository.currentUserId ?? '',
       cuentaId: cuenta.id,

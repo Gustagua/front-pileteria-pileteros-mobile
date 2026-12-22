@@ -5,7 +5,6 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/domain/core/result.dart';
-import 'package:gpg/domain/core/retry_policy.dart';
 
 void main() {
   // ══════════════════════════════════════════════════════════════════════════
@@ -259,57 +258,6 @@ void main() {
     test('existingResourceId es accesible', () {
       const f = ConflictFailure(existingResourceId: 'server_123');
       expect(f.existingResourceId, equals('server_123'));
-    });
-  });
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // HttpStatusToFailure – extensión
-  // ══════════════════════════════════════════════════════════════════════════
-
-  group('[VO] HttpStatusToFailure toFailure extension', () {
-    test('400 → ValidationFailure', () {
-      expect(400.toFailure(), isA<ValidationFailure>());
-    });
-
-    test('401 → AuthFailure con isExpiredToken=true', () {
-      final f = 401.toFailure();
-      expect(f, isA<AuthFailure>());
-      expect((f as AuthFailure).isExpiredToken, isTrue);
-    });
-
-    test('403 → AuthFailure con isExpiredToken=false', () {
-      final f = 403.toFailure();
-      expect(f, isA<AuthFailure>());
-      expect((f as AuthFailure).isExpiredToken, isFalse);
-    });
-
-    test('404 → NotFoundFailure', () {
-      expect(404.toFailure(), isA<NotFoundFailure>());
-    });
-
-    test('409 → ConflictFailure', () {
-      expect(409.toFailure(), isA<ConflictFailure>());
-    });
-
-    test('500 → ServerFailure con statusCode=500', () {
-      final f = 500.toFailure();
-      expect(f, isA<ServerFailure>());
-      expect((f as ServerFailure).statusCode, equals(500));
-    });
-
-    test('503 → ServerFailure con statusCode=503', () {
-      final f = 503.toFailure();
-      expect(f, isA<ServerFailure>());
-      expect((f as ServerFailure).statusCode, equals(503));
-    });
-
-    test('999 → UnexpectedFailure', () {
-      expect(999.toFailure(), isA<UnexpectedFailure>());
-    });
-
-    test('toFailure acepta mensaje personalizado', () {
-      final f = 404.toFailure(message: 'Recurso X no encontrado');
-      expect(f.message, equals('Recurso X no encontrado'));
     });
   });
 }

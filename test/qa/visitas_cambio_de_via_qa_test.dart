@@ -4,10 +4,9 @@
 // reintento, doble toque, qué dice el aviso, qué queda en el teléfono, qué
 // cuenta para cerrar sesión y que nada de ubicación vaya a los logs.
 //
-// `VisitaViewModel` no se puede construir en tests (importa
-// `background_sync_service.dart`, que no compila en Linux): lo que dependa de
-// él se prueba con guardas sobre el texto fuente, igual que el resto de los
-// tests de cambio de vía.
+// Lo que depende de `VisitaViewModel` (que arma la pantalla) se prueba con
+// guardas sobre el texto fuente, igual que el resto de los tests de cambio de
+// vía.
 
 import 'dart:io';
 
@@ -342,7 +341,6 @@ void main() {
 
   group('cierre de sesión', () {
     StoragePendingUploadsReader reader() => StoragePendingUploadsReader(
-      legacyReports: () async => const [],
       jobStore: () => inner,
       currentUserId: () => _piletero,
     );

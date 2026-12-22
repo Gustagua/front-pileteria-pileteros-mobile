@@ -1,11 +1,10 @@
 // test/infra/sync/jobs/cambio_de_via_productos_test.dart
 //
 // SYNC-25 (mobile#33): el cambio de vía de los productos agregados. Guardas de
-// que no vuelvan a salir por dos vías (el worker no registra su procesador y
-// nadie escribe la cola vieja) y de cómo cuentan para cerrar sesión.
+// que no vuelvan a salir por dos vías (nadie escribe la cola vieja, retirada en
+// SYNC-40, mobile#44) y de cómo cuentan para cerrar sesión.
 //
-// Los archivos que importan Workmanager no compilan en test: las guardas leen
-// el código fuente.
+// El ServiceLocator no se arma en tests: las guardas leen el código fuente.
 
 import 'dart:io';
 
@@ -22,21 +21,6 @@ String _code(String path) => _source(path)
     .join('\n');
 
 void main() {
-  group('el worker deja de registrar el procesador de productos', () {
-    final worker = _code('lib/infra/sync/background_sync_service.dart');
-
-    test('no lo importa ni lo construye', () {
-      expect(worker, isNot(contains('AddProductProcessor')));
-      expect(worker, isNot(contains('add_product_processor')));
-    });
-
-    test('ya no registra ningún procesador: el punto de entrada es inerte '
-        '(SYNC-26, mobile#42)', () {
-      expect(worker, isNot(contains('Processor(')));
-      expect(worker, isNot(contains('QueueOrchestrator')));
-    });
-  });
-
   group('la cola vieja de productos deja de escribirse', () {
     test('el repositorio de reportes no toca la cola vieja ni el worker', () {
       final repo = _code('lib/data/repositories/report_repository_impl.dart');
@@ -45,6 +29,21 @@ void main() {
       expect(repo, isNot(contains('addProductQueue')));
       expect(repo, isNot(contains('scheduleImmediateSync')));
       expect(repo, contains('_productEnqueuer.enqueue('));
+    });
+
+    test('nadie en lib nombra la cola vieja de productos', () {
+      final offenders = <String>[];
+      for (final entity in Directory('lib').listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final code = _code(entity.path);
+        if (code.contains('addProductQueue') ||
+            code.contains('add_product_queue_box') ||
+            code.contains('AddProductQueueItem')) {
+          offenders.add(entity.path);
+        }
+      }
+
+      expect(offenders, isEmpty);
     });
 
     test('la app no abre el box viejo ni lo cuenta como trabajo pendiente', () {

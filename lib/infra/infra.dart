@@ -7,6 +7,4 @@ export 'edge_functions/edge_functions.dart';
 export 'logging/logger.dart';
 export 'network/connectivity.dart';
 export 'storage/encrypted_hive_service.dart';
-export 'storage/worker_auth_storage.dart';
-export 'storage/worker_supabase_client.dart';
-export 'sync/background_sync_service.dart';
+export 'sync/sync_requester.dart';

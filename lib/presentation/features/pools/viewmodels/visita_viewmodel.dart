@@ -6,7 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../../../../domain/repositories/visita_repository.dart';
 import '../../../../infra/cache/visita_state_cache.dart';
 import '../../../../infra/logging/logger_port.dart';
-import '../../../../infra/sync/background_sync_service.dart';
+import '../../../../infra/sync/sync_requester.dart';
 
 /// Estado de la visita para la UI.
 enum VisitaUiState {
@@ -34,14 +34,14 @@ class VisitaViewModel extends ChangeNotifier {
   VisitaViewModel({
     required VisitaRepository visitaRepository,
     required VisitaStateCache visitaStateCache,
-    required BackgroundSyncService backgroundSyncService,
+    required SyncRequester syncRequester,
     required LoggerPort logger,
     required String Function() getPileteroId,
     required String cuentaId,
     required String cuentaNombre,
   })  : _visitaRepository = visitaRepository,
         _visitaStateCache = visitaStateCache,
-        _backgroundSyncService = backgroundSyncService,
+        _syncRequester = syncRequester,
         _logger = logger,
         _getPileteroId = getPileteroId,
         _cuentaId = cuentaId,
@@ -51,7 +51,7 @@ class VisitaViewModel extends ChangeNotifier {
 
   final VisitaRepository _visitaRepository;
   final VisitaStateCache _visitaStateCache;
-  final BackgroundSyncService _backgroundSyncService;
+  final SyncRequester _syncRequester;
   final LoggerPort _logger;
   final String Function() _getPileteroId;
   final String _cuentaId;
@@ -167,7 +167,7 @@ class VisitaViewModel extends ChangeNotifier {
 
       // Disparar sync para que suba la entrada (no es un pedido del piletero:
       // respeta la espera de lo que falló hace poco).
-      unawaited(_backgroundSyncService.notifyJobEnqueued());
+      unawaited(_syncRequester.notifyJobEnqueued());
 
       notifyListeners();
       return true;
@@ -217,7 +217,7 @@ class VisitaViewModel extends ChangeNotifier {
 
       // Disparar sync para que suba la salida (respeta la espera de lo que
       // falló hace poco).
-      unawaited(_backgroundSyncService.notifyJobEnqueued());
+      unawaited(_syncRequester.notifyJobEnqueued());
 
       _visitaId = null;
       _entradaTimestamp = null;

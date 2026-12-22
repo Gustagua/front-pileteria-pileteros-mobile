@@ -69,7 +69,7 @@ workflows:
             flutter create --platforms=ios .
           fi
 
-          # Forzar target minimo iOS compatible con plugins (ej. workmanager_apple).
+          # Forzar target minimo iOS compatible con los plugins.
           if grep -q "^# platform :ios" ios/Podfile; then
             sed -i '' "s/^# platform :ios.*/platform :ios, '$IOS_MIN_VERSION'/" ios/Podfile
           elif grep -q "^platform :ios" ios/Podfile; then

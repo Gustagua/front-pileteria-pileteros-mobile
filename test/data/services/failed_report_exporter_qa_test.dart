@@ -1,12 +1,13 @@
 // test/data/services/failed_report_exporter_qa_test.dart
 //
-// QA de #26 (SYNC-08): casos de uso real del exportador de fallidos y de
-// «Reintentar» sobre la cola viva, más allá de los tests del implementador:
-// textos con tildes/emoji, fotos faltantes, payload ilegible, fallo de lectura
-// de la cola, «Reintentar» en lote y que no se pierda ningún dato del ítem.
+// QA de #26 (SYNC-08): casos de uso real del exportador de fallidos sobre la
+// cola viva, más allá de los tests del implementador: textos con tildes/emoji,
+// fotos faltantes, payload ilegible, fallo de lectura de la cola y qué reportes
+// salen en el ZIP.
 //
-// Hive real en dir temporal; repositorio fake sobre el box (QueueRepositoryImpl
-// no compila en test por workmanager_apple).
+// La cola es un repositorio en memoria (`exporter_queue_support.dart`): el real
+// lee el almacén del motor. El «Reintentar» lo prueba el motor
+// (`test/infra/sync/runtime/`).
 
 import 'dart:convert';
 import 'dart:io';
@@ -14,97 +15,25 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/data/datasources/report_datasource.dart';
-import 'package:gpg/data/repositories/report_queue_mapping.dart';
 import 'package:gpg/data/services/failed_report_exporter.dart';
-import 'package:gpg/domain/core/result.dart';
 import 'package:gpg/domain/repositories/queue_repository.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
-import 'package:gpg/infra/storage/hive_config.dart';
-import 'package:gpg/infra/sync/queue/models/report_queue_item.dart';
-import 'package:gpg/infra/sync/queue/queue_status.dart';
+import 'package:gpg/infra/storage/hive_boxes.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _LiveQueueRepository extends Fake implements QueueRepository {
-  _LiveQueueRepository(this.box);
-  final Box<ReportQueueItem> box;
-
-  /// Si no es null, toda lectura falla con este mensaje.
-  String? failWith;
-
-  @override
-  Future<Result<List<QueueItem>, Failure>> getQueueItems() async {
-    if (failWith != null) {
-      return Result.failure(CacheFailure(message: failWith!));
-    }
-    return Result.success(box.values.map(mapReportQueueItemToDomain).toList());
-  }
-
-  @override
-  Future<Result<QueueItem?, Failure>> getQueueItemByReporte(
-    String reporteId,
-  ) async {
-    if (failWith != null) {
-      return Result.failure(CacheFailure(message: failWith!));
-    }
-    for (final item in box.values) {
-      if (item.reporteLocalId == reporteId) {
-        return Result.success(mapReportQueueItemToDomain(item));
-      }
-    }
-    return const Result.success(null);
-  }
-}
+import 'exporter_queue_support.dart';
 
 class _MockReportLocalDataSource extends Mock
     implements ReportLocalDataSource {}
-
-ReportQueueItem _item(
-  String reporteId, {
-  QueueStatus status = QueueStatus.pending,
-  List<String> fotos = const [],
-  String? lastError,
-  DateTime? nextRetryAt,
-  int attemptCount = 0,
-  String? payloadOverride,
-  String? observacion,
-}) {
-  final payload =
-      payloadOverride ??
-      ReportUploadPayload(
-        localId: reporteId,
-        piscinaId: 'p1',
-        cuentaId: 'c1',
-        fechaVisita: DateTime(2026, 12, 18),
-        mediciones: const [],
-        tareas: const [],
-        productos: const [],
-        fotosPaths: fotos,
-        observacionGeneral: observacion,
-      ).serialize();
-  return ReportQueueItem.fromDraft(
-    reporteLocalId: reporteId,
-    piscinaId: 'p1',
-    cuentaId: 'c1',
-    fechaVisita: DateTime(2026, 12, 18),
-    payload: payload,
-    imagePaths: fotos,
-  ).copyWith(
-    status: status,
-    lastError: lastError,
-    nextRetryAt: nextRetryAt,
-    attemptCount: attemptCount,
-  );
-}
 
 String _text(ArchiveFile f) => utf8.decode(f.content as List<int>);
 
 void main() {
   late Directory tempDir;
   late Box<ReportDraftModel> draftsBox;
-  late Box<ReportQueueItem> queueBox;
-  late _LiveQueueRepository repository;
+  late InMemoryQueueRepository repository;
   late _MockReportLocalDataSource reportDataSource;
   late Directory exportDir;
 
@@ -121,8 +50,6 @@ void main() {
     reg(13, DraftProductoItemAdapter());
     reg(14, DraftMedicionItemAdapter());
     reg(19, DraftStatusAdapter());
-    reg(64, QueueStatusAdapter());
-    reg(70, ReportQueueItemAdapter());
   });
 
   setUp(() async {
@@ -131,16 +58,13 @@ void main() {
       () => reportDataSource.getReporteImagenes(any()),
     ).thenAnswer((_) async => []);
     draftsBox = await Hive.openBox<ReportDraftModel>(HiveBoxes.drafts);
-    queueBox = await Hive.openBox<ReportQueueItem>(HiveBoxes.reportQueue);
     await draftsBox.clear();
-    await queueBox.clear();
-    repository = _LiveQueueRepository(queueBox);
+    repository = InMemoryQueueRepository();
     exportDir = await Directory.systemTemp.createTemp('exporter_qa_out_');
   });
 
   tearDown(() async {
     if (draftsBox.isOpen) await draftsBox.close();
-    if (queueBox.isOpen) await queueBox.close();
     if (await exportDir.exists()) await exportDir.delete(recursive: true);
   });
 
@@ -156,7 +80,7 @@ void main() {
     exportDirectory: exportDir.path,
   );
 
-  Future<void> put(ReportQueueItem i) => queueBox.put(i.clientLocalId, i);
+  Future<void> put(QueueItem i) async => repository.items.add(i);
 
   Future<Archive> unzip(ExportResult r) async =>
       ZipDecoder().decodeBytes(await File(r.zipPath).readAsBytes());
@@ -167,9 +91,9 @@ void main() {
       () async {
         const error = 'No se pudo subir la fotografía: sesión vencida 🙁';
         await put(
-          _item(
+          queueItemOf(
             'r_tildes',
-            status: QueueStatus.failed,
+            status: QueueItemStatus.failed,
             lastError: error,
             attemptCount: 10,
             observacion: 'Agua verdosa, revisión del clorinador ñandú',
@@ -202,9 +126,9 @@ void main() {
       'foto del payload que ya no existe en disco no rompe la exportación',
       () async {
         await put(
-          _item(
+          queueItemOf(
             'r_sin_foto',
-            status: QueueStatus.failed,
+            status: QueueItemStatus.failed,
             lastError: 'boom',
             fotos: ['${exportDir.path}/no_existe.jpg'],
           ),
@@ -221,9 +145,9 @@ void main() {
 
     test('payload ilegible no impide exportar el reporte', () async {
       await put(
-        _item(
+        queueItemOf(
           'r_payload_roto',
-          status: QueueStatus.failed,
+          status: QueueItemStatus.failed,
           lastError: 'boom',
           payloadOverride: '{esto no es json',
         ),
@@ -251,9 +175,9 @@ void main() {
           ],
         );
         await put(
-          _item(
+          queueItemOf(
             'r_dup',
-            status: QueueStatus.failed,
+            status: QueueItemStatus.failed,
             lastError: 'boom',
             fotos: [foto.path],
           ),
@@ -270,15 +194,14 @@ void main() {
     );
 
     test(
-      'un ítem en reintento automático (retrying) sale con los fallidos',
+      'un ítem en espera de reintento (se ve como fallido) sale con los fallidos',
       () async {
         await put(
-          _item(
+          queueItemOf(
             'r_retrying',
-            status: QueueStatus.retrying,
+            status: QueueItemStatus.failed,
             lastError: 'Timeout',
             attemptCount: 2,
-            nextRetryAt: DateTime.now().add(const Duration(minutes: 5)),
           ),
         );
 
@@ -292,7 +215,7 @@ void main() {
     test(
       'si la cola no se puede leer, el exportador avisa con un StateError claro',
       () async {
-        await put(_item('r_x', status: QueueStatus.failed, lastError: 'x'));
+        await put(queueItemOf('r_x', status: QueueItemStatus.failed, lastError: 'x'));
         repository.failWith = 'box cerrado';
 
         await expectLater(
@@ -311,7 +234,7 @@ void main() {
     test(
       'si la cola falla en medio de la exportación, el reporte cuenta como no exportado',
       () async {
-        await put(_item('r_y', status: QueueStatus.failed, lastError: 'y'));
+        await put(queueItemOf('r_y', status: QueueItemStatus.failed, lastError: 'y'));
         final exporter = build();
         // Lectura inicial OK, luego la cola falla al juntar los datos del reporte.
         final ids = (await exporter.getFailedReports()).map((i) => i.reporteId);
@@ -328,9 +251,9 @@ void main() {
     test(
       'exportar fallidos no incluye a los pendientes ni a los completados',
       () async {
-        await put(_item('ok', status: QueueStatus.completed));
-        await put(_item('pend'));
-        await put(_item('mal', status: QueueStatus.failed, lastError: 'e'));
+        await put(queueItemOf('ok', status: QueueItemStatus.completed));
+        await put(queueItemOf('pend'));
+        await put(queueItemOf('mal', status: QueueItemStatus.failed, lastError: 'e'));
 
         final result = await build().exportAllFailed();
 
@@ -352,118 +275,11 @@ void main() {
     );
   });
 
-  group('[QA #26] «Reintentar»: casos límite', () {
+  group('[QA #26] «Reintentar»: lo que sale en el ZIP', () {
     test(
-      'reintentar en lote deja todos los fallidos pendientes y sin error',
+      'un ítem reintentado (sin error) pasa por el exportador sin error viejo',
       () async {
-        for (var n = 0; n < 5; n++) {
-          await put(
-            _item(
-              'lote_$n',
-              status: n.isEven ? QueueStatus.failed : QueueStatus.retrying,
-              lastError: 'Error $n',
-              attemptCount: 10,
-              nextRetryAt: DateTime.now().add(Duration(minutes: n + 1)),
-            ),
-          );
-        }
-
-        // Lo que hace la pantalla: reintentar todo lo que se ve como «fallido».
-        final failed = (await repository.getQueueItems()).value;
-        for (final q in failed.where(
-          (i) => i.status == QueueItemStatus.failed,
-        )) {
-          final item = queueBox.get(q.id)!;
-          await queueBox.put(q.id, item.resetForRetry());
-        }
-
-        final shown = (await repository.getQueueItems()).value;
-        expect(shown, hasLength(5));
-        for (final i in shown) {
-          expect(i.status, QueueItemStatus.pending);
-          expect(i.errorMessage, isNull);
-          expect(i.attemptCount, 0);
-        }
-      },
-    );
-
-    test(
-      '«Reintentar» no pierde los datos del reporte (payload, fotos, remoteId)',
-      () async {
-        final original =
-            _item(
-                'r_datos',
-                status: QueueStatus.failed,
-                lastError: 'boom',
-                attemptCount: 10,
-                fotos: ['/tmp/a.jpg', '/tmp/b.jpg'],
-              )
-              ..remoteId = 'remoto-123'
-              ..imageUrls = ['https://x/a.jpg']
-              ..missingPhotoPaths = ['/tmp/b.jpg'];
-        final reset = original.resetForRetry();
-
-        expect(reset.clientLocalId, original.clientLocalId);
-        expect(reset.reporteLocalId, 'r_datos');
-        expect(reset.payload, original.payload);
-        expect(reset.imagePaths, ['/tmp/a.jpg', '/tmp/b.jpg']);
-        expect(reset.remoteId, 'remoto-123');
-        expect(reset.imageUrls, ['https://x/a.jpg']);
-        expect(reset.missingPhotoPaths, ['/tmp/b.jpg']);
-        expect(reset.createdAt, original.createdAt);
-        expect(reset.maxAttempts, original.maxAttempts);
-      },
-    );
-
-    test(
-      'si vuelve a fallar tras «Reintentar», se muestra el error nuevo (no vacío ni el viejo)',
-      () async {
-        final failed = _item(
-          'r_otra_vez',
-          status: QueueStatus.failed,
-          lastError: 'Error viejo',
-          attemptCount: 10,
-        );
-        final retried = failed.resetForRetry();
-        expect(retried.lastError, isNull);
-
-        final failedAgain = retried.copyWith(
-          status: QueueStatus.failed,
-          attemptCount: 1,
-          lastError: 'Error nuevo',
-        );
-        await put(failedAgain);
-
-        final shown = (await repository.getQueueItems()).value.single;
-        expect(shown.errorMessage, 'Error nuevo');
-        expect(shown.attemptCount, 1);
-      },
-    );
-
-    test('«Reintentar» dos veces seguidas es inocuo (reentrada)', () {
-      final failed = _item(
-        'r_dos',
-        status: QueueStatus.failed,
-        lastError: 'x',
-        attemptCount: 4,
-      );
-      final twice = failed.resetForRetry().resetForRetry();
-      expect(twice.status, QueueStatus.pending);
-      expect(twice.lastError, isNull);
-      expect(twice.attemptCount, 0);
-    });
-
-    test(
-      'lo que muestra la pantalla de un ítem reintentado pasa por el exportador sin error viejo',
-      () async {
-        final failed = _item(
-          'r_exp',
-          status: QueueStatus.failed,
-          lastError: 'Error viejo',
-          attemptCount: 3,
-        );
-        await put(failed);
-        await put(failed.resetForRetry());
+        await put(queueItemOf('r_exp', attemptCount: 0));
 
         final result = await build().exportAllNonCompleted();
         final archive = await unzip(result);
