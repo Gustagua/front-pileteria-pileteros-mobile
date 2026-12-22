@@ -59,6 +59,7 @@ final class SyncProgress {
     this.pendingJobs = 0,
     this.invalidJobs = 0,
     this.pendingBytes = 0,
+    this.pendingPhotos = 0,
     this.active,
     this.lastFullSyncAt,
     this.waitingUntil,
@@ -75,6 +76,11 @@ final class SyncProgress {
 
   /// Bytes por subir de lo pendiente (las fotos).
   final int pendingBytes;
+
+  /// Cuántas fotos faltan enviar (pendientes y en vuelo, la que está subiendo
+  /// incluida) del usuario actual. Es una parte de [pendingJobs]: la notificación
+  /// cuenta solo estas («Foto 2 de 3»), no los datos ni las visitas.
+  final int pendingPhotos;
 
   /// La transferencia en curso, si hay una.
   final ActiveTransfer? active;
@@ -102,6 +108,7 @@ final class SyncProgress {
       other.pendingJobs == pendingJobs &&
       other.invalidJobs == invalidJobs &&
       other.pendingBytes == pendingBytes &&
+      other.pendingPhotos == pendingPhotos &&
       other.active == active &&
       other.lastFullSyncAt == lastFullSyncAt &&
       other.waitingUntil == waitingUntil &&
@@ -113,6 +120,7 @@ final class SyncProgress {
         pendingJobs,
         invalidJobs,
         pendingBytes,
+        pendingPhotos,
         active,
         lastFullSyncAt,
         waitingUntil,
