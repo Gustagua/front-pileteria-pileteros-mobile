@@ -25,16 +25,6 @@
 # Mantener clases con @Keep
 -keep @androidx.annotation.Keep class * { *; }
 
-# WorkManager (background tasks)
--keep class androidx.work.** { *; }
--dontwarn androidx.work.**
--keepclassmembers class * extends androidx.work.Worker {
-    public <init>(android.content.Context, androidx.work.WorkerParameters);
-}
--keepclassmembers class * extends androidx.work.ListenableWorker {
-    public <init>(android.content.Context, androidx.work.WorkerParameters);
-}
-
 # Flutter Local Notifications
 -keep class com.dexterous.flutterlocalnotifications.** { *; }
 

@@ -2,8 +2,9 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 /// Servicio para manejar Hive boxes cifradas.
 ///
-/// Las boxes cifradas contienen datos sensibles de la cola de reportes
-/// que requieren la clave derivada de LUS para abrirse.
+/// Las boxes cifradas contienen datos sensibles que requieren la clave
+/// derivada de LUS para abrirse. (El box `signed_queue`, una cola firmada que
+/// nunca se usó, se retiró en SYNC-40, mobile#44.)
 class EncryptedHiveService {
   static final EncryptedHiveService _instance = EncryptedHiveService._internal();
   factory EncryptedHiveService() => _instance;
@@ -23,15 +24,6 @@ class EncryptedHiveService {
     // Crear cipher con la clave
     final cipher = HiveAesCipher(encryptionKey);
 
-    // Box cifrada para cola de reportes firmados
-    // TODO: Definir modelo específico cuando se implemente cola firmada
-    if (!Hive.isBoxOpen('signed_queue')) {
-      await Hive.openBox<dynamic>(
-        'signed_queue',
-        encryptionCipher: cipher,
-      );
-    }
-
     // Box cifrada para credenciales temporales
     if (!Hive.isBoxOpen('encrypted_credentials')) {
       await Hive.openBox<dynamic>(
@@ -47,23 +39,11 @@ class EncryptedHiveService {
   Future<void> closeEncryptedBoxes() async {
     if (!_isOpen) return;
 
-    if (Hive.isBoxOpen('signed_queue')) {
-      await Hive.box('signed_queue').close();
-    }
-
     if (Hive.isBoxOpen('encrypted_credentials')) {
       await Hive.box('encrypted_credentials').close();
     }
 
     _isOpen = false;
-  }
-
-  /// Obtiene la box de cola firmada (debe estar abierta).
-  Box<dynamic> get signedQueueBox {
-    if (!_isOpen) {
-      throw StateError('Encrypted boxes not open. Call openEncryptedBoxes first.');
-    }
-    return Hive.box('signed_queue');
   }
 
   /// Obtiene la box de credenciales cifradas (debe estar abierta).

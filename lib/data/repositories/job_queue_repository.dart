@@ -16,7 +16,7 @@
 // | alguno `inFlight` | `uploading` |
 // | el resto (incluye lo que espera su próximo intento) | `pending` |
 //
-// Sin imports de Workmanager: se prueba en un test normal.
+// Sin plataforma ni ServiceLocator: se prueba en un test normal.
 
 import 'dart:async';
 

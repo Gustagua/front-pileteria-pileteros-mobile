@@ -1,23 +1,21 @@
 // test/infra/sync/draft_cleanup_test.dart
 //
 // SYNC-05 (D-12): la limpieza de borradores de más de 7 días no borra un
-// borrador cuyo ítem de cola no esté completado.
+// borrador cuyo reporte el servidor no haya confirmado (marca `report_<id>` del
+// box de mapeos, que escribe la limpieza del ciclo).
 
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/infra/logging/logger_port.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
-import 'package:gpg/infra/storage/hive_config.dart';
+import 'package:gpg/infra/storage/hive_boxes.dart';
 import 'package:gpg/infra/sync/draft_cleanup.dart';
-import 'package:gpg/infra/sync/queue/models/report_queue_item.dart';
-import 'package:gpg/infra/sync/queue/queue_status.dart';
 import 'package:hive/hive.dart';
 
 void main() {
   late Directory dir;
   late Box<ReportDraftModel> drafts;
-  late Box<ReportQueueItem> queue;
   late Box<dynamic> mappings;
   final now = DateTime(2026, 12, 18, 12);
   final old = now.subtract(const Duration(days: 10));
@@ -41,19 +39,12 @@ void main() {
     if (!Hive.isAdapterRegistered(19)) {
       Hive.registerAdapter(DraftStatusAdapter());
     }
-    if (!Hive.isAdapterRegistered(64)) {
-      Hive.registerAdapter(QueueStatusAdapter());
-    }
-    if (!Hive.isAdapterRegistered(70)) {
-      Hive.registerAdapter(ReportQueueItemAdapter());
-    }
   });
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('draft_cleanup_test_');
     Hive.init(dir.path);
     drafts = await Hive.openBox<ReportDraftModel>('drafts');
-    queue = await Hive.openBox<ReportQueueItem>('queue');
     mappings = await Hive.openBox<dynamic>('mappings');
   });
 
@@ -81,54 +72,23 @@ void main() {
     );
   }
 
-  Future<void> addQueueItem(String reporteId, QueueStatus status) async {
-    final item = ReportQueueItem.fromDraft(
-      reporteLocalId: reporteId,
-      piscinaId: 'p1',
-      cuentaId: 'c1',
-      fechaVisita: old,
-      payload: '{}',
-      imagePaths: const [],
-    )..status = status;
-    await queue.put(item.clientLocalId, item);
-  }
-
   Future<int> run() => cleanupOldDrafts(
     draftsBox: drafts,
-    queueBox: queue,
     mappingsBox: mappings,
     logger: const NullLogger(),
     now: now,
   );
 
-  test('borra un borrador viejo cuyo ítem de cola está completado', () async {
+  test('borra un borrador viejo cuyo reporte el servidor confirmó', () async {
     await addDraft('a', DraftStatus.complete);
-    await addQueueItem('a', QueueStatus.completed);
+    await mappings.put('report_a', '123');
 
     expect(await run(), 1);
     expect(drafts.containsKey('a'), isFalse);
   });
 
-  for (final status in [
-    QueueStatus.pending,
-    QueueStatus.processing,
-    QueueStatus.retrying,
-    QueueStatus.failed,
-  ]) {
-    test(
-      'conserva un borrador viejo con ítem de cola ${status.name}',
-      () async {
-        await addDraft('a', DraftStatus.complete);
-        await addQueueItem('a', status);
-
-        expect(await run(), 0);
-        expect(drafts.containsKey('a'), isTrue);
-      },
-    );
-  }
-
   test(
-    'conserva un borrador viejo sin ítem de cola ni mapeo (no se encoló)',
+    'conserva un borrador viejo sin la marca del servidor (no se confirmó)',
     () async {
       await addDraft('a', DraftStatus.complete);
 
@@ -137,23 +97,27 @@ void main() {
     },
   );
 
-  test(
-    'borra un borrador viejo sin ítem (ya descartado) con mapeo del servidor',
-    () async {
-      await addDraft('a', DraftStatus.complete);
-      await mappings.put('report_a', '123');
-
-      expect(await run(), 1);
-      expect(drafts.containsKey('a'), isFalse);
-    },
-  );
-
-  test('con ítem pendiente el mapeo de otro reporte no cuenta', () async {
+  test('la marca de otro reporte no confirma a este', () async {
     await addDraft('a', DraftStatus.complete);
-    await addQueueItem('a', QueueStatus.pending);
-    await mappings.put('report_a', '123');
+    await mappings.put('report_b', '123');
 
     expect(await run(), 0);
+    expect(drafts.containsKey('a'), isTrue);
+  });
+
+  test('borra un borrador viejo que el piletero descartó (isSettled)', () async {
+    await addDraft('a', DraftStatus.complete);
+
+    final deleted = await cleanupOldDrafts(
+      draftsBox: drafts,
+      mappingsBox: mappings,
+      logger: const NullLogger(),
+      isSettled: (id) => id == 'a',
+      now: now,
+    );
+
+    expect(deleted, 1);
+    expect(drafts.containsKey('a'), isFalse);
   });
 
   test('no toca borradores de 7 días o menos', () async {
@@ -162,7 +126,7 @@ void main() {
       DraftStatus.complete,
       createdAt: now.subtract(const Duration(days: 7)),
     );
-    await addQueueItem('a', QueueStatus.completed);
+    await mappings.put('report_a', '123');
 
     expect(await run(), 0);
     expect(drafts.containsKey('a'), isTrue);

@@ -1,4 +1,4 @@
-# Carril de contrato: la cola de reportes REAL contra el backend REAL (Postgres de Supabase + PostgREST).
+# Carril de contrato: código de la app contra el backend REAL (Postgres de Supabase + PostgREST).
 #   bash bin/contrato.sh        (con la cola de la PC: docker-slot.sh <carril> -- bash bin/contrato.sh)
 # Se usa junto con compose.dev.yml:  docker compose -f compose.dev.yml -f compose.contrato.yml ...
 # No es parte de `bin/check.sh` ni del CI de PR: necesita las migraciones de backend-supabase (ver README, «Carril de contrato»).

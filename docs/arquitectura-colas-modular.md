@@ -1,5 +1,7 @@
 # Arquitectura de Colas Modular
 
+> **Obsoleto (SYNC-40, mobile#44).** Este documento describe la cola vieja y el worker de Workmanager, que ya se retiraron: hoy la cola es una sola, la del motor de sincronización ([`cableado-del-motor.md`](./cableado-del-motor.md), [`almacen-hive.md`](./almacen-hive.md), [`subidor-de-fotos.md`](./subidor-de-fotos.md)). Se conserva por su historia; su reescritura es SYNC-45.
+
 > **Estado**: RFC (Request for Comments)  
 > **Fecha**: 2 de febrero de 2026  
 > **Aplica a**: GPG Mobile

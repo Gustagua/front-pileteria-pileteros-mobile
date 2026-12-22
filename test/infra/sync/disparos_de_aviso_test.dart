@@ -3,8 +3,8 @@
 // respeta la espera de lo que falló hace poco. Los botones del piletero
 // («Sincronizar ahora», Ajustes, «Reintentar») siguen siendo manuales.
 //
-// `background_sync_service.dart` importa Workmanager y no compila en tests de
-// Linux: se guarda el cableado leyendo el código fuente.
+// El cableado del ServiceLocator no se arma en tests: se guarda leyendo el
+// código fuente. El puente (`SyncRequester`) se prueba en su propio test.
 
 import 'dart:io';
 
@@ -17,7 +17,7 @@ void main() {
     'lib/presentation/features/pools/viewmodels/visita_viewmodel.dart',
   );
   final locator = _source('lib/core/service_locator.dart');
-  final service = _source('lib/infra/sync/background_sync_service.dart');
+  final service = _source('lib/infra/sync/sync_requester.dart');
 
   test('entrada y salida de una visita avisan que se encoló algo', () {
     expect('notifyJobEnqueued()'.allMatches(visita).length, 2);

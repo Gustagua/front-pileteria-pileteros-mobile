@@ -59,7 +59,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       // queda inutilizable: el siguiente setSession('') falla y forzamos
       // re-login innecesario. Preferimos errorar acá explícitamente para que
       // el caller lo maneje (mostrar error de servidor) en vez de persistir
-      // credenciales corruptas en WorkerAuthStorage.
+      // credenciales corruptas.
       final refreshToken = session.refreshToken;
       if (refreshToken == null || refreshToken.isEmpty) {
         _logger.error('Login response missing refreshToken', ctx: {

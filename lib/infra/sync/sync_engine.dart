@@ -1,8 +1,8 @@
 // lib/infra/sync/sync_engine.dart
 //
-// Motor de sincronización para catálogos.
-// El procesamiento de cola de uploads se maneja por WorkManager
-// (background_sync_service.dart) para funcionar con app cerrada.
+// Fachada de la sincronización de catálogos. La subida de reportes, fotos,
+// productos y visitas la hace el motor de `package:sync_engine`
+// (`runtime/sync_runtime.dart`), con la app abierta.
 
 import 'dart:async';
 

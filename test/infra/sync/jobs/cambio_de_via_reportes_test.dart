@@ -1,12 +1,11 @@
 // test/infra/sync/jobs/cambio_de_via_reportes_test.dart
 //
 // SYNC-26 (mobile#42): el cambio de vía de los reportes y sus fotos. Guardas de
-// que no vuelvan a salir por dos vías (el worker no registra su procesador ni
-// hace nada, y nadie escribe la cola vieja) y del cableado que no se arma en
-// tests (el ServiceLocator, el arranque y Workmanager).
+// que no vuelvan a salir por dos vías (nadie escribe la cola vieja, retirada en
+// SYNC-40, mobile#44) y del cableado que no se arma en tests (el
+// ServiceLocator y el arranque).
 //
-// Los archivos que importan Workmanager no compilan en test: las guardas leen
-// el código fuente.
+// Esos archivos no se arman en tests: las guardas leen el código fuente.
 
 import 'dart:io';
 
@@ -21,44 +20,18 @@ String _code(String path) => _source(path)
     .join('\n');
 
 void main() {
-  group('el worker de fondo queda inerte', () {
-    final worker = _code('lib/infra/sync/background_sync_service.dart');
-
-    test('no registra ningún procesador ni abre Hive', () {
-      expect(worker, isNot(contains('Processor(')));
-      expect(worker, isNot(contains('QueueOrchestrator')));
-      expect(worker, isNot(contains('Hive.')));
-      expect(worker, isNot(contains('WorkerSupabaseClient')));
-      expect(worker, isNot(contains('SignedUploadImageRepository')));
-    });
-
-    test('el punto de entrada conserva su nombre y devuelve «listo» sin hacer '
-        'nada', () {
-      expect(worker, contains('void _callbackDispatcher()'));
-      expect(worker, contains("@pragma('vm:entry-point')"));
-      expect(
-        worker,
-        contains('executeTask((taskName, inputData) async => true)'),
-      );
-    });
-
-    test('no programa ninguna tarea nueva', () {
-      expect(worker, isNot(contains('registerOneOffTask')));
-      expect(worker, isNot(contains('registerPeriodicTask')));
-    });
-
-    test('cancela las tareas que dejó una versión anterior', () {
-      expect(worker, contains('Workmanager().cancelAll()'));
-      final init = _code('lib/infra/bootstrap/app_initialization_service.dart');
-      expect(init, contains('retireLegacyTasks()'));
-      expect(init, isNot(contains('schedulePeriodicSync')));
-      expect(init, isNot(contains('registerOneOffTask')));
-    });
-
-    test('«Reintentar» y «Sincronizar» le piden un ciclo al motor', () {
+  group('«Reintentar» y «Sincronizar» pasan por el motor', () {
+    test('le piden un ciclo al motor, no a una tarea de fondo', () {
       final locator = _code('lib/core/service_locator.dart');
       expect(locator, contains('_syncRuntime?.engine'));
       expect(locator, contains('engine.syncNow()'));
+    });
+
+    test('no queda ningún programador de tareas de fondo', () {
+      final init = _code('lib/infra/bootstrap/app_initialization_service.dart');
+      expect(init, isNot(contains('retireLegacyTasks')));
+      expect(init, isNot(contains('schedulePeriodicSync')));
+      expect(init, isNot(contains('registerOneOffTask')));
     });
   });
 
@@ -80,45 +53,27 @@ void main() {
       expect(repo, isNot(contains('Workmanager')));
     });
 
-    test('nadie más escribe report_queue_modular_box', () {
+    test('nadie en lib nombra las colas viejas de reportes', () {
       final offenders = <String>[];
       for (final entity in Directory('lib').listSync(recursive: true)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
-        final path = entity.path;
-        // La cola vieja y sus retirados (los borra #44).
-        if (path.startsWith('lib/infra/sync/queue/')) continue;
-        if (path.endsWith('queue_repository_impl.dart')) continue;
-        if (path.endsWith('hive_config.dart')) continue;
-        if (path.endsWith('report_queue_mapping.dart')) continue;
-        if (path.endsWith('photo_reference_source.dart')) continue;
-        final code = _code(path);
-        if (RegExp(r'_?reportQueueBox\s*\.\s*(put|add|delete|clear)\(')
-            .hasMatch(code)) {
-          offenders.add(path);
+        final code = _code(entity.path);
+        if (code.contains('report_queue_modular_box') ||
+            code.contains('report_queue_box') ||
+            code.contains('ReportQueueItem') ||
+            code.contains('QueueItemModel') ||
+            code.contains('signed_queue')) {
+          offenders.add(entity.path);
         }
       }
       expect(offenders, isEmpty);
     });
 
-    test('las clases retiradas quedan marcadas hasta que #44 retire la cola '
-        'vieja', () {
-      expect(
-        _source('lib/infra/sync/queue/processors/report_processor.dart'),
-        contains('RETIRADO (SYNC-26'),
-      );
-      expect(
-        _source('lib/data/repositories/queue_repository_impl.dart'),
-        contains('RETIRADO (SYNC-26'),
-      );
-    });
-
-    test('la cola vieja sigue abierta solo para que el barrido de fotos sepa '
-        'qué archivos nombra', () {
+    test('el barrido de fotos solo mira borradores y trabajos del motor', () {
       final locator = _code('lib/core/service_locator.dart');
 
-      expect(locator, contains('BoxPhotoReferences.legacyReportQueue('));
-      expect(locator, contains('BoxPhotoReferences.legacyQueue('));
       expect(locator, contains('BoxPhotoReferences.drafts('));
+      expect(locator, isNot(contains('BoxPhotoReferences.legacy')));
     });
   });
 

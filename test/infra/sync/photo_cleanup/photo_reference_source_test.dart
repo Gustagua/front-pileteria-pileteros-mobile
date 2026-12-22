@@ -1,19 +1,16 @@
 // test/infra/sync/photo_cleanup/photo_reference_source_test.dart
 //
 // SYNC-23 (mobile#68, T-25): las fuentes que dicen qué archivos de fotos
-// nombran los borradores y las colas viejas, y el barrido con ellas sobre
-// boxes reales de Hive.
+// nombran los borradores (las colas viejas se retiraron en SYNC-40,
+// mobile#44), y el barrido con ellas sobre boxes reales de Hive.
 
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/infra/storage/adapters/queue_item_model.dart';
 import 'package:gpg/infra/storage/adapters/report_draft_model.dart';
 import 'package:gpg/infra/sync/adapters/photo_job_payload.dart';
 import 'package:gpg/infra/sync/photo_cleanup/photo_file_sweeper.dart';
 import 'package:gpg/infra/sync/photo_cleanup/photo_reference_source.dart';
-import 'package:gpg/infra/sync/queue/models/report_queue_item.dart';
-import 'package:gpg/infra/sync/queue/queue_status.dart';
 import 'package:hive/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 import 'package:sync_engine/testing.dart';
@@ -36,11 +33,6 @@ void main() {
     reg(DraftProductoItemAdapter());
     reg(DraftMedicionItemAdapter());
     reg(DraftStatusAdapter());
-    reg(QueueStatusAdapter());
-    reg(ReportQueueItemAdapter());
-    reg(QueueItemModelAdapter());
-    reg(QueueItemStatusAdapter());
-    reg(QueueItemTypeAdapter());
   });
 
   setUp(() async {
@@ -82,54 +74,6 @@ void main() {
       expect(texts, hasLength(3));
     });
 
-    test(
-      'cola vieja de reportes: rutas por subir, faltantes y payload',
-      () async {
-        final box = await Hive.openBox<ReportQueueItem>('queue');
-        final item = ReportQueueItem(
-          clientLocalId: 'c1',
-          reporteLocalId: 'r1',
-          piscinaId: 'p',
-          cuentaId: 'c',
-          fechaVisita: when,
-          payload: '{"fotos":["report_photos/p.jpg"]}',
-          imagePaths: const ['/d/report_photos/i.jpg'],
-          missingPhotoPaths: const ['/d/report_photos/m.jpg'],
-          status: QueueStatus.completed,
-        );
-        await box.put('c1', item);
-
-        final texts = await BoxPhotoReferences.legacyReportQueue(
-          () => box,
-        ).namedTexts();
-
-        expect(texts, contains('/d/report_photos/i.jpg'));
-        expect(texts, contains('/d/report_photos/m.jpg'));
-        expect(texts.any((t) => t.contains('report_photos/p.jpg')), isTrue);
-      },
-    );
-
-    test('cola vieja genérica: el payload de cada ítem', () async {
-      final box = await Hive.openBox<QueueItemModel>('legacy');
-      await box.put(
-        'q',
-        QueueItemModel(
-          id: 'q',
-          type: QueueItemType.photo,
-          localId: 'l',
-          payload: '{"path":"/d/report_photos/q.jpg"}',
-          createdAt: when,
-          updatedAt: when,
-        ),
-      );
-
-      final texts = await BoxPhotoReferences.legacyQueue(
-        () => box,
-      ).namedTexts();
-
-      expect(texts.single, contains('report_photos/q.jpg'));
-    });
-
     test('un box cerrado o ausente es «no disponible», no «vacío»', () async {
       final box = await Hive.openBox<ReportDraftModel>('drafts');
       await box.close();
@@ -158,41 +102,15 @@ void main() {
     );
   });
 
-  group('el barrido con borradores y colas viejas reales', () {
-    test('no borra la foto de un borrador, de la cola vieja de reportes ni '
-        'de la cola vieja genérica; sí la que nadie nombra', () async {
+  group('el barrido con borradores reales', () {
+    test('no borra la foto de un borrador; sí la que nadie nombra', () async {
       final drafts = await Hive.openBox<ReportDraftModel>('drafts');
-      final reports = await Hive.openBox<ReportQueueItem>('reports');
-      final legacy = await Hive.openBox<QueueItemModel>('legacy');
       await drafts.put('d', draft('d', ['${docs.path}/report_photos/d.jpg']));
-      await reports.put(
-        'r',
-        ReportQueueItem(
-          clientLocalId: 'r',
-          reporteLocalId: 'rep',
-          piscinaId: 'p',
-          cuentaId: 'c',
-          fechaVisita: when,
-          payload: '{}',
-          imagePaths: const ['/otro/contenedor/Documents/report_photos/r.jpg'],
-        ),
-      );
-      await legacy.put(
-        'q',
-        QueueItemModel(
-          id: 'q',
-          type: QueueItemType.photo,
-          localId: 'l',
-          payload: '{"path":"report_photos/q.jpg"}',
-          createdAt: when,
-          updatedAt: when,
-        ),
-      );
 
       final store = InMemoryJobStore();
       final clock = FakeClock(DateTime.utc(2026, 12, 21, 12));
       final files = <String, File>{};
-      for (final name in ['d', 'r', 'q', 'libre']) {
+      for (final name in ['d', 'libre']) {
         final file = File('${docs.path}/report_photos/$name.jpg')
           ..createSync(recursive: true)
           ..writeAsBytesSync([1]);
@@ -216,41 +134,25 @@ void main() {
         await store.markDone(name, at: at, result: {'estado': 'vinculada'});
       }
 
-      final report = await PhotoFileSweeper(
+      PhotoFileSweeper sweeper() => PhotoFileSweeper(
         store: store,
         paths: PhotoPaths(documentsDirectory: () async => docs.path),
         clock: clock,
-        references: [
-          BoxPhotoReferences.drafts(() => drafts),
-          BoxPhotoReferences.legacyReportQueue(() => reports),
-          BoxPhotoReferences.legacyQueue(() => legacy),
-        ],
-      ).sweep(ownerId: 'u1');
+        references: [BoxPhotoReferences.drafts(() => drafts)],
+      );
+
+      final report = await sweeper().sweep(ownerId: 'u1');
 
       expect(report.deleted, 1);
-      expect(report.keptByReference, 3);
+      expect(report.keptByReference, 1);
       expect(files['libre']!.existsSync(), isFalse);
       expect(files['d']!.existsSync(), isTrue);
-      expect(files['r']!.existsSync(), isTrue);
-      expect(files['q']!.existsSync(), isTrue);
 
-      // Cuando el borrador se va, la próxima vez su foto sí se borra; las de
-      // las colas viejas siguen protegidas.
+      // Cuando el borrador se va, la próxima vez su foto sí se borra.
       await drafts.delete('d');
-      final later = await PhotoFileSweeper(
-        store: store,
-        paths: PhotoPaths(documentsDirectory: () async => docs.path),
-        clock: clock,
-        references: [
-          BoxPhotoReferences.drafts(() => drafts),
-          BoxPhotoReferences.legacyReportQueue(() => reports),
-          BoxPhotoReferences.legacyQueue(() => legacy),
-        ],
-      ).sweep(ownerId: 'u1');
+      final later = await sweeper().sweep(ownerId: 'u1');
       expect(later.deleted, 1);
-      expect(later.keptByReference, 2);
       expect(files['d']!.existsSync(), isFalse);
-      expect(files['r']!.existsSync(), isTrue);
     });
   });
 }

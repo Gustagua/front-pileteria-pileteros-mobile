@@ -31,7 +31,7 @@ class AppConfig {
   // ════════════════════════════════════════════════════════════════════════
 
   // NOTA: Los nombres de boxes ahora están centralizados en:
-  // lib/infra/storage/hive_config.dart (clase HiveBoxes)
+  // lib/infra/storage/hive_boxes.dart (clase HiveBoxes)
   // No duplicar aquí para evitar inconsistencias.
 
   /// TTL para drafts (días sin modificar antes de auto-eliminar)

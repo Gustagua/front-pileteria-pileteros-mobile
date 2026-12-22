@@ -21,7 +21,7 @@ import 'package:hive/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 
 import '../../logging/logger_port.dart';
-import '../../storage/hive_config.dart';
+import '../../storage/hive_boxes.dart';
 import '../../storage/safe_box_opener.dart';
 
 /// Clave de la entrada de metadatos (última secuencia). No es un id válido.

@@ -9,10 +9,7 @@
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
 
-    <!-- Alarmas exactas para notificaciones programadas (Android 12+) -->
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
-
-    <!-- Foreground service para background tasks (Android 14+) -->
+    <!-- Servicio en primer plano del envío de reportes (Android 14+) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     
@@ -70,12 +67,6 @@
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@mipmap/ic_launcher" />
         
-        <!-- WorkManager: foreground service con tipo requerido en Android 14+ -->
-        <service
-            android:name="androidx.work.impl.foreground.SystemForegroundService"
-            android:foregroundServiceType="dataSync"
-            android:exported="false" />
-
         <!-- Servicio en primer plano del envío de reportes (tipo dataSync, Android 14+).
              Es el servicio de flutter_local_notifications: solo mantiene vivo el proceso
              mientras el motor de subida sigue corriendo. `stopWithTask` evita que la

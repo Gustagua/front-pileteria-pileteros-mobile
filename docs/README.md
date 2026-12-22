@@ -77,5 +77,4 @@ melos run build:gpg
 - `gustagua_core` - Cliente Supabase, modelos base
 - `gustagua_ui` - Design System
 - `hive_flutter` - Persistencia local cifrada
-- `workmanager` - Background tasks
 - `connectivity_plus` - Detección de red

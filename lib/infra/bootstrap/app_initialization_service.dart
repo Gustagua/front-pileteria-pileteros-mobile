@@ -153,7 +153,7 @@ class AppInitializationService {
       ).stopLeftover();
       // También inicializar servicio de notificaciones de cola.
       // El retry handler se registra más tarde, en _startBackgroundServices,
-      // cuando sl.backgroundSync ya está vivo (el handler también cubre el
+      // cuando sl.syncRequester ya está vivo (el handler también cubre el
       // cold-start tap si la app fue lanzada desde la notif).
       await WorkerNotificationService.initialize();
     } catch (e) {
@@ -254,7 +254,7 @@ class AppInitializationService {
     // Inicializar notificaciones (ya tenemos userId del auth check previo)
     await _initNotificationSync();
 
-    // Sincronizar tokens del SDK al WorkerAuthStorage para background workers
+    // Escuchar la sesión del SDK (modo offline y aviso de «sin sincronizar»)
     sl.authRepository.startTokenSync();
 
     final elapsed = DateTime.now().difference(t0).inMilliseconds;
@@ -438,39 +438,17 @@ class AppInitializationService {
     sl.logger.debug('Starting background services...');
 
     // Cada paso se aísla en try/catch: el flujo es fire-and-forget desde
-    // login, así que una excepción acá no debería tirar la app abajo. Antes,
-    // un fallo en Workmanager().initialize() (frecuente en iOS si los BGTask
-    // identifiers no están registrados en AppDelegate) propagaba al isolate
-    // y se perdía silenciosamente.
-    try {
-      await sl.backgroundSync.initialize();
-    } catch (e, st) {
-      sl.logger.error('Workmanager initialize failed', ctx: {
-        'event': 'workmanager_init_error',
-        'error': e.toString(),
-        'stack': st.toString(),
-      });
-      // No relanzamos: queremos seguir abriendo el resto de los servicios
-      // y dejar que la app funcione (sin sync en background).
-    }
-
-    // Ya no hay tareas de fondo (SYNC-26, mobile#42): la subida corre en el
-    // motor nuevo, con la app abierta. Se cancelan las que dejó una versión
-    // anterior.
-    try {
-      await sl.backgroundSync.retireLegacyTasks();
-    } catch (e) {
-      sl.logger.warn('Failed to cancel legacy background tasks', ctx: {
-        'error': e.toString(),
-      });
-    }
+    // login, así que una excepción acá no debería tirar la app abajo.
+    //
+    // No hay tareas de fondo del sistema (SYNC-40, mobile#44): la subida corre
+    // en el motor de sincronización, con la app abierta.
 
     // Registrar handler de tap-to-retry. Si la app fue lanzada por tap en
-    // notif con payload retry, dispara scheduleImmediateSync ahora mismo
+    // notif con payload retry, pide un ciclo al motor ahora mismo
     // (cold-start tap).
     try {
       await WorkerNotificationService.setRetryHandler(
-        () => sl.backgroundSync.scheduleImmediateSync(),
+        () => sl.syncRequester.scheduleImmediateSync(),
       );
     } catch (e) {
       sl.logger.warn('Failed to register notification retry handler', ctx: {

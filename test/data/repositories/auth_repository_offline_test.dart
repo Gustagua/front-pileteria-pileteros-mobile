@@ -15,7 +15,6 @@ import 'package:gpg/data/datasources/auth_datasource.dart';
 import 'package:gpg/data/repositories/auth_repository_impl.dart';
 import 'package:gpg/domain/repositories/auth_repository.dart';
 import 'package:gpg/infra/logging/logger_port.dart';
-import 'package:gpg/infra/storage/worker_auth_storage.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
@@ -102,7 +101,6 @@ void main() {
   });
 
   tearDownAll(() async {
-    await WorkerAuthStorage.close();
     await Hive.close();
     await tmp.delete(recursive: true);
   });

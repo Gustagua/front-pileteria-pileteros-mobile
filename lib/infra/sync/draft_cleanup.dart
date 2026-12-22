@@ -8,10 +8,8 @@ import 'package:hive/hive.dart';
 
 import '../logging/logger_port.dart';
 import '../storage/adapters/report_draft_model.dart';
-import '../storage/hive_config.dart';
+import '../storage/hive_boxes.dart';
 import '../storage/safe_box_opener.dart';
-import 'queue/models/report_queue_item.dart';
-import 'queue/queue_status.dart';
 
 /// Días a partir de los cuales un borrador sin trabajo pendiente se limpia.
 const int kDraftCleanupMaxAgeDays = 7;
@@ -28,24 +26,16 @@ Future<Box<ReportDraftModel>> openDraftsBoxForCleanup() {
 }
 
 /// Indica si el reporte del borrador [localId] ya fue confirmado por el
-/// servidor.
+/// servidor: cuenta la marca `report_<localId>` del box de mapeos, que la
+/// limpieza del ciclo escribe cuando el reporte y todas sus fotos quedaron
+/// `done` en el motor (`ReportMarkers.markConfirmed`).
 ///
-/// - Si hay un ítem de cola para el reporte, solo cuenta `completed`.
-/// - Si no hay ítem (la cola descarta los completados), cuenta el mapeo
-///   `report_<localId>` que escribe el procesador al confirmar el servidor.
-///   Un borrador sin ítem y sin mapeo nunca se encoló bien: se conserva.
+/// Un borrador sin la marca no se confirmó (o nunca se encoló bien): se
+/// conserva.
 bool isReportConfirmedByServer({
   required String localId,
-  required Iterable<ReportQueueItem> queueItems,
   required Box<dynamic>? mappingsBox,
 }) {
-  var hasQueueItem = false;
-  for (final item in queueItems) {
-    if (item.reporteLocalId != localId) continue;
-    hasQueueItem = true;
-    if (item.status == QueueStatus.completed) return true;
-  }
-  if (hasQueueItem) return false;
   return mappingsBox?.containsKey('report_$localId') ?? false;
 }
 
@@ -58,7 +48,6 @@ bool isReportConfirmedByServer({
 /// Devuelve cuántos borró.
 Future<int> cleanupOldDrafts({
   required Box<ReportDraftModel> draftsBox,
-  required Box<ReportQueueItem> queueBox,
   required Box<dynamic>? mappingsBox,
   required LoggerPort logger,
   bool Function(String localId)? isSettled,
@@ -79,7 +68,6 @@ Future<int> cleanupOldDrafts({
     if (draft.status == DraftStatus.complete) {
       final confirmed = isReportConfirmedByServer(
         localId: draft.localId,
-        queueItems: queueBox.values,
         mappingsBox: mappingsBox,
       );
       if (confirmed || (isSettled?.call(draft.localId) ?? false)) {

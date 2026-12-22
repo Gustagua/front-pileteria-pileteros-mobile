@@ -45,21 +45,10 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
-	<!-- Background Fetch para sincronización offline -->
+	<!-- Solo notificaciones push: la subida corre con la app abierta (sin fetch ni processing) -->
 	<key>UIBackgroundModes</key>
 	<array>
-		<string>fetch</string>
-		<string>processing</string>
 		<string>remote-notification</string>
-	</array>
-	<!-- Identificadores de tareas de background para BGTaskScheduler (iOS 13+) -->
-	<key>BGTaskSchedulerPermittedIdentifiers</key>
-	<array>
-		<string>com.gustagua.gpg.reportUpload</string>
-		<string>com.gustagua.gpg.draftCleanup</string>
-		<string>com.gustagua.gpg.catalogSync</string>
-		<string>com.gustagua.gpg.initialUpload</string>
-		<string>com.gustagua.gpg.notificationSync</string>
 	</array>
 	<!-- Permisos de acceso a cámara y galería -->
 	<key>NSCameraUsageDescription</key>

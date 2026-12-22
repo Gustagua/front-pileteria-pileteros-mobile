@@ -3,21 +3,18 @@
 // Quién «nombra» un archivo de foto del teléfono (SYNC-23, mobile#68, T-25).
 //
 // El barrido de fotos (`PhotoFileSweeper`) no borra un archivo que todavía
-// nombre un borrador, un trabajo del motor o un ítem de una cola vieja. Cada
-// una de esas fuentes entrega los textos donde puede aparecer una ruta de
-// foto; el barrido mira si la ruta del archivo está dentro de alguno.
+// nombre un borrador o un trabajo del motor. Cada una de esas fuentes entrega
+// los textos donde puede aparecer una ruta de foto; el barrido mira si la ruta
+// del archivo está dentro de alguno.
 //
 // Se compara por **texto contenido** y no por ruta exacta a propósito: los
-// borradores y las colas viejas guardan rutas ABSOLUTAS (D-27), los trabajos
-// nuevos guardan rutas relativas, y una ruta absoluta de otro contenedor de
-// iOS sigue terminando en la misma ruta relativa. Contener es más amplio que
-// igualar, y lo amplio solo puede dejar un archivo de más: ante la duda, no se
-// borra.
+// borradores guardan rutas ABSOLUTAS (D-27), los trabajos nuevos guardan rutas
+// relativas, y una ruta absoluta de otro contenedor de iOS sigue terminando en
+// la misma ruta relativa. Contener es más amplio que igualar, y lo amplio solo
+// puede dejar un archivo de más: ante la duda, no se borra.
 
 import 'package:hive/hive.dart';
 
-import '../queue/models/report_queue_item.dart';
-import '../../storage/adapters/queue_item_model.dart';
 import '../../storage/adapters/report_draft_model.dart';
 
 /// Una fuente no se pudo leer (box cerrado, entrada de un tipo desconocido).
@@ -64,41 +61,6 @@ final class BoxPhotoReferences implements PhotoReferenceSource {
           ReportDraftModel(:final fotosPaths) => fotosPaths,
           _ => throw PhotoReferenceUnavailable(
             'borradores: tipo de entrada desconocido (${value.runtimeType})',
-          ),
-        },
-      );
-
-  /// La cola vieja de reportes (`report_queue_modular_box`): las rutas de las
-  /// fotos por subir, las que faltaban y el payload, en cualquier estado
-  /// (también `completed`: mientras el ítem esté en el box, nombra el archivo).
-  factory BoxPhotoReferences.legacyReportQueue(Box<dynamic>? Function() box) =>
-      BoxPhotoReferences(
-        name: 'cola vieja de reportes',
-        box: box,
-        textsOf: (value) => switch (value) {
-          ReportQueueItem(
-            :final imagePaths,
-            :final missingPhotoPaths,
-            :final payload,
-          ) =>
-            [...imagePaths, ...missingPhotoPaths, payload],
-          _ => throw PhotoReferenceUnavailable(
-            'cola vieja de reportes: tipo de entrada desconocido '
-            '(${value.runtimeType})',
-          ),
-        },
-      );
-
-  /// La cola vieja genérica (`report_queue_box`, reportes y fotos): el
-  /// payload de cada ítem.
-  factory BoxPhotoReferences.legacyQueue(Box<dynamic>? Function() box) =>
-      BoxPhotoReferences(
-        name: 'cola vieja',
-        box: box,
-        textsOf: (value) => switch (value) {
-          QueueItemModel(:final payload) => [payload],
-          _ => throw PhotoReferenceUnavailable(
-            'cola vieja: tipo de entrada desconocido (${value.runtimeType})',
           ),
         },
       );

@@ -24,7 +24,6 @@ import '../data/services/sync_job_exporter.dart';
 import '../domain/services/photo_capture_service.dart';
 import '../domain/repositories/auth_repository.dart';
 import '../domain/repositories/catalog_repository.dart';
-import '../domain/repositories/image_upload_repository.dart';
 import '../domain/repositories/notification_repository.dart';
 import '../domain/repositories/queue_repository.dart';
 import '../domain/repositories/report_repository.dart';
@@ -43,7 +42,7 @@ import '../infra/notifications/notification_sync_service.dart';
 import '../infra/notifications/push_notification_service.dart';
 import '../infra/storage/adapters/adapters.dart';
 import '../infra/storage/drafts_recovery_notice.dart';
-import '../infra/storage/hive_config.dart';
+import '../infra/storage/hive_boxes.dart';
 import '../infra/storage/safe_box_opener.dart';
 import '../infra/storage/sync_store_notice.dart';
 import '../infra/sync/adapters/photo_job_payload.dart';
@@ -70,7 +69,6 @@ import '../infra/sync/jobs/visita_job_enqueuer.dart';
 import '../infra/sync/measurement/measuring_job_store.dart';
 import '../infra/sync/measurement/sync_measurement_recorder.dart';
 import '../infra/sync/measurement/sync_measurement_task.dart';
-import '../infra/sync/queue/models/report_queue_item.dart';
 import '../infra/sync/pending_uploads/storage_pending_uploads_reader.dart';
 import '../infra/sync/photo_cleanup/photo_file_sweeper.dart';
 import '../infra/sync/photo_cleanup/photo_reference_source.dart';
@@ -82,7 +80,7 @@ import '../infra/sync/runtime/engine_sync_actions.dart';
 import '../infra/sync/runtime/sync_runtime.dart';
 import '../infra/sync/store/hive_job_store.dart';
 import '../infra/sync/sync_engine.dart';
-import '../infra/sync/background_sync_service.dart';
+import '../infra/sync/sync_requester.dart';
 import '../presentation/features/sync/queued_reports.dart';
 import '../presentation/features/sync/sync_status_hub.dart';
 import '../presentation/features/sync/viewmodels/sync_status_controller.dart';
@@ -135,8 +133,6 @@ class ServiceLocator {
   late final Box<SyncStateModel> _syncStateBox;
   late final Box<dynamic> _configBox;
   late final Box<ReportDraftModel> _draftsBox;
-  late final Box<QueueItemModel> _queueBox;
-  late final Box<ReportQueueItem> _reportQueueBox;
   late final Box<SessionModel> _sessionBox;
   late final Box<WorkerProfileModel> _profileBox;
   late final Box<dynamic> _mappingsBox;
@@ -153,7 +149,6 @@ class ServiceLocator {
   late final CatalogRemoteDataSourceImpl _catalogRemoteDataSource;
   late final ReportLocalDataSourceImpl _reportLocalDataSource;
   late final ReportRemoteDataSourceImpl _reportRemoteDataSource;
-  late final QueueLocalDataSourceImpl _queueLocalDataSource;
   late final NotificationRemoteDataSourceImpl _notificationRemoteDataSource;
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -165,7 +160,6 @@ class ServiceLocator {
   late final ReportRepositoryImpl _reportRepository;
   late final JobQueueRepository _queueRepository;
   late final ReportMarkers _reportMarkers;
-  late final ImageUploadRepository _imageUploadRepository;
   late final NotificationRepositoryImpl _notificationRepository;
   late final VisitaRepository _visitaRepository;
   late final VisitaStateCache _visitaStateCache;
@@ -182,10 +176,11 @@ class ServiceLocator {
   // ══════════════════════════════════════════════════════════════════════════
 
   late final SyncEngine _syncEngine;
-  late final BackgroundSyncService _backgroundSyncService;
+  late final SyncRequester _syncRequester;
 
-  /// Motor nuevo (SYNC-22, mobile#65). `null` hasta que se arman los servicios
-  /// diferidos, o si no pudo arrancar: la app sigue con la cola vieja.
+  /// Motor de sincronización (SYNC-22, mobile#65). `null` hasta que se arman
+  /// los servicios diferidos, o si no pudo arrancar: enviar un reporte avisa
+  /// que no se pudo guardar y nada se pierde en silencio.
   SyncRuntime? _syncRuntime;
   HiveJobStoreOpening? _syncStoreOpening;
   SupabaseSessionPort? _syncSessionPort;
@@ -208,13 +203,11 @@ class ServiceLocator {
   CatalogRepository get catalogRepository => _catalogRepository;
   ReportRepository get reportRepository => _reportRepository;
   QueueRepository get queueRepository => _queueRepository;
-  ImageUploadRepository get imageUploadRepository => _imageUploadRepository;
   NotificationRepository get notificationRepository => _notificationRepository;
   ReportDraftService get draftService => _reportDraftService;
   NotificationSyncService get notificationSync => _notificationSyncService;
 
   // Datasources (para acceso directo en exportador)
-  QueueLocalDataSourceImpl get queueLocalDataSource => _queueLocalDataSource;
   ReportLocalDataSourceImpl get reportLocalDataSource => _reportLocalDataSource;
   
   // Box de drafts (para exportador)
@@ -222,9 +215,6 @@ class ServiceLocator {
 
   /// Box de logs persistidos (compartida con el isolate del worker).
   Box<LogEntry> get workerLogsBox => _workerLogsBox;
-
-  /// Box de configuracion (para que el diagnostico lea el lastSuccessfulRunAt).
-  Box<dynamic> get configBox => _configBox;
 
   VisitaRepository get visitaRepository => _visitaRepository;
   VisitaStateCache get visitaStateCache => _visitaStateCache;
@@ -245,7 +235,7 @@ class ServiceLocator {
   AppVersionGate? _appVersionGate;
 
   SyncEngine get syncEngine => _syncEngine;
-  BackgroundSyncService get backgroundSync => _backgroundSyncService;
+  SyncRequester get syncRequester => _syncRequester;
 
   /// El motor nuevo con sus disparadores conectados, o `null` si todavía no
   /// arrancó (o no pudo arrancar). La app le avisa de su ciclo de vida.
@@ -327,7 +317,6 @@ class ServiceLocator {
             exportDirectory: directory.path,
             diagnosticsCollector: DiagnosticsCollector(
               queueRepository: _queueRepository,
-              configBox: _configBox,
             ),
             workerLogsBox: _workerLogsBox,
           ).exportReports([reportId]);
@@ -504,11 +493,9 @@ class ServiceLocator {
       Hive.openBox<PropiedadMedicionModel>('propiedad_mediciones'),
       Hive.openBox<AccountModel>('accounts'),
       Hive.openBox<SyncStateModel>('sync_state'),
-      Hive.openBox<QueueItemModel>(HiveBoxes.queue), // report_queue_box
       Hive.openBox<dynamic>(HiveBoxes.mappings),
       _openDraftsBoxSafe(),
       Hive.openBox<VisitaActiva>(HiveBoxes.visitaState),
-      Hive.openBox<ReportQueueItem>(HiveBoxes.reportQueue),
     ]);
 
     _piscinasBox = results[0] as Box<PiscinaModel>;
@@ -524,11 +511,9 @@ class ServiceLocator {
     _propiedadMedicionesBox = results[10] as Box<PropiedadMedicionModel>;
     _accountsBox = results[11] as Box<AccountModel>;
     _syncStateBox = results[12] as Box<SyncStateModel>;
-    _queueBox = results[13] as Box<QueueItemModel>;
-    _mappingsBox = results[14];
-    _draftsBox = results[15] as Box<ReportDraftModel>;
-    _visitaStateBox = results[16] as Box<VisitaActiva>;
-    _reportQueueBox = results[17] as Box<ReportQueueItem>;
+    _mappingsBox = results[13];
+    _draftsBox = results[14] as Box<ReportDraftModel>;
+    _visitaStateBox = results[15] as Box<VisitaActiva>;
   }
 
   /// Abre el box de drafts sin borrarlo nunca ante un error (D-20).
@@ -613,10 +598,6 @@ class ServiceLocator {
       currentUserId: () => _authRepository.currentUserId,
     );
 
-    _queueLocalDataSource = QueueLocalDataSourceImpl(
-      queueBox: _queueBox,
-    );
-
     _catalogRemoteDataSource = CatalogRemoteDataSourceImpl(
       logger: _logger,
     );
@@ -632,12 +613,10 @@ class ServiceLocator {
 
   /// Repositories diferidos para catálogos, drafts, queue.
   void _createDeferredRepositories() {
-    // Crear BackgroundSyncService primero (lo necesita QueueRepository)
-    _backgroundSyncService = BackgroundSyncService(
+    // «Reintentar», «Sincronizar» y los avisos de lo recién encolado le piden
+    // un ciclo al motor (no hay tarea de fondo del sistema: SYNC-40, mobile#44).
+    _syncRequester = SyncRequester(
       logger: _logger,
-      connectivityService: _connectivityService,
-      // Ya no hay tarea de fondo: «reintentar» y «sincronizar» le piden un
-      // ciclo al motor nuevo (SYNC-26, mobile#42).
       // No espera el ciclo: quien lo pide no tiene que quedarse mirando una
       // subida de varios minutos.
       requestSync: () async {
@@ -672,12 +651,9 @@ class ServiceLocator {
       logger: _logger,
     );
 
-    // Image upload repository: R2 para prod/staging, Supabase Storage para local
-    _imageUploadRepository = _createImageUploadRepository();
-
-    // Queue repository primero (lo necesita report repository). Desde SYNC-26
-    // (mobile#42) los reportes y sus fotos se encolan en el motor nuevo: la cola
-    // vieja (`report_queue_modular_box`) ya no se escribe.
+    // Queue repository primero (lo necesita report repository). Los reportes y
+    // sus fotos se encolan en el motor de sincronización: es la única cola
+    // (las viejas se retiraron en SYNC-40, mobile#44).
     _reportMarkers = ReportMarkers(_mappingsBox);
     _queueRepository = JobQueueRepository(
       draftsBox: _draftsBox,
@@ -767,7 +743,6 @@ class ServiceLocator {
       logger: _logger,
       ensureSession: () => _authRepository.ensureValidSdkSession(),
     );
-    // BackgroundSyncService ya fue creado en _createDeferredRepositories
   }
 
   /// Las rutas de las fotos: relativas a la carpeta de documentos de hoy (D-27).
@@ -878,8 +853,6 @@ class ServiceLocator {
               clock: const SystemClock(),
               references: [
                 BoxPhotoReferences.drafts(() => _draftsBox),
-                BoxPhotoReferences.legacyReportQueue(() => _reportQueueBox),
-                BoxPhotoReferences.legacyQueue(() => _queueBox),
               ],
               gates: [hiveJobStoreSweepGate(opening)],
               logger: _logger,
@@ -887,7 +860,6 @@ class ServiceLocator {
             store: store,
             cleanupDrafts: () => cleanupOldDrafts(
               draftsBox: _draftsBox,
-              queueBox: _reportQueueBox,
               mappingsBox: _mappingsBox,
               isSettled: _reportMarkers.isDiscarded,
               logger: _logger,
@@ -1029,17 +1001,6 @@ class ServiceLocator {
     }
   }
 
-  /// Factory method para crear el repositorio de imágenes.
-  ///
-  /// El backend decide el provider (R2/Supabase) vía sign-upload.
-  ImageUploadRepository _createImageUploadRepository() {
-    _logger.info('Usando repositorio de upload firmado provider-agnóstico', ctx: {
-      'event': 'image_repo_init',
-      'backend': 'signed_upload',
-    });
-    return SignedUploadImageRepository(logger: _logger);
-  }
-
   /// Deja constancia (nivel `warn`) de un error que el llamador decide no
   /// propagar. Es seguro llamarlo antes de [init]: todavía no hay logger y no
   /// hace nada.
@@ -1081,7 +1042,6 @@ class ServiceLocator {
     await _tareasPiscinaBox.clear();
     await _syncStateBox.clear();
     await _draftsBox.clear();
-    await _queueBox.clear();
     await _sessionBox.clear();
     await _profileBox.clear();
     await _mappingsBox.clear();

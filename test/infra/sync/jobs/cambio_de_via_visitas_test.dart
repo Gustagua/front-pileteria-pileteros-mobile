@@ -1,11 +1,10 @@
 // test/infra/sync/jobs/cambio_de_via_visitas_test.dart
 //
 // SYNC-24 (mobile#34): el cambio de vía de las visitas. Guardas de que no
-// vuelvan a salir por dos vías (el worker no registra su procesador y nadie
-// escribe la cola vieja) y de cómo cuentan para cerrar sesión.
+// vuelvan a salir por dos vías (nadie escribe la cola vieja, retirada en
+// SYNC-40, mobile#44) y de cómo cuentan para cerrar sesión.
 //
-// Los archivos que importan Workmanager no compilan en test: las guardas leen
-// el código fuente.
+// El ServiceLocator no se arma en tests: las guardas leen el código fuente.
 
 import 'dart:io';
 
@@ -21,31 +20,6 @@ String _code(String path) => _source(
 ).split('\n').where((line) => !line.trimLeft().startsWith('//')).join('\n');
 
 void main() {
-  group('el worker deja de registrar el procesador de visitas', () {
-    final worker = _code('lib/infra/sync/background_sync_service.dart');
-
-    test('no lo importa ni lo construye', () {
-      expect(worker, isNot(contains('VisitaProcessor')));
-      expect(worker, isNot(contains('visita_processor')));
-    });
-
-    test('ya no registra ningún procesador: el punto de entrada es inerte '
-        '(SYNC-26, mobile#42)', () {
-      expect(worker, isNot(contains('Processor(')));
-      expect(worker, isNot(contains('QueueOrchestrator')));
-    });
-
-    test(
-      'la clase retirada queda marcada hasta que #44 retire la cola vieja',
-      () {
-        expect(
-          _source('lib/infra/sync/queue/processors/visita_processor.dart'),
-          contains('RETIRADO (SYNC-24'),
-        );
-      },
-    );
-  });
-
   group('la cola vieja de visitas deja de escribirse', () {
     test('el repositorio de visitas no toca la cola vieja ni la inserción '
         'directa', () {
@@ -75,19 +49,14 @@ void main() {
       expect(locator, contains('_syncRuntime?.jobStore'));
     });
 
-    test('nadie más abre visita_queue_box ni encola ítems viejos', () {
+    test('nadie abre visita_queue_box ni encola ítems viejos', () {
       final offenders = <String>[];
       for (final entity in Directory('lib').listSync(recursive: true)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
-        // La cola vieja sigue declarada, sin uso, hasta que #44 la retire.
-        if (entity.path.contains('/infra/sync/queue/') ||
-            entity.path.endsWith('hive_config.dart')) {
-          continue;
-        }
         final code = _code(entity.path);
-        if (code.contains('HiveBoxes.visitaQueue') ||
-            code.contains('VisitaQueueItem.entrada') ||
-            code.contains('VisitaQueueItem.salida')) {
+        if (code.contains('visitaQueue') ||
+            code.contains('visita_queue_box') ||
+            code.contains('VisitaQueueItem')) {
           offenders.add(entity.path);
         }
       }

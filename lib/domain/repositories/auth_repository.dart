@@ -114,9 +114,10 @@ abstract interface class AuthRepository {
   /// No afecta isAuthenticated() para modo LUS/offline.
   Future<bool> ensureValidSdkSession();
 
-  /// Inicia la sincronización automática de tokens al WorkerAuthStorage.
+  /// Empieza a escuchar la sesión del SDK (renovación y pérdida de sesión).
   ///
-  /// Escucha eventos de refresh del SDK y actualiza tokens para workers
-  /// de background. Debe llamarse después del login exitoso.
+  /// Pasa a «sin sincronizar» o «sincronizado» según lo que avise el SDK, sin
+  /// copiar los tokens a ningún otro lado (los renueva solo el SDK). Debe
+  /// llamarse después del login exitoso.
   void startTokenSync();
 }

@@ -151,7 +151,6 @@ Future<List<Map<String, dynamic>>> fetchItemsFromSupabase(
 void main() {
   late SupabaseClient supabase;
   late Box<ReportDraftModel> draftsBox;
-  late Box<QueueItemModel> queueBox;
   // ignore: unused_local_variable - preparado para tests de draft
   late ReportDraftService draftService;
 
@@ -182,15 +181,6 @@ void main() {
     if (!Hive.isAdapterRegistered(14)) {
       Hive.registerAdapter(DraftMedicionItemAdapter());
     }
-    if (!Hive.isAdapterRegistered(15)) {
-      Hive.registerAdapter(QueueItemModelAdapter());
-    }
-    if (!Hive.isAdapterRegistered(17)) {
-      Hive.registerAdapter(QueueItemTypeAdapter());
-    }
-    if (!Hive.isAdapterRegistered(18)) {
-      Hive.registerAdapter(QueueItemStatusAdapter());
-    }
     if (!Hive.isAdapterRegistered(19)) {
       Hive.registerAdapter(DraftStatusAdapter());
     }
@@ -208,7 +198,6 @@ void main() {
   setUp(() async {
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     draftsBox = await Hive.openBox<ReportDraftModel>('test_drafts_e2e_$timestamp');
-    queueBox = await Hive.openBox<QueueItemModel>('test_queue_e2e_$timestamp');
     draftService = ReportDraftService(
       draftsBox: draftsBox,
       currentUserId: () => 'test-user',
@@ -218,8 +207,6 @@ void main() {
   tearDown(() async {
     await draftsBox.clear();
     await draftsBox.close();
-    await queueBox.clear();
-    await queueBox.close();
   });
 
   tearDownAll(() async {

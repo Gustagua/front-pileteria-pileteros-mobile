@@ -10,8 +10,9 @@ void main() {
   test(
     'ningún catch (_) devuelve un valor sin loguear ni justificarse',
     skip:
-        'QA #10: quedan catch (_) { return null; } sin log ni comentario en '
-        'queue_local_datasource_impl.dart, worker_supabase_client.dart y persistent_logger.dart',
+        'QA #10: queda algún catch (_) { return null; } sin log ni comentario '
+        '(persistent_logger.dart); la cola vieja y el cliente del worker se '
+        'borraron en SYNC-40 (mobile#44)',
     () {
       final silencioso = RegExp(r'catch\s*\(_\)\s*\{\s*return\b[^;]*;\s*\}');
       final culpables = <String>[];

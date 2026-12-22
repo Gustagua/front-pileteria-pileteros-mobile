@@ -289,7 +289,7 @@ lib/
 │   ├── storage/
 │   │   ├── adapters/
 │   │   │   └── visita_queue_adapter.dart  # TypeId: 20
-│   │   └── hive_config.dart            # Agregar box 'visita_queue'
+│   │   └── hive_boxes.dart            # Agregar box 'visita_queue'
 │   │
 │   └── sync/
 │       ├── queue_orchestrator.dart     # NUEVO: Coordina todas las colas

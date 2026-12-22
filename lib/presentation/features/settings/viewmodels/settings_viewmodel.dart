@@ -4,8 +4,8 @@ import '../../../../application/usecases/auth/request_sign_out_use_case.dart';
 import '../../../../domain/repositories/auth_repository.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/queue_repository.dart';
-import '../../../../infra/sync/background_sync_service.dart';
 import '../../../../infra/sync/sync_engine.dart';
+import '../../../../infra/sync/sync_requester.dart';
 import 'sign_out_controller.dart';
 
 /// ViewModel para la vista de configuración.
@@ -15,14 +15,14 @@ class SettingsViewModel extends ChangeNotifier {
     required CatalogRepository catalogRepository,
     required QueueRepository queueRepository,
     required SyncEngine syncEngine,
-    required BackgroundSyncService backgroundSyncService,
+    required SyncRequester syncRequester,
     required RequestSignOutUseCase requestSignOut,
   })  : _signOut = SignOutController(requestSignOut),
         _authRepository = authRepository,
         _catalogRepository = catalogRepository,
         _queueRepository = queueRepository,
         _syncEngine = syncEngine,
-        _backgroundSyncService = backgroundSyncService {
+        _syncRequester = syncRequester {
     _signOut.addListener(notifyListeners);
     _loadData();
   }
@@ -31,7 +31,7 @@ class SettingsViewModel extends ChangeNotifier {
   final CatalogRepository _catalogRepository;
   final QueueRepository _queueRepository;
   final SyncEngine _syncEngine;
-  final BackgroundSyncService _backgroundSyncService;
+  final SyncRequester _syncRequester;
   final SignOutController _signOut;
 
   bool _disposed = false;
@@ -105,8 +105,7 @@ class SettingsViewModel extends ChangeNotifier {
 
   /// Refresca los datos recargando la cola desde disco.
   ///
-  /// Útil después de que WorkManager procesó items en background:
-  /// cierra y reabre el box de Hive para descartar la cache stale.
+  /// Vuelve a leer la cola del almacén del motor.
   ///
   /// Si el refresh falla (error de Hive), se conserva el estado actual
   /// y se reporta el error para mostrarlo en UI.
@@ -131,7 +130,7 @@ class SettingsViewModel extends ChangeNotifier {
 
     try {
       await _syncEngine.syncAll();
-      await _backgroundSyncService.scheduleImmediateSync();
+      await _syncRequester.scheduleImmediateSync();
     } catch (e) {
       _syncError = e.toString();
     } finally {
@@ -153,8 +152,7 @@ class SettingsViewModel extends ChangeNotifier {
     await _loadData();
   }
 
-  /// Agenda procesamiento de la cola de uploads vía WorkManager.
-  /// El procesamiento ocurre en background, funciona con app cerrada.
+  /// Le pide al motor un ciclo de subida (corre con la app abierta).
   Future<void> processQueue() async {
     if (_isSyncing) return;
 
@@ -163,7 +161,7 @@ class SettingsViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await _backgroundSyncService.scheduleImmediateSync();
+      await _syncRequester.scheduleImmediateSync();
     } catch (e) {
       _syncError = e.toString();
     } finally {
