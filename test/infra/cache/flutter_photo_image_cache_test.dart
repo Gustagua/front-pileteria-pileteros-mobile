@@ -1,5 +1,3 @@
-import 'dart:async';
-
 // Solo para el doble: el cache manager entrega archivos de `package:file`.
 // ignore: depend_on_referenced_packages
 import 'package:file/memory.dart';
@@ -23,10 +21,7 @@ void main() {
 
   setUp(() {
     manager = _Manager();
-    cache = FlutterPhotoImageCache(
-      manager: manager,
-      stallTimeout: const Duration(milliseconds: 50),
-    );
+    cache = FlutterPhotoImageCache(manager: manager);
   });
 
   test('busca y saca por la clave de la foto', () async {
@@ -60,22 +55,5 @@ void main() {
     );
 
     expect(file.path, '/cache/foto.jpg');
-  });
-
-  test('una descarga sin avance termina en error', () async {
-    final stalled = StreamController<FileResponse>();
-    addTearDown(stalled.close);
-    when(
-      () => manager.getFileStream(
-        any(),
-        key: any(named: 'key'),
-        withProgress: true,
-      ),
-    ).thenAnswer((_) => stalled.stream);
-
-    await expectLater(
-      cache.download(url: 'https://firmado', key: 'k'),
-      throwsA(isA<TimeoutException>()),
-    );
   });
 }

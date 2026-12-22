@@ -11,8 +11,19 @@ import '../../../../domain/services/photo_url_signer.dart';
 /// Texto del cuadro de una foto archivada.
 const String kArchivedPhotoLabel = 'Foto archivada (histórico)';
 
-/// Aviso de una foto que no se pudo mostrar (el mismo de la web).
+/// Aviso de una foto que no se pudo mostrar cuando no hay más que decir (el
+/// mismo de la web).
 const String kPhotoLoadFailedLabel = 'No se pudo cargar la foto.';
+
+/// Avisos según el motivo (decisión del orquestador en mobile#135).
+const String kPhotoConnectionFailedLabel =
+    'No se pudo cargar la foto. Revisá la conexión y volvé a intentar.';
+const String kPhotoSessionExpiredLabel =
+    'Tu sesión venció. Volvé a iniciar sesión para ver la foto.';
+// No dice «no tenés acceso»: el servidor contesta igual si la foto no existe.
+const String kPhotoDeniedLabel =
+    'Esta foto no está disponible para tu usuario. Si la necesitás, consultá '
+    'con tu supervisor.';
 
 /// Texto leído mientras la foto carga (el mismo de la web).
 const String kPhotoLoadingLabel = 'Cargando foto';
@@ -29,13 +40,40 @@ enum ReportPhotoVariant {
   zoom,
 }
 
+/// Por qué no se muestra una foto: define el aviso y si hay «Reintentar».
+enum _PhotoFailure {
+  /// Falló la red, el servidor o la descarga.
+  connection(kPhotoConnectionFailedLabel, canRetry: true),
+
+  /// 401.
+  session(kPhotoSessionExpiredLabel),
+
+  /// 403.
+  denied(kPhotoDeniedLabel),
+
+  /// Cualquier otro rechazo definitivo del servidor.
+  unavailable(kPhotoLoadFailedLabel);
+
+  const _PhotoFailure(this.message, {this.canRetry = false});
+
+  final String message;
+  final bool canRetry;
+
+  static _PhotoFailure of(Object error) {
+    if (error is! PhotoUrlException) return connection;
+    if (error.status == 401 || error.code == 'sin_sesion') return session;
+    if (error.status == 403 || error.code == 'sin_acceso') return denied;
+    return error.retryable ? connection : unavailable;
+  }
+}
+
 /// Una foto de un reporte del servidor.
 ///
 /// Si está archivada (ver [isReportPhotoArchived]) muestra el cuadro
 /// «Foto archivada (histórico)» y **no pide nada**. Si no, consigue el archivo
 /// con [ReportPhotoLoader] (teléfono, caché o link firmado). Si no se puede,
-/// avisa y, cuando volver a intentar tiene sentido, ofrece «Reintentar»; nunca
-/// muestra el error crudo.
+/// avisa según el motivo y, si es la red o el servidor, ofrece «Reintentar»;
+/// nunca muestra el error crudo.
 class ReportPhotoView extends StatefulWidget {
   const ReportPhotoView({
     super.key,
@@ -57,7 +95,7 @@ class ReportPhotoView extends StatefulWidget {
 class _ReportPhotoViewState extends State<ReportPhotoView> {
   File? _file;
   bool _loading = false;
-  bool _retryable = false;
+  _PhotoFailure _failure = _PhotoFailure.connection;
 
   /// Falló al conseguir el archivo (no al leerlo como imagen).
   bool _loadFailed = false;
@@ -126,7 +164,7 @@ class _ReportPhotoViewState extends State<ReportPhotoView> {
         _file = null;
         _loading = false;
         _loadFailed = true;
-        _retryable = error is! PhotoUrlException || error.retryable;
+        _failure = _PhotoFailure.of(error);
       });
     }
   }
@@ -160,7 +198,7 @@ class _ReportPhotoViewState extends State<ReportPhotoView> {
     if (!mounted || attempt != _attempt) return;
     setState(() {
       _file = null;
-      _retryable = true;
+      _failure = _PhotoFailure.connection;
     });
   }
 
@@ -174,7 +212,8 @@ class _ReportPhotoViewState extends State<ReportPhotoView> {
     if (file == null) {
       return _FailedPhotoBox(
         variant: widget.variant,
-        onRetry: _retryable ? _retry : null,
+        message: _failure.message,
+        onRetry: _failure.canRetry ? _retry : null,
       );
     }
     return Image.file(
@@ -215,9 +254,14 @@ class _LoadingPhotoBox extends StatelessWidget {
 }
 
 class _FailedPhotoBox extends StatelessWidget {
-  const _FailedPhotoBox({required this.variant, this.onRetry});
+  const _FailedPhotoBox({
+    required this.variant,
+    required this.message,
+    this.onRetry,
+  });
 
   final ReportPhotoVariant variant;
+  final String message;
 
   /// `null` si volver a intentar no sirve (por ejemplo, sin acceso).
   final VoidCallback? onRetry;
@@ -228,7 +272,7 @@ class _FailedPhotoBox extends StatelessWidget {
     if (variant == ReportPhotoVariant.thumbnail) {
       // Tocar la miniatura elige la foto: el reintento está en la grande.
       return Semantics(
-        label: kPhotoLoadFailedLabel,
+        label: message,
         child: const Icon(Icons.broken_image, size: 16),
       );
     }
@@ -238,26 +282,38 @@ class _FailedPhotoBox extends StatelessWidget {
     return ColoredBox(
       color: isMain ? theme.colorScheme.surface : Colors.black,
       child: Center(
-        // Con texto muy ampliado o un cuadro chico, se desplaza en vez de
-        // desbordar. En la imagen principal quedan libres los costados de los
-        // botones ‹ ›.
-        child: SingleChildScrollView(
+        child: Padding(
+          // En la imagen principal quedan libres los costados de los botones
+          // ‹ ›.
           padding: isMain
               ? const EdgeInsets.symmetric(horizontal: 52, vertical: 4)
               : const EdgeInsets.all(16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.broken_image,
-                size: isMain ? 32 : 64,
-                color: color.withValues(alpha: 0.5),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                kPhotoLoadFailedLabel,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(color: color),
+              // Con texto muy ampliado o un cuadro chico se desplaza el aviso;
+              // «Reintentar» queda siempre a la vista.
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.broken_image,
+                        size: isMain ? 32 : 64,
+                        color: color.withValues(alpha: 0.5),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        message,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: color,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
               if (onRetry != null) ...[
                 const SizedBox(height: 4),

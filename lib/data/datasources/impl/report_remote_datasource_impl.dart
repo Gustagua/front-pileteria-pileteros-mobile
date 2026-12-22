@@ -181,7 +181,7 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
         'reporte_items': response['reporte_items'],
       });
       
-      final reporte = withArchiveStates(Reporte.fromJson(response), response);
+      final reporte = _parseDetail(response);
       _logger.debug('Parsed reporte', ctx: {'piscinaNombre': reporte.piscinaNombre});
       
       return reporte;
@@ -190,6 +190,13 @@ class ReportRemoteDataSourceImpl implements ReportRemoteDataSource {
       rethrow;
     }
   }
+
+  /// El reporte del detalle. Las fotos no pasan por `Reporte.fromJson`
+  /// (gustagua_core): exige `url` y una foto pendiente o descartada no tiene.
+  static Reporte _parseDetail(Map<String, dynamic> json) => withArchiveStates(
+    Reporte.fromJson({...json}..remove('reporte_imagenes')),
+    json,
+  );
 
   /// Vuelve a armar las fotos del [reporte] con su `estado_archivo`.
   ///

@@ -11,6 +11,9 @@ import 'package:file/memory.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpg/infra/cache/flutter_photo_image_cache.dart';
+import 'package:gpg/infra/cache/stall_timeout_file_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 class _MemoryFiles implements FileSystem {
   final MemoryFileSystem _fs = MemoryFileSystem();
@@ -19,61 +22,40 @@ class _MemoryFiles implements FileSystem {
   Future<f.File> createFile(String name) async => _fs.file(name);
 }
 
-class _Response implements FileServiceResponse {
-  _Response(this.content);
-
-  @override
-  final Stream<List<int>> content;
-
-  @override
-  int? get contentLength => 3;
-
-  @override
-  int get statusCode => 200;
-
-  @override
-  DateTime get validTill => DateTime.now().add(const Duration(days: 1));
-
-  @override
-  String? get eTag => null;
-
-  @override
-  String get fileExtension => '.jpg';
-}
-
 /// La primera descarga queda colgada (señal que se cae sin cerrar el
 /// socket); las siguientes andan.
-class _StallsOnce extends FileService {
+class _StallsOnce {
   final List<String> asked = [];
   final StreamController<List<int>> _stalled = StreamController<List<int>>();
 
-  @override
-  Future<FileServiceResponse> get(
-    String url, {
-    Map<String, String>? headers,
-  }) async {
-    asked.add(url);
-    return _Response(
+  late final http.Client client = MockClient.streaming((request, _) async {
+    asked.add(request.url.toString());
+    return http.StreamedResponse(
       asked.length == 1 ? _stalled.stream : Stream.value([1, 2, 3]),
+      200,
+      contentLength: 3,
+      headers: {'content-type': 'image/jpeg'},
     );
-  }
+  });
 }
 
 void main() {
   test(
     'después de una descarga sin avance, el reintento baja la foto',
     () async {
-      final service = _StallsOnce();
+      final transport = _StallsOnce();
       final cache = FlutterPhotoImageCache(
         manager: CacheManager(
           Config(
             'qa135',
             repo: NonStoringObjectProvider(),
             fileSystem: _MemoryFiles(),
-            fileService: service,
+            fileService: StallTimeoutFileService(
+              stallTimeout: const Duration(milliseconds: 200),
+              client: transport.client,
+            ),
           ),
         ),
-        stallTimeout: const Duration(milliseconds: 200),
       );
 
       await expectLater(
@@ -86,11 +68,8 @@ void main() {
         key: 'k',
       );
 
-      expect(service.asked, hasLength(2));
+      expect(transport.asked, hasLength(2));
       expect(file.path, isNotEmpty);
     },
-    skip:
-        'QA #135: tras una descarga sin avance, «Reintentar» se engancha al '
-        'pedido colgado y no baja con el link nuevo',
   );
 }

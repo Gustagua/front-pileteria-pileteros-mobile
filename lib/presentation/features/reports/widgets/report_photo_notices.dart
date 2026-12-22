@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 /// Aviso de fotos del reporte que todavía no llegaron al servidor y no están en
-/// este teléfono. Textos de la web (contrato de sincronización §3).
+/// este teléfono. El título es el del contrato de sincronización §3.1; el
+/// cuerpo es propio del mobile, porque lo lee el piletero (decisión del
+/// orquestador en mobile#135).
 class PendingPhotosNotice extends StatelessWidget {
   const PendingPhotosNotice({
     super.key,
@@ -20,9 +22,11 @@ class PendingPhotosNotice extends StatelessWidget {
     return _PhotoNotice(
       icon: Icons.cloud_upload_outlined,
       title: pending == 1 ? 'Falta 1 $of' : 'Faltan $pending $of',
-      body:
-          'Las fotos se muestran cuando el teléfono del piletero las sube. '
-          'Volvé a abrir el reporte más tarde.',
+      body: pending == 1
+          ? 'Se va a ver acá cuando termine de subir. Abrí la app en el '
+                'teléfono con el que se sacó.'
+          : 'Se van a ver acá cuando terminen de subir. Abrí la app en el '
+                'teléfono con el que se sacaron.',
     );
   }
 }
@@ -41,8 +45,8 @@ class DiscardedPhotosNotice extends StatelessWidget {
           ? '1 foto no se pudo enviar'
           : '$count fotos no se pudieron enviar',
       body: count == 1
-          ? 'El piletero la descartó desde su teléfono.'
-          : 'El piletero las descartó desde su teléfono.',
+          ? 'El reporte quedó sin esa foto.'
+          : 'El reporte quedó sin esas fotos.',
     );
   }
 }

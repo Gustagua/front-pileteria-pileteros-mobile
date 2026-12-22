@@ -140,13 +140,13 @@ void main() {
     };
 
     await _pump(tester, [_photo(1), _photo(2)], signer: signer);
-    expect(find.text(kPhotoLoadFailedLabel), findsOneWidget);
+    expect(find.text(kPhotoDeniedLabel), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.chevron_right));
     await tester.pump();
     await tester.pump();
 
-    expect(find.text(kPhotoLoadFailedLabel), findsNothing);
+    expect(find.text(kPhotoDeniedLabel), findsNothing);
     expect(find.byType(Image), findsWidgets);
   });
 
@@ -165,9 +165,6 @@ void main() {
 
         expect(find.text('Reintentar').hitTestable(), findsOneWidget);
       },
-      // QA #135: a 320 px y texto al 200 % «Reintentar» queda fuera del
-      // cuadro, sin señal de que se puede desplazar.
-      skip: width == 320,
     );
   }
 }

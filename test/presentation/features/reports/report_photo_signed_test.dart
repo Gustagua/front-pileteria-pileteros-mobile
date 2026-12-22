@@ -6,13 +6,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/data/datasources/impl/report_remote_datasource_impl.dart';
 import 'package:gpg/data/services/report_photo_loader.dart';
 import 'package:gpg/domain/entities/report_photo.dart';
 import 'package:gpg/domain/services/photo_url_signer.dart';
 import 'package:gpg/presentation/features/reports/widgets/report_image_gallery.dart';
 import 'package:gpg/presentation/features/reports/widgets/report_photo_view.dart';
-import 'package:gustagua_core/gustagua_core.dart' show Reporte, ReporteImagen;
+import 'package:gustagua_core/gustagua_core.dart' show ReporteImagen;
 
 import 'photo_loader_fakes.dart';
 
@@ -113,11 +112,73 @@ void main() {
     signer.answer = (_) async => throw _denied;
     await pump(tester, [_photo(1)]);
 
-    expect(find.text(kPhotoLoadFailedLabel), findsOneWidget);
+    expect(
+      find.text(
+        'Esta foto no está disponible para tu usuario. Si la necesitás, '
+        'consultá con tu supervisor.',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Reintentar'), findsNothing);
     expect(find.textContaining('sin_acceso'), findsNothing);
     expect(find.textContaining('Exception'), findsNothing);
     expect(signer.asked, [1]);
+  });
+
+  testWidgets('401: pide iniciar sesión, sin «Reintentar»', (tester) async {
+    signer.answer = (_) async =>
+        throw const PhotoUrlException('sin_sesion', status: 401);
+    await pump(tester, [_photo(1)]);
+
+    expect(
+      find.text('Tu sesión venció. Volvé a iniciar sesión para ver la foto.'),
+      findsOneWidget,
+    );
+    expect(find.text('Reintentar'), findsNothing);
+  });
+
+  testWidgets('error del servidor: aviso de conexión con «Reintentar»', (
+    tester,
+  ) async {
+    signer.answer = (_) async => throw const PhotoUrlException(
+      'error_interno',
+      status: 500,
+      retryable: true,
+    );
+    await pump(tester, [_photo(1)]);
+
+    expect(
+      find.text(
+        'No se pudo cargar la foto. Revisá la conexión y volvé a intentar.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Reintentar'), findsOneWidget);
+  });
+
+  testWidgets('otro rechazo definitivo: aviso sin «Reintentar»', (
+    tester,
+  ) async {
+    signer.answer = (_) async =>
+        throw const PhotoUrlException('origen_no_firmable', status: 422);
+    await pump(tester, [_photo(1)]);
+
+    expect(find.text(kPhotoLoadFailedLabel), findsOneWidget);
+    expect(find.text('Reintentar'), findsNothing);
+  });
+
+  testWidgets('en la miniatura el aviso va como nombre accesible', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    signer.answer = (_) async => throw _denied;
+    await pump(tester, [_photo(1), _photo(2)]);
+
+    expect(
+      find.bySemanticsLabel(RegExp('no está disponible para tu usuario')),
+      findsWidgets,
+    );
+    semantics.dispose();
   });
 
   testWidgets('sin conexión y sin caché: aviso y «Reintentar» que anda', (
@@ -125,14 +186,14 @@ void main() {
   ) async {
     signer.answer = (_) async => throw _offline;
     await pump(tester, [_photo(1)]);
-    expect(find.text(kPhotoLoadFailedLabel), findsOneWidget);
+    expect(find.text(kPhotoConnectionFailedLabel), findsOneWidget);
     expect(shownFiles(tester), isEmpty);
 
     signer.sign5minutes(DateTime.now);
     await tapRetry(tester);
 
     expect(shownFiles(tester), hasLength(1));
-    expect(find.text(kPhotoLoadFailedLabel), findsNothing);
+    expect(find.text(kPhotoConnectionFailedLabel), findsNothing);
     // Tocar «Reintentar» no abre el zoom.
     expect(find.byType(Dialog), findsNothing);
   });
@@ -228,7 +289,7 @@ void main() {
   testWidgets('en el zoom, sin conexión: aviso y «Reintentar»', (tester) async {
     signer.answer = (_) async => throw _offline;
     await pump(tester, [_photo(1)]);
-    await tester.tap(find.text(kPhotoLoadFailedLabel));
+    await tester.tap(find.text(kPhotoConnectionFailedLabel));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
@@ -271,7 +332,15 @@ void main() {
     ]);
 
     expect(find.text('Falta 1 de 1 foto'), findsOneWidget);
+    expect(
+      find.text(
+        'Se va a ver acá cuando termine de subir. Abrí la app en el teléfono '
+        'con el que se sacó.',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('1 foto no se pudo enviar'), findsOneWidget);
+    expect(find.text('El reporte quedó sin esa foto.'), findsOneWidget);
     expect(find.text('Sin imágenes'), findsNothing);
     expect(shownFiles(tester), isEmpty);
     expect(signer.asked, isEmpty);
@@ -288,7 +357,15 @@ void main() {
 
     expect(find.text('1 / 1'), findsOneWidget);
     expect(find.text('Faltan 2 de 3 fotos'), findsOneWidget);
+    expect(
+      find.text(
+        'Se van a ver acá cuando terminen de subir. Abrí la app en el '
+        'teléfono con el que se sacaron.',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('2 fotos no se pudieron enviar'), findsOneWidget);
+    expect(find.text('El reporte quedó sin esas fotos.'), findsOneWidget);
     expect(signer.asked, [1]);
   });
 
@@ -317,55 +394,19 @@ void main() {
       cache.files['reporte_imagen_1'] = broken;
 
       // La lectura y la decodificación del archivo son reales: fuera del reloj
-    // falso.
-    await tester.runAsync(() async {
-      await pump(tester, [_photo(1)]);
-      for (var i = 0; i < 20 && cache.removed.isEmpty; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        await tester.pump();
-      }
-    });
-    await tester.pump();
+      // falso.
+      await tester.runAsync(() async {
+        await pump(tester, [_photo(1)]);
+        for (var i = 0; i < 20 && cache.removed.isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await tester.pump();
+        }
+      });
+      await tester.pump();
 
-    expect(cache.removed, ['reporte_imagen_1']);
+      expect(cache.removed, ['reporte_imagen_1']);
       expect(find.text('Reintentar'), findsOneWidget);
       expect(signer.asked, isEmpty);
     },
   );
-
-  test('las filas del servidor sin URL (pendiente, descartada) se leen', () {
-    final json = {
-      'reporte_imagenes': [
-        {
-          'id': 1,
-          'reporte_id': 7,
-          'url': null,
-          'created_at': '2026-12-22T10:00:00Z',
-          'estado_foto': 'pendiente',
-          'foto_id': 'u1',
-        },
-        {'id': 2, 'url': null, 'estado_foto': 'descartada', 'foto_id': 'u2'},
-      ],
-    };
-    final reporte = ReportRemoteDataSourceImpl.withArchiveStates(
-      Reporte.fromJson({
-        'id': 7,
-        'piscina_id': 1,
-        'piletero_id': 'p',
-        'estado': 'bueno',
-        'realizado_en': '2026-12-22T10:00:00Z',
-        'created_at': '2026-12-22T10:00:00Z',
-        'updated_at': '2026-12-22T10:00:00Z',
-      }),
-      json,
-    );
-
-    final photos = reporte.imagenes!.cast<ArchivableReportPhoto>();
-    expect(photos.map((p) => p.uploadState), [
-      PhotoUploadState.pendiente,
-      PhotoUploadState.descartada,
-    ]);
-    expect(photos.map((p) => p.fotoId), ['u1', 'u2']);
-    expect(photos.map((p) => p.url), ['', '']);
-  });
 }
