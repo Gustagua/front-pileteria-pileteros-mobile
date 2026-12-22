@@ -36,7 +36,11 @@ Reglas:
 | Ciclo sin nada que enviar (todo espera su reintento) | No se enciende. |
 | Terminó la última subida, sin conexión, sin sesión o en espera del servidor | Se apaga y la notificación desaparece. |
 
-La notificación cuenta envíos de la tanda («Foto 2 de 5»): el motor no sabe el nombre del reporte ni cuántas fotos tiene, así que el título es «Enviando reporte» y solo habla de «foto» cuando la que viaja es una foto.
+La notificación cuenta **solo fotos** (decisión del orquestador, 21/12/2026, #106). `SyncProgress.pendingPhotos` (paquete `sync_engine`) dice cuántas fotos faltan, la que sube incluida. El puente lleva la cuenta de las ya terminadas en la tanda (`_photosDone`) y dice «Foto N de M» con N = terminadas + 1 y M = terminadas + faltan:
+- **N nunca retrocede**: si a mitad de la subida se encola otro reporte con fotos, M crece («Foto 2 de 3» pasa a «Foto 2 de 4») pero nunca vuelve a «Foto 1». La barra mide el avance sobre M, así que puede bajar un poco cuando M crece (hay más trabajo).
+- Mientras viaja un dato (reporte, visita o producto), o si la tanda no tiene fotos, dice «Enviando datos…», sin número.
+- La tanda empieza con el primer aviso de subida y termina cuando la cola deja de subir (la notificación se apaga); la siguiente cuenta desde «Foto 1».
+- El motor no sabe el nombre del reporte, así que el título es «Enviando reporte».
 
 **Atrás en la pantalla principal** (`KeepUploadingOnBack` en `HomeView`): con el servicio encendido, Atrás llama a `MainActivity.moveTaskToBack` (canal `com.gustagua.gpg/app_back`) y la app queda en segundo plano con la subida andando; sin servicio, cierra como siempre. Si el sistema no puede, cierra (y `onDestroy` apaga el servicio).
 
