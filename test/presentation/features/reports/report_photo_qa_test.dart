@@ -189,6 +189,5 @@ void main() {
         reason: '$icon sobre el texto',
       );
     }
-    // QA #135: en el zoom los botones ‹ › quedan sobre el aviso de red.
-  }, skip: true);
+  });
 }

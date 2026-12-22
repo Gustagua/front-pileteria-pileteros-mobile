@@ -283,11 +283,11 @@ class _FailedPhotoBox extends StatelessWidget {
       color: isMain ? theme.colorScheme.surface : Colors.black,
       child: Center(
         child: Padding(
-          // En la imagen principal quedan libres los costados de los botones
-          // ‹ ›.
+          // Los costados quedan libres para los botones ‹ › (borde + ancho:
+          // 8 + 36 en la imagen principal, 16 + 48 en el zoom).
           padding: isMain
               ? const EdgeInsets.symmetric(horizontal: 52, vertical: 4)
-              : const EdgeInsets.all(16),
+              : const EdgeInsets.symmetric(horizontal: 64, vertical: 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
