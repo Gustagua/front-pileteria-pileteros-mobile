@@ -3,11 +3,29 @@ import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../viewmodels/visita_viewmodel.dart';
+import '../widgets/check_out_steps.dart';
+
+/// Cómo terminó el bottom sheet de salida.
+enum CheckOutResult {
+  /// Se registró la salida.
+  registered,
+
+  /// El piletero eligió seguir con los reportes (vuelve a las piscinas).
+  keepWorking,
+
+  /// Cerró el aviso sin elegir nada: no pasa ni se borra nada.
+  cancelled,
+}
+
+/// Paso del bottom sheet.
+enum _CheckOutStep { pending, confirmDelete, form }
 
 /// Bottom sheet para registrar la salida (check-out) de un hotel.
 ///
-/// Si hay piletas pendientes o borradores, pide confirmación primero.
-/// Permite seleccionar la hora de salida.
+/// Si hay piletas pendientes o borradores, pide confirmación primero. Con
+/// borradores sin enviar ofrece «Seguir con los reportes» o «Borrarlos» (este
+/// último con un segundo aviso que dice cuántos son y que se pierden: nunca se
+/// borra nada sin él). Permite seleccionar la hora de salida.
 class CheckOutBottomSheet extends StatefulWidget {
   const CheckOutBottomSheet({
     super.key,
@@ -24,8 +42,8 @@ class CheckOutBottomSheet extends StatefulWidget {
   final int completedCount;
   final int totalPools;
 
-  /// Muestra el bottom sheet y retorna `true` si se registró la salida.
-  static Future<bool> show(
+  /// Muestra el bottom sheet y dice cómo terminó.
+  static Future<CheckOutResult> show(
     BuildContext context, {
     required String cuentaNombre,
     required int pendingPools,
@@ -33,11 +51,14 @@ class CheckOutBottomSheet extends StatefulWidget {
     required int completedCount,
     required int totalPools,
   }) async {
-    final result = await showModalBottomSheet<bool>(
+    final result = await showModalBottomSheet<CheckOutResult>(
       context: context,
       isScrollControlled: true,
       isDismissible: true,
-      enableDrag: true,
+      // Sin arrastre: un arrastre cerraría el aviso mientras registra la salida
+      // y la lista lo tomaría por cancelado. Se cierra con «Cancelar», tocando
+      // afuera o con Atrás (los tres quedan bloqueados mientras registra).
+      enableDrag: false,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -52,7 +73,7 @@ class CheckOutBottomSheet extends StatefulWidget {
         ),
       ),
     );
-    return result ?? false;
+    return result ?? CheckOutResult.cancelled;
   }
 
   @override
@@ -61,7 +82,14 @@ class CheckOutBottomSheet extends StatefulWidget {
 
 class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
   late TimeOfDay _selectedTime;
-  bool _confirmed = false;
+  late _CheckOutStep _step;
+
+  /// Hay un registro de salida en curso: un segundo toque no lo repite.
+  bool _registering = false;
+
+  /// Por qué no se puede registrar con la hora elegida (anterior a la entrada
+  /// o futura). Se muestra dentro del aviso: un SnackBar quedaría detrás.
+  String? _timeError;
 
   bool get _needsConfirmation =>
       widget.pendingPools > 0 || widget.draftsCount > 0;
@@ -71,7 +99,7 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
     super.initState();
     _selectedTime = TimeOfDay.now();
     // Si no necesita confirmación extra, ir directo al formulario de salida
-    _confirmed = !_needsConfirmation;
+    _step = _needsConfirmation ? _CheckOutStep.pending : _CheckOutStep.form;
   }
 
   @override
@@ -80,12 +108,17 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
     final viewModel = context.watch<VisitaViewModel>();
     final isProcesando = viewModel.state == VisitaUiState.procesando;
 
-    return Padding(
+    // Mientras registra la salida no se puede cerrar el aviso (tocar afuera o
+    // Atrás): la salida quedaría registrada y la lista lo tomaría por cancelado.
+    return PopScope(
+      canPop: !isProcesando,
+      child: Padding(
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
       child: SafeArea(
-        child: Padding(
+        // Con texto ampliado el contenido scrollea: ningún botón queda fuera.
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(GustaguaSpacing.lg),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -104,111 +137,44 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
               ),
               const SizedBox(height: GustaguaSpacing.lg),
 
-              if (!_confirmed)
-                _buildConfirmationView(context, theme)
-              else
-                _buildCheckOutForm(context, theme, viewModel, isProcesando),
+              switch (_step) {
+                _CheckOutStep.pending => _buildPendingStep(),
+                _CheckOutStep.confirmDelete => CheckOutDeleteStep(
+                  drafts: widget.draftsCount,
+                  onConfirm: () => _goTo(_CheckOutStep.form),
+                  onBack: () => _goTo(_CheckOutStep.pending),
+                ),
+                _CheckOutStep.form => _buildCheckOutForm(
+                  context,
+                  theme,
+                  viewModel,
+                  isProcesando,
+                ),
+              },
             ],
           ),
         ),
       ),
+    ),
     );
   }
 
-  /// Vista de confirmación cuando hay piletas pendientes o borradores.
-  Widget _buildConfirmationView(BuildContext context, ThemeData theme) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Ícono de advertencia
-        const Icon(
-          Icons.warning_amber_rounded,
-          size: 48,
-          color: GustaguaColors.warning,
-        ),
-        const SizedBox(height: GustaguaSpacing.md),
-        Text(
-          'Salida con pendientes',
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: GustaguaSpacing.md),
+  void _goTo(_CheckOutStep step) {
+    if (_step == step) return;
+    setState(() => _step = step);
+  }
 
-        // Resumen de estado
-        Container(
-          padding: const EdgeInsets.all(GustaguaSpacing.md),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            children: [
-              _buildStatusRow(
-                context,
-                icon: Icons.check_circle,
-                color: GustaguaColors.success,
-                label: 'Completados',
-                value: '${widget.completedCount}/${widget.totalPools}',
-              ),
-              if (widget.draftsCount > 0) ...[
-                const SizedBox(height: GustaguaSpacing.sm),
-                _buildStatusRow(
-                  context,
-                  icon: Icons.edit,
-                  color: GustaguaColors.warning,
-                  label: 'Borradores sin enviar',
-                  value: '${widget.draftsCount}',
-                ),
-              ],
-              if (widget.pendingPools > 0) ...[
-                const SizedBox(height: GustaguaSpacing.sm),
-                _buildStatusRow(
-                  context,
-                  icon: Icons.circle_outlined,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-                  label: 'Sin iniciar',
-                  value: '${widget.pendingPools}',
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: GustaguaSpacing.md),
-
-        Text(
-          '¿Deseas registrar la salida de todas formas?',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-          ),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: GustaguaSpacing.lg),
-
-        // Botones de confirmación
-        SizedBox(
-          height: 52,
-          child: FilledButton(
-            onPressed: () {
-              setState(() => _confirmed = true);
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: GustaguaColors.warning,
-            ),
-            child: const Text(
-              'Sí, registrar salida',
-              style: TextStyle(fontSize: 16),
-            ),
-          ),
-        ),
-        const SizedBox(height: GustaguaSpacing.sm),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Volver a las piscinas'),
-        ),
-      ],
+  /// Aviso cuando hay piletas pendientes o borradores.
+  Widget _buildPendingStep() {
+    return CheckOutPendingStep(
+      completed: widget.completedCount,
+      total: widget.totalPools,
+      drafts: widget.draftsCount,
+      notStarted: widget.pendingPools,
+      onKeepWorking: () =>
+          Navigator.of(context).pop(CheckOutResult.keepWorking),
+      onDeleteDrafts: () => _goTo(_CheckOutStep.confirmDelete),
+      onRegisterAnyway: () => _goTo(_CheckOutStep.form),
     );
   }
 
@@ -261,17 +227,22 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(
+                Icon(
                   Icons.timer_outlined,
                   size: 18,
-                  color: GustaguaColors.primaryCyan,
+                  color: theme.colorScheme.onSurface,
                 ),
                 const SizedBox(width: GustaguaSpacing.xs),
-                Text(
-                  'Tiempo en el hotel: ${viewModel.duracionFormateada}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: GustaguaColors.primaryCyan,
-                    fontWeight: FontWeight.w600,
+                // Flexible: con texto ampliado el renglón baja de línea.
+                Flexible(
+                  child: Text(
+                    'Tiempo en el hotel: ${viewModel.duracionFormateada}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      // El celeste sobre su propio fondo no llega a 4,5:1.
+                      color: theme.colorScheme.onSurface,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
                 ),
               ],
@@ -286,8 +257,7 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
             color: theme.colorScheme.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(12),
           ),
-          child: _buildStatusRow(
-            context,
+          child: CheckOutStatusRow(
             icon: Icons.check_circle,
             color: GustaguaColors.success,
             label: 'Reportes completados',
@@ -300,10 +270,11 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
         _buildTimePicker(context, theme, isProcesando),
         const SizedBox(height: GustaguaSpacing.lg),
 
-        // Error
-        if (viewModel.errorMessage != null &&
-            (viewModel.state == VisitaUiState.error ||
-                viewModel.hasVisitaActiva)) ...[
+        // Error (la hora no válida o el que dejó el registro)
+        if (_timeError != null ||
+            (viewModel.errorMessage != null &&
+                (viewModel.state == VisitaUiState.error ||
+                    viewModel.hasVisitaActiva))) ...[
           Container(
             padding: const EdgeInsets.all(GustaguaSpacing.sm),
             decoration: BoxDecoration(
@@ -320,7 +291,7 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
                 const SizedBox(width: GustaguaSpacing.sm),
                 Expanded(
                   child: Text(
-                    viewModel.errorMessage!,
+                    _timeError ?? viewModel.errorMessage!,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.error,
                     ),
@@ -333,8 +304,8 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
         ],
 
         // Botón de confirmar salida
-        SizedBox(
-          height: 52,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
           child: FilledButton.icon(
             onPressed: isProcesando ? null : _registrarSalida,
             icon: isProcesando
@@ -355,9 +326,12 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
         ),
         const SizedBox(height: GustaguaSpacing.sm),
         TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: theme.colorScheme.onSurface,
+          ),
           onPressed: isProcesando
               ? null
-              : () => Navigator.of(context).pop(false),
+              : () => Navigator.of(context).pop(CheckOutResult.cancelled),
           child: const Text('Cancelar'),
         ),
       ],
@@ -428,7 +402,10 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
       helpText: 'Hora de salida',
     );
     if (picked != null) {
-      setState(() => _selectedTime = picked);
+      setState(() {
+        _selectedTime = picked;
+        _timeError = null;
+      });
     }
   }
 
@@ -465,35 +442,9 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
     return null;
   }
 
-  Widget _buildStatusRow(
-    BuildContext context, {
-    required IconData icon,
-    required Color color,
-    required String label,
-    required String value,
-  }) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        Icon(icon, size: 20, color: color),
-        const SizedBox(width: GustaguaSpacing.sm),
-        Expanded(
-          child: Text(
-            label,
-            style: theme.textTheme.bodyMedium,
-          ),
-        ),
-        Text(
-          value,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ],
-    );
-  }
-
   Future<void> _registrarSalida() async {
+    // Doble toque: mientras hay un registro en curso no se lanza otro.
+    if (_registering) return;
     final viewModel = context.read<VisitaViewModel>();
     final timestamp = _buildTimestamp();
 
@@ -501,18 +452,24 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
     final error = _validateSalidaTimestamp(timestamp, viewModel.entradaTimestamp);
     if (error != null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error), backgroundColor: GustaguaColors.warning),
-      );
+      setState(() => _timeError = error);
       return;
     }
 
-    final success = await viewModel.registrarSalida(timestamp: timestamp);
+    if (_timeError != null) setState(() => _timeError = null);
+    _registering = true;
+    final bool success;
+    try {
+      success = await viewModel.registrarSalida(timestamp: timestamp);
+    } finally {
+      // Si falla a mitad, el botón vuelve a estar disponible.
+      _registering = false;
+    }
 
     if (!mounted) return;
 
     if (viewModel.state == VisitaUiState.sessionExpired) {
-      Navigator.of(context).pop(false);
+      Navigator.of(context).pop(CheckOutResult.cancelled);
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(
           content: Text(
@@ -524,6 +481,6 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
       return;
     }
 
-    if (success) Navigator.of(context).pop(true);
+    if (success) Navigator.of(context).pop(CheckOutResult.registered);
   }
 }

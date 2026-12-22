@@ -113,6 +113,16 @@ class PoolsListViewModel extends ChangeNotifier {
   /// Cantidad de piscinas con reporte en progreso.
   int get inProgressCount => _inProgressCount;
 
+  /// Las piscinas con un borrador sin terminar, en el orden de la lista.
+  List<Piscina> get inProgressPiscinas => [
+    for (final piscina in _piscinas)
+      if (isInProgress(piscina.id.toString())) piscina,
+  ];
+
+  /// Si la piscina tiene un borrador sin terminar.
+  bool isInProgress(String piscinaId) =>
+      _reportStates[piscinaId] == PiscinaReportState.inProgress;
+
   /// Si hay reportes pendientes (en progreso o no iniciados).
   bool get hasPendingReports => 
       _piscinas.length > _completedCount;

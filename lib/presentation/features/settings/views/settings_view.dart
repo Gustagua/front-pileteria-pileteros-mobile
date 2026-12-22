@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:intl/intl.dart';
@@ -7,6 +8,7 @@ import '../../../../core/service_locator.dart';
 import '../../sync/sync.dart';
 import '../../sync/open_sync_screen.dart';
 import '../viewmodels/settings_viewmodel.dart';
+import '../widgets/background_upload_tile.dart';
 import '../widgets/photo_wifi_only_tile.dart';
 import '../widgets/sign_out_dialogs.dart';
 import 'queue_debug_view.dart';
@@ -182,6 +184,15 @@ class SettingsView extends StatelessWidget {
             progress: sl.syncProgress,
             onChanged: sl.notifyPhotoPreferenceChanged,
           ),
+          // «Subir en segundo plano» (mobile#90): el servicio con notificación
+          // es solo de Android.
+          if (defaultTargetPlatform == TargetPlatform.android) ...[
+            const Divider(height: 1),
+            BackgroundUploadTile(
+              preference: sl.backgroundUploadPreference,
+              fallbacks: sl.backgroundUploadFallbacks,
+            ),
+          ],
           const Divider(height: 1),
           ListTile(
             leading: const Icon(Icons.cloud_sync),

@@ -341,6 +341,21 @@ class ServiceLocator {
   /// que el motor esté armado): el servicio lo va mirando después.
   ValueListenable<bool> get uploadServiceRunning => _uploadServiceRunning;
 
+  /// La preferencia «Subir en segundo plano» (solo Android, mobile#90): la lee
+  /// el puente del motor con el servicio y la cambia el ajuste.
+  BackgroundUploadPreference get backgroundUploadPreference =>
+      _backgroundUploadPreference;
+  final BackgroundUploadPreference _backgroundUploadPreference =
+      const SharedPrefsBackgroundUploadPreference();
+
+  /// Se emite cuando la app apagó sola la subida en segundo plano (el servicio
+  /// falló varias veces). Vive aunque el puente todavía no exista: Home y el
+  /// ajuste se suscriben una vez.
+  Stream<BackgroundUploadFailure> get backgroundUploadFallbacks =>
+      _backgroundUploadFallbacks.stream;
+  final StreamController<BackgroundUploadFailure> _backgroundUploadFallbacks =
+      StreamController<BackgroundUploadFailure>.broadcast();
+
   final ValueNotifier<bool> _uploadServiceRunning = ValueNotifier<bool>(false);
 
   /// Cerrar sesión (SYNC-27): se niega si quedan reportes o fotos sin enviar,
@@ -984,13 +999,18 @@ class ServiceLocator {
       final bridge = SyncForegroundBridge(
         progress: progress,
         service: AppUploadForegroundService.instance(logger: _logger),
-        preference: const SharedPrefsBackgroundUploadPreference(),
+        preference: _backgroundUploadPreference,
         isAppInForeground: SyncForegroundBridge.appInForeground,
         logger: _logger,
       )..start();
       bridge.isServiceRunning.addListener(
         () => _uploadServiceRunning.value = bridge.isServiceRunning.value,
       );
+      bridge.fallbacks.listen((reason) {
+        if (!_backgroundUploadFallbacks.isClosed) {
+          _backgroundUploadFallbacks.add(reason);
+        }
+      });
       _syncForegroundBridge = bridge;
     } catch (e, st) {
       _logger.error('El servicio en primer plano no se conectó al motor', ctx: {
@@ -1020,6 +1040,7 @@ class ServiceLocator {
     _connectivityService.dispose();
     unawaited(_notificationSyncService.dispose());
     await _syncForegroundBridge?.dispose();
+    await _backgroundUploadFallbacks.close();
     _syncStatusHub.release();
     await _syncRuntime?.dispose();
     _syncProgress?.dispose();
