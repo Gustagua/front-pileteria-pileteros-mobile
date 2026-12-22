@@ -9,9 +9,9 @@ Cubre D-11 (worker token), D-13 (cerrar sesión no limpia nada) y D-30 (sesión 
 1. **Mira lo pendiente** (`PendingUploadsReader`, implementado por `StoragePendingUploadsReader`):
    - cola vieja de reportes, leída **desde disco** (`refreshFromDisk`, porque la tarea de fondo escribe en otro proceso): cuenta lo que no está `completed` y las fotos que faltan subir;
    - almacén del motor nuevo: trabajos `pending`, `inFlight` e `invalid` del usuario actual (reportes, fotos, **productos agregados** desde #33 y **visitas** desde #34; una visita cuenta una vez aunque tenga entrada y salida pendientes);
-   - un producto rechazado cuenta y bloquea, y hasta que se cablee «Sincronización» (M-39b) no hay pantalla para descartarlo: ver `cambio-de-via-productos.md`;
+   - un producto rechazado cuenta y bloquea; se reintenta o se descarta en la pantalla «Sincronización» (M-39b, mobile#73): ver `cambio-de-via-productos.md`;
    - la cola vieja de visitas ya no se lee: las visitas cuentan desde que pasaron al motor (#34). Decisión del orquestador, 21/12/2026 (P2).
-2. Si queda algo: avisa («Tenés 2 reportes y 5 fotos sin enviar. Conectate a internet para que se envíen y después cerrá sesión.») y no hace nada más. Un solo botón, sin forma de seguir. Los rechazados agregan «tocá «Reintentar» en «Cola de Envío»».
+2. Si queda algo: avisa («Tenés 2 reportes y 5 fotos sin enviar. Conectate a internet para que se envíen y después cerrá sesión.») y no hace nada más. Un solo botón, sin forma de seguir. Los rechazados agregan «abrí «Sincronización» y tocá «Reintentar»», y el aviso suma el botón «Ver lo pendiente», que abre esa pantalla (mobile#73).
 3. Si no se pudo leer alguna cola: también bloquea («ante la duda se bloquea»).
 4. Sin nada pendiente: confirma, **da de baja el token de notificaciones** (`public.unregister_push_token`, con la sesión todavía viva) y recién ahí cierra la sesión. Sin red, la baja falla, se deja en el log y el cierre sigue (pendiente P1).
 

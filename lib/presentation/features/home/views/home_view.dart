@@ -18,6 +18,8 @@ import '../../notifications/notifications.dart';
 import '../../notifications/viewmodels/supervisor_visits_viewmodel.dart';
 import '../../reports/reports.dart';
 import '../../settings/settings.dart';
+import '../../sync/open_sync_screen.dart';
+import '../../sync/sync.dart';
 
 /// Pantalla principal - Dashboard con navegación a secciones.
 ///
@@ -179,6 +181,15 @@ class _HomeViewState extends State<HomeView> {
 
               // Tarjeta de bienvenida
               _WelcomeCard(name: _greetingName),
+
+              const SizedBox(height: 16),
+
+              // Estado real del envío: «Todo enviado», «Enviando 3 de 8
+              // fotos», «Sin conexión: 2 reportes esperan», «Necesita atención».
+              SyncIndicatorSlot(
+                resolve: () => sl.syncStatus,
+                onTap: () => openSyncScreen(context),
+              ),
 
               const SizedBox(height: 24),
 

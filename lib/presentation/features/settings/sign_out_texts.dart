@@ -14,6 +14,9 @@ const String signOutConfirmTitle = 'Cerrar sesión';
 /// Texto del diálogo de confirmación (no queda nada sin enviar).
 const String signOutConfirmBody = '¿Estás seguro de cerrar sesión?';
 
+/// Botón del aviso que lleva a la pantalla «Sincronización».
+const String signOutSeePendingLabel = 'Ver lo pendiente';
+
 /// Cuando no se pudo saber si queda algo sin enviar.
 const String signOutUnknownBody =
     'No pudimos revisar si te quedan reportes, fotos, productos o visitas '
@@ -50,9 +53,9 @@ String signOutBlockedBody(PendingUploads pending) {
   if (pending.needAttention > 0) {
     buffer.write(
       pending.needAttention == 1
-          ? ' 1 no se pudo enviar: tocá «Reintentar» en «Cola de Envío».'
-          : ' ${pending.needAttention} no se pudieron enviar: tocá '
-              '«Reintentar» en «Cola de Envío».',
+          ? ' 1 no se pudo enviar: abrí «Sincronización» y tocá «Reintentar».'
+          : ' ${pending.needAttention} no se pudieron enviar: abrí '
+              '«Sincronización» y tocá «Reintentar».',
     );
   }
   return buffer.toString();

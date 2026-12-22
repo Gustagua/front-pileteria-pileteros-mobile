@@ -313,32 +313,32 @@ void main() {
 
   group('salida para un producto rechazado', () {
     // El producto rechazado (p. ej. vencida la ventana para agregar) queda
-    // `invalid`, cuenta como «pide atención» y bloquea el cierre de sesión. El
-    // aviso manda a «Reintentar» en «Cola de Envío», pero esa sección (y su
-    // botón) leen solo la cola vieja de reportes: no hay dónde reintentar ni
-    // descartar un producto del motor nuevo.
+    // `invalid`, cuenta como «pide atención» y bloquea el cierre de sesión. La
+    // salida (mobile#73, M-39b): Configuración → «Cola de Envío» abre la
+    // pantalla «Sincronización», que lo muestra con «Reintentar» y «Descartar»,
+    // y el aviso de cierre de sesión manda ahí.
     test(
       'hay una pantalla alcanzable donde reintentar o descartar un producto del motor',
       () {
-        final settings = [
-          File('lib/presentation/features/settings/views/settings_view.dart'),
-          File(
-            'lib/presentation/features/settings/viewmodels/settings_viewmodel.dart',
-          ),
-        ].map((f) => f.readAsStringSync()).join('\n');
+        final settings = File(
+          'lib/presentation/features/settings/views/settings_view.dart',
+        ).readAsStringSync();
+        final opener = File(
+          'lib/presentation/features/sync/open_sync_screen.dart',
+        ).readAsStringSync();
 
-        expect(
-          settings,
-          anyOf(
-            contains('SyncView'),
-            contains('SyncStatusController'),
-            contains('syncRuntime'),
-          ),
-        );
+        expect(settings, contains('openSyncScreen('));
+        expect(opener, contains('SyncView.open('));
+        expect(opener, contains('sl.syncStatus'));
       },
-      skip:
-          'QA #33: un producto rechazado bloquea cerrar sesión y «Cola de '
-          'Envío» no lo muestra ni permite reintentar/descartar',
     );
+
+    test('el aviso de cierre de sesión lleva a esa pantalla', () {
+      final settings = File(
+        'lib/presentation/features/settings/views/settings_view.dart',
+      ).readAsStringSync();
+
+      expect(settings, contains('onSeePending: () => openSyncScreen(context)'));
+    });
   });
 }

@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
 import '../../../../domain/core/result.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
+import '../../sync/queued_reports.dart';
+import '../../sync/sync_overview.dart';
+import '../../sync/viewmodels/sync_status_controller.dart';
 
 /// Estado de la lista de reportes.
 enum ReportsState {
@@ -16,6 +21,18 @@ enum ReportsState {
   noConnection,
 }
 
+/// Un reporte que todavía no terminó de llegar al servidor, con su estado real.
+class QueuedReportEntry {
+  const QueuedReportEntry({required this.reporte, required this.group});
+
+  /// El reporte armado desde lo que se manda (sin número: no tiene el del
+  /// servidor).
+  final Reporte reporte;
+
+  /// Su lugar en la cola: de ahí sale «En el teléfono», «Enviando»…
+  final SyncGroup group;
+}
+
 /// ViewModel para lista de reportes con filtros y paginación.
 ///
 /// NOTA IMPORTANTE: El filtrado se realiza en el servidor, no en datos locales.
@@ -25,13 +42,25 @@ class ReportsListViewModel extends ChangeNotifier {
   ReportsListViewModel({
     required ReportRepository reportRepository,
     required CatalogRepository catalogRepository,
+    SyncStatusController? syncStatus,
   })  : _reportRepository = reportRepository,
-        _catalogRepository = catalogRepository {
+        _catalogRepository = catalogRepository,
+        _syncStatus = syncStatus {
+    _syncStatus?.addListener(_onQueueChanged);
+    _queuedKeys = queuedReportGroups(_syncStatus?.overview).keys.toSet();
     _loadCatalogs().then((_) => loadReports());
   }
 
   final ReportRepository _reportRepository;
   final CatalogRepository _catalogRepository;
+
+  /// El estado de la cola de envío (SYNC-32). Sin él, la lista muestra solo lo
+  /// que trae el servidor.
+  final SyncStatusController? _syncStatus;
+
+  /// Los reportes que estaban en la cola la última vez que se miró.
+  Set<String> _queuedKeys = {};
+  bool _disposed = false;
 
   ReportsState _state = ReportsState.initial;
   List<Reporte> _reportes = [];
@@ -88,6 +117,39 @@ class ReportsListViewModel extends ChangeNotifier {
   /// Si hay más páginas disponibles.
   bool get hasMorePages => _hasMorePages;
 
+  /// Los reportes de la cola, por `client_local_id`, con su estado real.
+  Map<String, SyncGroup> get queuedGroups =>
+      queuedReportGroups(_syncStatus?.overview);
+
+  /// Los reportes que solo están en el teléfono (el servidor todavía no los
+  /// tiene), del más nuevo al más viejo. Se muestran arriba de los del
+  /// servidor y solo sin filtros: un filtro se resuelve en el servidor y no
+  /// sabe de lo que todavía no llegó.
+  List<QueuedReportEntry> get queuedOnly {
+    if (hasActiveFilters) return const [];
+    final onServer = {
+      for (final r in _reportes)
+        if (r.clientLocalId != null) r.clientLocalId!,
+    };
+    final entries = <QueuedReportEntry>[];
+    for (final group in queuedGroups.values) {
+      if (onServer.contains(group.key)) continue;
+      final job = reportJobOf(group);
+      if (job == null) continue;
+      entries.add(
+        QueuedReportEntry(reporte: reporteFromQueuedJob(job), group: group),
+      );
+    }
+    return entries.reversed.toList();
+  }
+
+  /// El estado real de un reporte del servidor que todavía tiene algo por
+  /// enviar (fotos, por ejemplo), o `null` si ya llegó completo.
+  SyncGroup? queuedGroupOf(Reporte reporte) {
+    final key = reporte.clientLocalId;
+    return key == null ? null : queuedGroups[key];
+  }
+
   /// Reportes agrupados por fecha.
   Map<DateTime, List<Reporte>> get reportesByDate {
     final grouped = <DateTime, List<Reporte>>{};
@@ -114,6 +176,47 @@ class ReportsListViewModel extends ChangeNotifier {
     return {
       for (final key in sortedKeys) key: grouped[key]!,
     };
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // COLA DE ENVÍO
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// La cola cambió: la lista se vuelve a pintar. Si un reporte terminó de
+  /// llegar (ya no está en la cola), se vuelve a leer la primera página para
+  /// que aparezca con su número, sin tocar lo que el piletero ya recorrió.
+  void _onQueueChanged() {
+    if (_disposed) return;
+    final now = queuedReportGroups(_syncStatus?.overview).keys.toSet();
+    final arrived = _queuedKeys.difference(now).isNotEmpty;
+    _queuedKeys = now;
+    notifyListeners();
+    if (arrived &&
+        _state == ReportsState.loaded &&
+        !hasActiveFilters &&
+        _reportes.length <= _pageSize) {
+      unawaited(_refreshFirstPage());
+    }
+  }
+
+  /// Vuelve a leer la primera página sin vaciar la lista ni mostrar la rueda.
+  Future<void> _refreshFirstPage() async {
+    final params = ReporteFilterTranslator.translate(
+      filterState: _filterState.resetPagination(),
+      piscinasMap: _piscinasMap,
+    );
+    final result = await _reportRepository.getReportesFiltered(params);
+    if (_disposed || !result.isSuccess || hasActiveFilters) return;
+    _reportes = result.value;
+    _hasMorePages = result.value.length >= _pageSize;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _syncStatus?.removeListener(_onQueueChanged);
+    super.dispose();
   }
 
   // ══════════════════════════════════════════════════════════════════════════

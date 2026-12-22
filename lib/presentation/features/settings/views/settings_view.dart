@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/service_locator.dart';
+import '../../sync/sync.dart';
+import '../../sync/open_sync_screen.dart';
 import '../viewmodels/settings_viewmodel.dart';
 import '../widgets/sign_out_dialogs.dart';
 import 'queue_debug_view.dart';
@@ -247,6 +249,13 @@ class SettingsView extends StatelessWidget {
             ),
           ),
           const Divider(height: 1),
+          // La pantalla «Sincronización»: lo pendiente por reporte, visita o
+          // producto, con «Reintentar», «Exportar» y «Descartar».
+          Padding(
+            padding: const EdgeInsets.all(GustaguaSpacing.md),
+            child: _buildSyncEntry(context),
+          ),
+          const Divider(height: 1),
           ListTile(
             leading: CircleAvatar(
               radius: 16,
@@ -309,6 +318,25 @@ class SettingsView extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  /// El indicador del estado real del envío; al tocarlo abre «Sincronización».
+  /// Sin motor (todavía no arrancó) queda un renglón que lo dice al tocarlo.
+  Widget _buildSyncEntry(BuildContext context) {
+    final controller = sl.syncStatus;
+    if (controller == null) {
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.sync),
+        title: const Text(kSyncScreenTitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openSyncScreen(context),
+      );
+    }
+    return SyncIndicator(
+      controller: controller,
+      onTap: () => openSyncScreen(context),
     );
   }
 
@@ -400,6 +428,7 @@ class SettingsView extends StatelessWidget {
       context,
       check: viewModel.checkSignOut,
       signOut: viewModel.signOut,
+      onSeePending: () => openSyncScreen(context),
     );
     if (!signedOut) return;
     if (context.mounted) {

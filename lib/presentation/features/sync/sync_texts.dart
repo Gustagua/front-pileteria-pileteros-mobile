@@ -77,6 +77,11 @@ String syncSentMissingPhotosLabel(int missing) =>
 // ---------------------------------------------------------------------------
 
 const String kSyncScreenTitle = 'Sincronización';
+
+/// Cuando se toca «Sincronización» y el motor todavía no arrancó (o no hay
+/// sesión).
+const String kSyncUnavailable =
+    'Todavía no se puede ver lo pendiente. Probá de nuevo en un momento.';
 const String kSyncNow = 'Sincronizar ahora';
 const String kSyncNowRunning = 'Sincronizando…';
 const String kSyncAttentionSection = 'Necesita atención';
