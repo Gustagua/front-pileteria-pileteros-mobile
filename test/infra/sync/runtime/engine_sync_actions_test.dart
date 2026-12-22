@@ -269,6 +269,34 @@ void main() {
       expect(rig.signUpload.discarded, isEmpty);
     });
 
+    test('una foto con datos dañados (payload_invalido) se descarta igual, sin constancia', () async {
+      await rig.store.enqueueAll([
+        NewJob(
+          id: 'report-1',
+          type: JobType.report,
+          ownerId: _user,
+          createdAt: rig.clock.now(),
+          group: 'report-1',
+        ),
+        NewJob(
+          id: 'bad',
+          type: JobType.photo,
+          ownerId: _user,
+          createdAt: rig.clock.now(),
+          group: 'report-1',
+          dependsOn: const ['report-1'],
+          payload: const {'x': 1},
+        ),
+      ]);
+      await rig.makeInvalid('bad', code: 'payload_invalido');
+
+      final removed = await rig.actions.discard('bad');
+
+      expect(removed, ['bad']);
+      expect(rig.signUpload.discarded, isEmpty);
+      expect(await rig.store.get('bad'), isNull);
+    });
+
     test('un producto inválido se descarta sin avisarle al servidor', () async {
       await rig.enqueueReport();
       await rig.makeInvalid('prod-1', code: 'EXPIRED');
@@ -380,6 +408,36 @@ void main() {
 
       final fresh = (await rig.store.list()).single;
       expect(fresh.dependsOn, isEmpty);
+    });
+
+    test('una foto con datos dañados se reemplaza usando el reporte de su grupo', () async {
+      await rig.store.enqueueAll([
+        NewJob(
+          id: 'report-1',
+          type: JobType.report,
+          ownerId: _user,
+          createdAt: rig.clock.now(),
+          group: 'report-1',
+        ),
+        NewJob(
+          id: 'bad',
+          type: JobType.photo,
+          ownerId: _user,
+          createdAt: rig.clock.now(),
+          group: 'report-1',
+          dependsOn: const ['report-1'],
+          payload: const {'x': 1},
+        ),
+      ]);
+      await rig.makeInvalid('bad', code: 'payload_invalido');
+      rig.nextCapture = _captured('nueva.jpg');
+
+      expect(await rig.actions.retakePhoto('bad'), isTrue);
+
+      expect(rig.captureCalls, ['report-1']);
+      final newId = photoJobId('report-1', 'report_photos/nueva.jpg');
+      expect((await rig.store.get(newId))!.dependsOn, ['report-1']);
+      expect(await rig.store.get('bad'), isNull);
     });
 
     test('un error de la cámara avisa y no toca la cola', () async {

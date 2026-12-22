@@ -125,8 +125,13 @@ class EngineSyncActions implements SyncActions {
       // Con constancia: el servidor tiene que enterarse antes de que la foto
       // salga de la cola. Si falla (sin red, por ejemplo) lanza y la foto
       // queda donde estaba.
-      final payload = PhotoJobPayload.fromJson(job.payload);
-      await _signUpload().discard(photoId: payload.photoId);
+      final payload = _readPhotoPayload(job);
+      if (payload != null) {
+        await _signUpload().discard(photoId: payload.photoId);
+      }
+      // Con los datos dañados (`payload_invalido`) no hay un `photoId` de
+      // fiar: se saca de la cola igual, sin constancia, para que el piletero
+      // no quede trabado (la pantalla le ofrece justo esta salida).
     }
 
     final removed = await engine.discard([jobId]);
@@ -144,6 +149,21 @@ class EngineSyncActions implements SyncActions {
     return removed;
   }
 
+  /// Los datos de la foto, o `null` si están dañados (el motor la dejó inválida
+  /// con `payload_invalido`): no se puede ni avisarle al servidor ni leer su
+  /// reporte, pero tiene que poder salir de la cola.
+  PhotoJobPayload? _readPhotoPayload(SyncJob job) {
+    try {
+      return PhotoJobPayload.fromJson(job.payload);
+    } on FormatException catch (error) {
+      _logger.warn(
+        'Foto de la cola con datos dañados',
+        ctx: {'event': 'sync_photo_payload_unreadable', 'error': error.message},
+      );
+      return null;
+    }
+  }
+
   @override
   Future<void> export(String jobId) => _exporter.export(jobId);
 
@@ -155,9 +175,14 @@ class EngineSyncActions implements SyncActions {
     if (old == null || old.type != JobType.photo) {
       throw const SyncActionFailure('no es una foto de la cola');
     }
-    final payload = PhotoJobPayload.fromJson(old.payload);
+    final payload = _readPhotoPayload(old);
+    // Con los datos dañados el reporte sale del grupo de la foto.
+    final reportLocalId = payload?.reportLocalId ?? old.group;
+    if (reportLocalId == null) {
+      throw const SyncActionFailure('la foto no dice de qué reporte es');
+    }
 
-    final captured = await _capturePhoto(reportId: payload.reportLocalId);
+    final captured = await _capturePhoto(reportId: reportLocalId);
     final file = switch (captured) {
       PhotoCaptureSuccess(:final photo) => photo.file,
       PhotoCaptureCancelled() => null,
@@ -176,15 +201,15 @@ class EngineSyncActions implements SyncActions {
     final reportId = old.group;
     final reportStillThere = reportId != null && await store.get(reportId) != null;
     final newJob = NewJob(
-      id: photoJobId(payload.reportLocalId, relative),
+      id: photoJobId(reportLocalId, relative),
       type: JobType.photo,
       ownerId: old.ownerId,
       createdAt: _now(),
       dependsOn: [if (reportStillThere) reportId],
       group: old.group,
       payload: PhotoJobPayload.forCapturedFile(
-        photoId: photoJobId(payload.reportLocalId, relative),
-        reportLocalId: payload.reportLocalId,
+        photoId: photoJobId(reportLocalId, relative),
+        reportLocalId: reportLocalId,
         relativePath: relative,
         bytes: bytes,
       ).toJson(),
