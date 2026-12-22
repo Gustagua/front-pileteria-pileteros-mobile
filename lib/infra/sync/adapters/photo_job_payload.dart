@@ -19,6 +19,7 @@ final class PhotoJobPayload {
     required this.bytes,
     required this.mimeType,
     this.discard = false,
+    this.capturedAt,
   }) {
     if (photoId.isEmpty) {
       throw const FormatException('foto sin id');
@@ -63,12 +64,14 @@ final class PhotoJobPayload {
     required String reportLocalId,
     required String relativePath,
     required int bytes,
+    DateTime? capturedAt,
   }) => PhotoJobPayload(
     photoId: photoId,
     reportLocalId: reportLocalId,
     relativePath: relativePath,
     bytes: bytes,
     mimeType: mimeTypeForPath(relativePath),
+    capturedAt: capturedAt,
   );
 
   /// Lee el payload de un trabajo. Lanza [FormatException] si falta algo o
@@ -91,8 +94,14 @@ final class PhotoJobPayload {
       bytes: bytes,
       mimeType: text(mimeTypeKey),
       discard: json[discardKey] == true,
+      // Opcional y tolerante: un trabajo viejo no lo trae y una hora ilegible
+      // no debe impedir subir la foto.
+      capturedAt: _tryParseDate(json[capturedAtKey]),
     );
   }
+
+  static DateTime? _tryParseDate(Object? value) =>
+      value is String ? DateTime.tryParse(value)?.toUtc() : null;
 
   static const String photoIdKey = 'fotoId';
   static const String reportLocalIdKey = 'reporteLocalId';
@@ -100,6 +109,7 @@ final class PhotoJobPayload {
   static const String bytesKey = 'bytes';
   static const String mimeTypeKey = 'tipo';
   static const String discardKey = 'descartar';
+  static const String capturedAtKey = 'capturadaEn';
 
   /// UUID de la foto (el `foto_id` de `sign-upload`). Lo genera el teléfono al
   /// capturar y es la clave de idempotencia del servidor.
@@ -122,6 +132,11 @@ final class PhotoJobPayload {
   /// descarta en el servidor, no sube nada.
   final bool discard;
 
+  /// Cuándo se sacó la foto (UTC), si se sabe. Solo sirve para medir cuánto
+  /// tarda en llegar al servidor desde la captura (SYNC-34): no cambia nada de
+  /// lo que se envía.
+  final DateTime? capturedAt;
+
   Map<String, Object?> toJson() => {
     photoIdKey: photoId,
     reportLocalIdKey: reportLocalId,
@@ -129,6 +144,7 @@ final class PhotoJobPayload {
     bytesKey: bytes,
     mimeTypeKey: mimeType,
     if (discard) discardKey: true,
+    if (capturedAt != null) capturedAtKey: capturedAt!.toUtc().toIso8601String(),
   };
 
   /// Extensiones que el servidor acepta (`image/jpeg`, `png`, `webp`, `heic` y
@@ -142,6 +158,25 @@ final class PhotoJobPayload {
         '.heif' => 'image/heif',
         _ => 'application/octet-stream',
       };
+}
+
+/// Cuándo se sacó la foto de [path], según el nombre que le puso
+/// `PhotoCaptureService` al guardarla (`<borrador>_<microsegundos>_<n>.<ext>`),
+/// o `null` si el nombre no tiene esa forma o la hora no es creíble (anterior a
+/// 2020 o de más de un día en el futuro respecto de [now]).
+///
+/// El borrador solo guarda la ruta de cada foto, no la hora: el nombre es lo
+/// único que la conserva sin tocar el borrador (SYNC-34).
+DateTime? photoCapturedAtFromPath(String path, {DateTime? now}) {
+  final name = p.posix.basename(path.replaceAll(r'\', '/'));
+  final match = RegExp(r'^.+_(\d{15,17})_\d+\.[A-Za-z0-9]+$').firstMatch(name);
+  if (match == null) return null;
+  final micros = int.tryParse(match.group(1)!);
+  if (micros == null) return null;
+  final at = DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
+  final limit = (now ?? DateTime.now()).toUtc().add(const Duration(days: 1));
+  if (at.year < 2020 || at.isAfter(limit)) return null;
+  return at;
 }
 
 /// Pasa de la ruta absoluta que entrega la captura a la relativa que se guarda

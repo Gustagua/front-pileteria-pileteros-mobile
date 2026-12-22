@@ -157,6 +157,24 @@ void main() {
       expect(payloads.map((p) => p.reportLocalId), everyElement(draft.localId));
     });
 
+    test('guarda cuándo se sacó cada foto, si el nombre lo dice (SYNC-34)', () async {
+      final shot = DateTime.utc(2026, 12, 21, 13, 40);
+      final named = 'r_${shot.microsecondsSinceEpoch}_0.jpg';
+      lengths[photoPath(named)] = 1;
+      lengths[photoPath('sin-hora.jpg')] = 1;
+      final draft = testDraft(
+        photos: [photoPath(named), photoPath('sin-hora.jpg')],
+      );
+
+      await build().enqueue(draft, ownerId: _user);
+
+      final payloads = [
+        for (final j in await store.list(lane: JobLane.photos))
+          PhotoJobPayload.fromJson(j.payload),
+      ];
+      expect(payloads.map((p) => p.capturedAt), [shot, null]);
+    });
+
     test('el reporte declara los ids de sus fotos y cada trabajo usa ese id', () async {
       lengths[photoPath('a.jpg')] = 1;
       final draft = testDraft(photos: [photoPath('a.jpg')]);
