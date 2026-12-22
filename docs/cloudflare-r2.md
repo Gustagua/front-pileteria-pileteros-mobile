@@ -54,7 +54,7 @@ Las fotos son privadas (ADR-009): el detalle de un reporte nunca usa la URL guar
 2. la copia en caché, con el **id de la foto** como clave (así una foto ya vista se ve sin conexión);
 3. el link firmado que da la Edge Function `sign-read` (`backend-supabase:docs/sign-read.md`), que se renueva al vencer.
 
-Si no se puede, el aviso depende del motivo: sesión vencida (401), foto no disponible para el usuario (403) o falla de red o del servidor (la única con «Reintentar»). Una descarga sin avance por 30 s se corta en `StallTimeoutFileService`, así el reintento vuelve a pedir. Las archivadas no piden nada; una foto pendiente que no está en el teléfono y las descartadas se avisan debajo de la galería.
+Si no se puede, el aviso depende del motivo: sesión vencida (401), foto no disponible para el usuario (403) o falla de red o del servidor (la única con «Reintentar»). Una descarga sin avance por 30 s se corta en `StallTimeoutFileService`, así el reintento vuelve a pedir. Las archivadas no piden nada; una foto pendiente que no está en el teléfono y las descartadas se avisan debajo de la galería, igual que las que se ven desde el teléfono porque todavía no se enviaron (`pantalla-sincronizacion.md`).
 
 ## Las fotos viejas
 
