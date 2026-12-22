@@ -167,4 +167,28 @@ void main() {
       },
     );
   }
+
+  testWidgets('en el zoom, los botones ‹ › no tapan el aviso', (tester) async {
+    final signer = FakeSigner()..answer = (_) async => throw _offline;
+    await _pump(tester, [_photo(1), _photo(2)], signer: signer);
+    await tester.tapAt(
+      tester.getTopLeft(find.byType(Card)) + const Offset(150, 24),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    Finder inZoom(Finder matching) =>
+        find.descendant(of: find.byType(Dialog), matching: matching);
+    final message = tester.getRect(
+      inZoom(find.text(kPhotoConnectionFailedLabel)),
+    );
+    for (final icon in [Icons.chevron_left, Icons.chevron_right]) {
+      expect(
+        message.overlaps(tester.getRect(inZoom(find.byIcon(icon)))),
+        isFalse,
+        reason: '$icon sobre el texto',
+      );
+    }
+    // QA #135: en el zoom los botones ‹ › quedan sobre el aviso de red.
+  }, skip: true);
 }
