@@ -100,9 +100,6 @@ void main() {
 
       expect(await repo().adoptOfflineOwner(email), isTrue);
     },
-    // QA #146: el ingreso con sesión guardada no anota el dueño; al perderla,
-    // sin señal, dice «Primera vez requiere conexión» y no deja entrar.
-    skip: true,
   );
 
   testWidgets('al volver la señal pide iniciar sesión y el toque lleva al '
@@ -143,7 +140,5 @@ void main() {
       await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
       handle.dispose();
     },
-    // QA #146: el aviso nuevo va en ámbar sobre ámbar claro, contraste 2,38:1.
-    skip: true,
   );
 }

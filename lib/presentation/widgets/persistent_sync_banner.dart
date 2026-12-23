@@ -93,12 +93,15 @@ class _PersistentSyncBannerState extends State<PersistentSyncBanner> {
     if (_state != AuthState.unsynced) return const SizedBox.shrink();
 
     final theme = Theme.of(context);
+    // Sobre el ámbar claro, el ámbar oscuro no llega al contraste mínimo.
+    final ink = Colors.brown.shade900;
     final asksLogin = _needsLogin && widget.onLogin != null;
     return Material(
       color: Colors.amber.shade100,
       child: InkWell(
         onTap: asksLogin ? widget.onLogin : _retry,
-        child: Padding(
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(
             horizontal: GustaguaSpacing.md,
             vertical: GustaguaSpacing.sm,
@@ -107,7 +110,7 @@ class _PersistentSyncBannerState extends State<PersistentSyncBanner> {
             children: [
               Icon(
                 Icons.cloud_off_outlined,
-                color: Colors.amber.shade900,
+                color: ink,
                 size: 20,
               ),
               const SizedBox(width: GustaguaSpacing.sm),
@@ -119,7 +122,7 @@ class _PersistentSyncBannerState extends State<PersistentSyncBanner> {
                       ? kBannerNeedsLogin
                       : 'Sin sincronización con el servidor. Tocá para reintentar.',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: Colors.amber.shade900,
+                    color: ink,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -130,13 +133,13 @@ class _PersistentSyncBannerState extends State<PersistentSyncBanner> {
                   height: 16,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: Colors.amber.shade900,
+                    color: ink,
                   ),
                 )
               else
                 Icon(
                   asksLogin ? Icons.login : Icons.refresh,
-                  color: Colors.amber.shade900,
+                  color: ink,
                   size: 18,
                 ),
             ],

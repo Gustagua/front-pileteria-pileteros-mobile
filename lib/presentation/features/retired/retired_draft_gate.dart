@@ -30,6 +30,9 @@ class RetiredDraftGate extends StatefulWidget {
 class _RetiredDraftGateState extends State<RetiredDraftGate> {
   StreamSubscription<void>? _changes;
 
+  /// El borrador que se está mostrando con su aviso.
+  String? _shownKey;
+
   @override
   void initState() {
     super.initState();
@@ -47,13 +50,18 @@ class _RetiredDraftGateState extends State<RetiredDraftGate> {
   @override
   Widget build(BuildContext context) {
     final drafts = widget.drafts;
+    if (drafts == null) return widget.child;
     final draft = widget.draftService.getDraft(widget.piscinaId);
-    if (drafts == null || draft == null || drafts.retiredIn(draft).isEmpty) {
-      return widget.child;
+    // Con el aviso a la vista, que el borrador desaparezca es que se está
+    // descartando: no se pasa al formulario.
+    if (draft != null) {
+      _shownKey = drafts.retiredIn(draft).isEmpty ? null : draft.localId;
     }
+    final shownKey = _shownKey;
+    if (shownKey == null) return widget.child;
     return RetiredDraftView(
       drafts: drafts,
-      draftKey: draft.localId,
+      draftKey: shownKey,
       onDiscarded: () => Navigator.of(context).pop(true),
     );
   }

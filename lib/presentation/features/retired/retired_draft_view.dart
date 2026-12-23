@@ -73,14 +73,16 @@ class _RetiredDraftViewState extends State<RetiredDraftView> {
         ],
       ),
     );
-    if (confirmed != true) return;
-    await widget.drafts.discard(widget.draftKey);
-    if (!mounted) return;
+    if (confirmed != true || !mounted) return;
+    // Se toman antes de esperar: la marca avisa que cambió antes de terminar de
+    // escribirse, y la salida no puede depender de seguir en pantalla.
+    final navigator = Navigator.of(context);
     final onDiscarded = widget.onDiscarded;
+    await widget.drafts.discard(widget.draftKey);
     if (onDiscarded != null) {
       onDiscarded();
-    } else {
-      Navigator.of(context).pop(true);
+    } else if (mounted) {
+      navigator.pop(true);
     }
   }, kSyncDiscardFailed);
 

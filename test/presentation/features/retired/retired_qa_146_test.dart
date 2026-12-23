@@ -197,9 +197,6 @@ void main() {
         expect(find.text(_form), findsNothing);
         expect(results, [true]);
       },
-      // QA #146: un cuadro durante la escritura cambia la puerta al formulario y
-      // no se hace el pop: queda un reporte nuevo de la piscina dada de baja.
-      skip: true,
     );
   });
 
