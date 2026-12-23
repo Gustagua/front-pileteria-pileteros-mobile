@@ -33,7 +33,7 @@ Decisiones de Cristian que mandan sobre el informe (`sync-mobile.md` §5.13):
 
 ## Qué pasa cuando falla
 
-- **Foto cuyo archivo ya no está (o está vacío) al enviar** (decisión del orquestador, 21/12/2026, por «Foto dañada» y «Rep. y fotos» de Cristian): el envío se frena y la pantalla le pregunta al piletero (`missing_photos_dialog.dart`): **«Volver a sacarla»** (quita esa foto del reporte para que saque otra) o **«Enviar sin esa foto»**. Con la segunda, el reporte declara el id de esa foto y un trabajo la **descarta con constancia** (`sign-upload` `accion: "descartar"`): el supervisor ve «1 foto no se pudo enviar». Nunca en silencio. Cerrar el aviso sin elegir deja el reporte sin enviar y el borrador como está. El archivo se mide en la carpeta de documentos **de hoy** (la ruta relativa resuelta), no en la ruta absoluta vieja del borrador (D-27). Al **reparar** un envío perdido la foto sin archivo no frena nada: se encola con 0 bytes, queda inválida y visible, y el reporte sale.
+- **Foto cuyo archivo ya no está (o está vacío) al enviar** (decisión del orquestador, 21/12/2026, por «Foto dañada» y «Rep. y fotos» de Cristian): el envío se frena y la pantalla le pregunta al piletero (`missing_photos_dialog.dart`): **«Volver a sacarla»** (quita esa foto del reporte para que saque otra) o **«Enviar sin esa foto»**. Con la segunda, el reporte declara el id de esa foto y un trabajo la **descarta con constancia** (`sign-upload` `accion: "descartar"`): el supervisor ve «1 foto no se pudo enviar». Nunca en silencio. Cerrar el aviso sin elegir deja el reporte sin enviar y el borrador como está. El archivo se mide en la carpeta de documentos **de hoy** (la ruta relativa resuelta), no en la ruta absoluta vieja del borrador (D-27). Al **reparar** un envío perdido la foto sin archivo no frena nada: se encola con 0 bytes y el reporte sale; el subidor pregunta al servidor si ya la tiene (queda hecha) y si no, queda inválida y visible.
 - **El motor no arrancó o el almacén falla al guardar**: «No se pudo preparar el envío del reporte. Tu borrador sigue guardado: intentá enviarlo de nuevo.» El borrador no se toca y no queda nada a medias.
 - **Sin red / 5xx / tiempo agotado / conflicto de la base**: el reporte queda pendiente y reintenta con espera creciente, **sin límite de intentos**. Sus fotos esperan.
 - **Rechazo definitivo** (`pileta_no_asignada`, `producto_inexistente`, `tarea_inexistente`, `dato_repetido`, `valor_fuera_de_rango`): el reporte queda `inválido`, visible, con «Reintentar» y «Descartar». Sus fotos esperan. Una foto rechazada no frena al reporte ni a las otras fotos.
@@ -45,7 +45,7 @@ Decisiones de Cristian que mandan sobre el informe (`sync-mobile.md` §5.13):
 `ReportReconciler` (`lib/infra/sync/jobs/report_reconciler.dart`) corre al arrancar con sesión y al iniciar sesión. Compara por los ids y repara solo los reportes **del usuario de la sesión**:
 
 1. **Hay trabajo y el borrador no está marcado** (la app murió entre los dos pasos): se completa la marca. El reporte salía igual.
-2. **El borrador está marcado, el trabajo falta** (el box del almacén se apartó): si **este usuario lo encoló**, no está confirmado y no fue descartado, se vuelve a encolar desde el borrador. Como los ids salen del borrador, no se duplica nada: el servidor responde «ya estaba» y, si una foto ya llegó, «ya subida». Una foto sin archivo en este caso **no frena** la reparación: se encola con 0 bytes, queda inválida y visible, y el reporte sale.
+2. **El borrador está marcado, el trabajo falta** (el box del almacén se apartó): si **este usuario lo encoló**, no está confirmado y no fue descartado, se vuelve a encolar desde el borrador. Como los ids salen del borrador, no se duplica nada: el servidor responde «ya estaba» y, si una foto ya llegó, «ya subida». Una foto sin archivo en este caso **no frena** la reparación: se encola con 0 bytes y el reporte sale; el subidor pregunta con `confirmar` (una confirmada que la limpieza borró queda hecha, #152) y si el servidor no la tiene queda inválida y visible.
 
 Para saber **por qué** falta un trabajo, el box de mapeos (`HiveBoxes.mappings`) guarda tres marcas (`ReportMarkers`):
 
@@ -70,11 +70,11 @@ Un archivo apartado avisa una sola vez. Las mismas entradas ilegibles (que queda
 `ReportHousekeepingTask` corre en el ciclo del motor, después de subir bien (a lo sumo cada 15 min, o ya si el piletero pide sincronizar o inicia sesión). En este orden:
 
 1. Deja constancia (`report_<id>`) de los reportes confirmados con todas sus fotos.
-2. **Barre las fotos** (`PhotoFileSweeper`, `docs/limpieza-de-fotos.md`): solo las vinculadas hace más de 72 h que ningún borrador ni trabajo del motor nombra. No corre si el almacén se abrió dañado o con entradas ilegibles (`hiveJobStoreSweepGate`).
-3. **Purga** los trabajos hechos hace más de 7 días (más que las 72 h del barrido).
+2. **Barre las fotos** (`PhotoFileSweeper`, `docs/limpieza-de-fotos.md`): las vinculadas hace más de 72 h que ningún borrador sin enviar ni trabajo del motor nombra (el borrador ya enviado no las retiene, #152). Después `StuckPhotoSweeper` pregunta por las que quedaron sin resultado. No corren si el almacén se abrió dañado o con entradas ilegibles (`hiveJobStoreSweepGate`).
+3. **Purga** los trabajos hechos hace más de 7 días (más que las 72 h del barrido), salvo los que todavía tengan su archivo en el teléfono.
 4. **Limpia los borradores** de más de 7 días cuyo reporte llegó o fue descartado (`cleanupOldDrafts`; antes lo hacía una tarea de fondo en otro proceso).
 
-Un paso que falla no impide los demás ni corta el ciclo. Una foto que el servidor no informó «vinculada» deja su archivo en el teléfono: la recoge el barrido de archivos huérfanos, que no es parte de este issue.
+Un paso que falla no impide los demás ni corta el ciclo. Una foto que el servidor no tiene vinculada deja su archivo en el teléfono.
 
 ## Pruebas
 

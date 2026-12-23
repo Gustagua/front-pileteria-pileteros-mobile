@@ -35,6 +35,7 @@ Un trabajo de foto puede llevar `reemplaza`: la lista, de la más vieja a la má
 1. **Firmar** (`accion: "subir"`). Con los datos del trabajo, sin necesidad del archivo. Si el archivo está, se declara su tamaño de hoy (si cambió desde la captura); si no, el de la captura.
    - `ya_subida` → el trabajo queda **hecho con «ya estaba»**, aunque el archivo ya no exista (T-26).
    - `subir` (también con `motivo: "faltante"`) → paso 2. Solo acá, si el archivo falta o está vacío, el trabajo es **inválido** (`archivo_no_encontrado`, `archivo_vacio`).
+   - Excepción: sin archivo **y** con 0 bytes de captura (un envío perdido que se volvió a armar desde el borrador) no se puede pedir la firma: se pregunta con `confirmar`. `vinculada` o `subida` = hecho; `no_encontrada` = `archivo_no_encontrado` (#152).
 2. **Subir.** Un `PUT` a la dirección firmada con los encabezados tal cual (menos `Host` y `Content-Length`, que arma `dart:io`). El archivo se lee con `File.openRead()` (partes de 64 KiB, a medida que el socket las acepta): memoria constante. Si el archivo no pesa lo medido, `archivo_cambio` (reintentar, vuelve a medir).
 3. **Confirmar** (`accion: "confirmar"`). El servidor verifica el objeto. **Acá el trabajo queda hecho**, con `result.estado` = `subida` o `vinculada` (el que necesita la limpieza de #68).
 
