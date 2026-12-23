@@ -14,6 +14,7 @@ import '../../../widgets/background_upload_notice_dialog.dart';
 import '../../../widgets/drafts_recovery_dialog.dart';
 import '../../../widgets/keep_uploading_on_back.dart';
 import '../../../widgets/notification_badge.dart';
+import '../../../widgets/original_photo_notice_dialog.dart';
 import '../../../widgets/sync_store_notice_dialog.dart';
 import '../../hotels/hotels.dart';
 import '../../notifications/notifications.dart';
@@ -45,6 +46,7 @@ class _HomeViewState extends State<HomeView> {
   bool _needsRelogin = false;
   StreamSubscription<AuthState>? _authStateSub;
   StreamSubscription<BackgroundUploadFailure>? _uploadFallbackSub;
+  StreamSubscription<void>? _originalPhotoSub;
 
   @override
   void initState() {
@@ -53,6 +55,10 @@ class _HomeViewState extends State<HomeView> {
     // momento, estés en la pantalla que estés.
     _uploadFallbackSub = sl.backgroundUploadFallbacks.listen(
       (_) => unawaited(_noticeBackgroundUploadOff()),
+    );
+    // Una foto sacada de nuevo que no se envió (mobile#147): igual, al momento.
+    _originalPhotoSub = sl.originalPhotoNotices.listen(
+      (_) => unawaited(_noticeOriginalPhoto()),
     );
     _loadGreetingName();
     _loadDraftCount();
@@ -85,6 +91,14 @@ class _HomeViewState extends State<HomeView> {
     // Un apagado automático de la subida en segundo plano que pasó con la app
     // cerrada o mientras no se veía Home.
     await _noticeBackgroundUploadOff();
+    await _noticeOriginalPhoto();
+  }
+
+  Future<void> _noticeOriginalPhoto() async {
+    final store = sl.originalPhotoNoticeStore;
+    final userId = sl.authRepository.currentUserId;
+    if (!mounted || store == null || userId == null) return;
+    await showPendingOriginalPhotoNotice(context, store, userId);
   }
 
   Future<void> _noticeBackgroundUploadOff() async {
@@ -99,6 +113,7 @@ class _HomeViewState extends State<HomeView> {
   void dispose() {
     _authStateSub?.cancel();
     unawaited(_uploadFallbackSub?.cancel());
+    unawaited(_originalPhotoSub?.cancel());
     super.dispose();
   }
 

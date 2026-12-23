@@ -15,6 +15,14 @@
 //    migración de las colas viejas terminó bien, ningún almacén quedó
 //    ilegible).
 //
+// Con «Sacar de nuevo» (mobile#147) hay dos casos más:
+//
+// - la foto **reemplazada** sale cuando la nueva quedó hecha, o sea después de
+//   que el servidor confirmó el reemplazo: nunca va a llegar, así que no
+//   espera las 72 h (antes de esa confirmación el trabajo nuevo la nombra);
+// - si la original ya había llegado (`original_ya_llegada`), la nueva no se
+//   envió y sale, con la original, a las 72 h como las confirmadas.
+//
 // Ante la duda, no borra. Un archivo de más en el teléfono cuesta espacio; uno
 // de menos puede ser una foto del piletero que el servidor todavía necesita.
 
@@ -25,6 +33,7 @@ import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:sync_engine/sync_engine.dart';
 
 import '../adapters/photo_job_payload.dart';
+import '../adapters/photo_replacement.dart';
 import '../adapters/sign_upload_client.dart';
 import '../store/hive_job_store.dart';
 import 'photo_reference_source.dart';
@@ -175,35 +184,60 @@ final class PhotoFileSweeper {
       );
     }
 
-    // 3. Candidatas: foto hecha, vinculada y fuera de plazo.
+    // 3. Candidatas: los archivos de las fotos hechas que ya pueden salir.
     final now = _clock.now();
-    final candidates = <SyncJob, PhotoJobPayload>{};
+    // Los trabajos cuyo archivo propio puede salir y los que sueltan las fotos
+    // que reemplazaron, con sus datos.
+    final own = <SyncJob, PhotoJobPayload>{};
+    final releasing = <SyncJob, PhotoJobPayload>{};
     var waitingGrace = 0;
     for (final job in jobs) {
-      if (!_isLinkedPhoto(job, ownerId)) continue;
+      if (job.type != JobType.photo ||
+          job.ownerId != ownerId ||
+          job.state != JobState.done) {
+        continue;
+      }
       final PhotoJobPayload payload;
       try {
         payload = PhotoJobPayload.fromJson(job.payload);
       } on FormatException {
         continue; // Datos dañados: no se sabe qué archivo es. No se toca.
       }
+      final status = job.result?['estado'];
+      final originalArrived = status == originalArrivedState;
       final finishedAt = job.finishedAt;
-      if (finishedAt == null || now.difference(finishedAt) <= _gracePeriod) {
-        // Más de 72 h, no «72 h o más»: justo en el límite todavía no.
-        waitingGrace++;
-        continue;
+      // Más de 72 h, no «72 h o más»: justo en el límite todavía no.
+      final graceOver =
+          finishedAt != null && now.difference(finishedAt) > _gracePeriod;
+      if (status == ConfirmedState.linked.wireName || originalArrived) {
+        if (graceOver) {
+          own[job] = payload;
+        } else {
+          waitingGrace++;
+        }
       }
-      candidates[job] = payload;
+      if (payload.replaces.isNotEmpty && (!originalArrived || graceOver)) {
+        releasing[job] = payload;
+      }
     }
+    final candidates = <String>{
+      for (final payload in own.values) payload.relativePath,
+      for (final payload in releasing.values)
+        for (final replaced in payload.replaces) ?replaced.relativePath,
+    };
     if (candidates.isEmpty) return PhotoSweepReport(waitingGrace: waitingGrace);
 
-    // 4. Todo lo que nombra archivos. Las candidatas mismas no cuentan (su
-    //    propio payload nombra su archivo); todo lo demás sí, esté en el
-    //    estado que esté.
+    // 4. Todo lo que nombra archivos. Lo que un trabajo suelta no cuenta (su
+    //    propio payload lo nombra); todo lo demás sí, esté en el estado que
+    //    esté.
     final named = <String>[];
     for (final job in jobs) {
-      if (candidates.containsKey(job)) continue;
-      named.add(jsonEncode(job.payload));
+      final payload = Map<String, Object?>.of(job.payload);
+      if (own.containsKey(job)) payload.remove(PhotoJobPayload.pathKey);
+      if (releasing.containsKey(job)) {
+        payload.remove(PhotoJobPayload.replacesKey);
+      }
+      named.add(jsonEncode(payload));
     }
     for (final source in _references) {
       try {
@@ -220,8 +254,7 @@ final class PhotoFileSweeper {
     var alreadyGone = 0;
     var keptByReference = 0;
     var failed = 0;
-    for (final payload in candidates.values) {
-      final relative = payload.relativePath;
+    for (final relative in candidates) {
       if (named.any((text) => text.contains(relative))) {
         keptByReference++;
         continue;
@@ -250,11 +283,4 @@ final class PhotoFileSweeper {
       failed: failed,
     );
   }
-
-  /// Una foto de [ownerId], hecha, que el servidor informó vinculada.
-  bool _isLinkedPhoto(SyncJob job, String ownerId) =>
-      job.type == JobType.photo &&
-      job.ownerId == ownerId &&
-      job.state == JobState.done &&
-      job.result?['estado'] == ConfirmedState.linked.wireName;
 }

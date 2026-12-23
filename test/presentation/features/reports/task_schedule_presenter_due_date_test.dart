@@ -10,11 +10,16 @@ import 'package:gpg/presentation/features/reports/viewmodels/task_schedule_prese
 import 'package:gustagua_core/gustagua_core.dart'
     show TareaPiscina, TipoFrecuencia;
 
+// El instante de una hora de Argentina (UTC−3): los días se cuentan en esa zona,
+// no en la de la máquina que corre el test (mobile#147).
+DateTime _ar(int year, int month, int day, int hora, [int minuto = 0]) =>
+    DateTime.utc(year, month, day, hora + 3, minuto);
+
 // «Hoy» de los tests: martes 22/12/2026, a media mañana.
-final _now = DateTime(2026, 12, 22, 9, 30);
+final _now = _ar(2026, 12, 22, 9, 30);
 
 DateTime _hace(int dias, {int hora = 15, int minuto = 0}) =>
-    DateTime(2026, 12, 22 - dias, hora, minuto);
+    _ar(2026, 12, 22 - dias, hora, minuto);
 
 TareaPiscina _tarea(
   TipoFrecuencia? tipo, {
@@ -91,7 +96,7 @@ void main() {
       ),
       (
         'mensual hecha el 1/11 vence el 1/12',
-        _tarea(TipoFrecuencia.mensual, ultima: DateTime(2026, 11, 1, 8)),
+        _tarea(TipoFrecuencia.mensual, ultima: _ar(2026, 11, 1, 8)),
         'Atrasada 21 días',
       ),
       (
@@ -99,7 +104,7 @@ void main() {
         _tarea(
           TipoFrecuencia.cadaXMeses,
           intervalo: 2,
-          ultima: DateTime(2026, 10, 19, 8),
+          ultima: _ar(2026, 10, 19, 8),
         ),
         'Atrasada 3 días',
       ),
@@ -120,10 +125,10 @@ void main() {
     test('mensual hecha el 31 de enero vence el último día de febrero', () {
       final tarea = _tarea(
         TipoFrecuencia.mensual,
-        ultima: DateTime(2027, 1, 31, 10),
+        ultima: _ar(2027, 1, 31, 10),
       );
-      expect(texto(tarea, DateTime(2027, 2, 28, 9)), 'Hoy');
-      expect(texto(tarea, DateTime(2027, 3, 2, 9)), 'Atrasada 2 días');
+      expect(texto(tarea, _ar(2027, 2, 28, 9)), 'Hoy');
+      expect(texto(tarea, _ar(2027, 3, 2, 9)), 'Atrasada 2 días');
     });
   });
 
@@ -140,8 +145,8 @@ void main() {
 
     test('la hora actual no cuenta', () {
       final tarea = _tarea(TipoFrecuencia.semanal, ultima: _hace(8));
-      expect(texto(tarea, DateTime(2026, 12, 22, 0, 1)), 'Atrasada 1 día');
-      expect(texto(tarea, DateTime(2026, 12, 22, 23, 59)), 'Atrasada 1 día');
+      expect(texto(tarea, _ar(2026, 12, 22, 0, 1)), 'Atrasada 1 día');
+      expect(texto(tarea, _ar(2026, 12, 22, 23, 59)), 'Atrasada 1 día');
     });
 
     test('los días de la semana de la tarea no mueven el vencimiento', () {
@@ -182,7 +187,7 @@ void main() {
     test('el día del mes de la tarea no mueve el vencimiento', () {
       final tarea = _tarea(
         TipoFrecuencia.mensual,
-        ultima: DateTime(2026, 11, 1, 8),
+        ultima: _ar(2026, 11, 1, 8),
         diaDelMes: 28,
       );
       expect(texto(tarea), 'Atrasada 21 días');

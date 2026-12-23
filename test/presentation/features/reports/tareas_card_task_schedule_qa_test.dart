@@ -33,14 +33,15 @@ class _FakeViewModel extends Mock implements ReportFormViewModel {}
 
 final _ts = DateTime(2026, 12, 21);
 
-/// Mediodía de hace [dias] días (día de calendario, sin depender de la hora).
+/// Mediodía de Argentina de hace [dias] días: los días se cuentan en esa zona,
+/// no en la de la máquina (mobile#147).
 DateTime _hace(int dias) {
-  final n = DateTime.now();
-  return DateTime(n.year, n.month, n.day - dias, 12);
+  final hoy = argentinaDay(DateTime.now());
+  return DateTime.utc(hoy.year, hoy.month, hoy.day - dias, 15);
 }
 
 /// Día de la semana (0 = domingo) de mañana: nunca es hoy.
-int _diaDeManana() => (DateTime.now().weekday + 1) % 7;
+int _diaDeManana() => (argentinaDay(DateTime.now()).weekday + 1) % 7;
 
 TareaPiscina _tp(
   int id, {

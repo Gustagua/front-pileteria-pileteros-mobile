@@ -8,6 +8,18 @@
 
 import 'package:path/path.dart' as p;
 
+/// Una foto que este trabajo reemplaza («Sacar de nuevo», mobile#147).
+final class ReplacedPhoto {
+  const ReplacedPhoto({required this.photoId, this.relativePath});
+
+  /// El `foto_id` que el servidor deja de esperar.
+  final String photoId;
+
+  /// Su archivo en el teléfono, relativo como [PhotoJobPayload.relativePath].
+  /// `null` si no se sabe (el trabajo viejo tenía los datos dañados).
+  final String? relativePath;
+}
+
 /// Los datos que el trabajo guardó **al capturar** la foto. Con ellos se pide
 /// la firma a `sign-upload` sin abrir el archivo (si el servidor ya la tiene,
 /// la foto queda hecha aunque el archivo ya no esté: T-26).
@@ -20,6 +32,7 @@ final class PhotoJobPayload {
     required this.mimeType,
     this.discard = false,
     this.capturedAt,
+    this.replaces = const [],
   }) {
     if (photoId.isEmpty) {
       throw const FormatException('foto sin id');
@@ -35,6 +48,13 @@ final class PhotoJobPayload {
     }
     if (mimeType.isEmpty) {
       throw const FormatException('foto sin tipo de archivo');
+    }
+    for (final replaced in replaces) {
+      final path = replaced.relativePath;
+      if (replaced.photoId.isEmpty ||
+          (path != null && !PhotoPaths.isSafeRelativePath(path))) {
+        throw const FormatException('foto reemplazada con datos dañados');
+      }
     }
   }
 
@@ -65,6 +85,7 @@ final class PhotoJobPayload {
     required String relativePath,
     required int bytes,
     DateTime? capturedAt,
+    List<ReplacedPhoto> replaces = const [],
   }) => PhotoJobPayload(
     photoId: photoId,
     reportLocalId: reportLocalId,
@@ -72,6 +93,7 @@ final class PhotoJobPayload {
     bytes: bytes,
     mimeType: mimeTypeForPath(relativePath),
     capturedAt: capturedAt,
+    replaces: replaces,
   );
 
   /// Lee el payload de un trabajo. Lanza [FormatException] si falta algo o
@@ -97,7 +119,27 @@ final class PhotoJobPayload {
       // Opcional y tolerante: un trabajo viejo no lo trae y una hora ilegible
       // no debe impedir subir la foto.
       capturedAt: _tryParseDate(json[capturedAtKey]),
+      replaces: _parseReplaced(json[replacesKey]),
     );
+  }
+
+  static List<ReplacedPhoto> _parseReplaced(Object? value) {
+    if (value == null) return const [];
+    if (value is! List) {
+      throw const FormatException('«$replacesKey» no es una lista');
+    }
+    return [
+      for (final entry in value)
+        if (entry is Map &&
+            entry[photoIdKey] is String &&
+            (entry[pathKey] == null || entry[pathKey] is String))
+          ReplacedPhoto(
+            photoId: entry[photoIdKey] as String,
+            relativePath: entry[pathKey] as String?,
+          )
+        else
+          throw const FormatException('foto reemplazada con datos dañados'),
+    ];
   }
 
   static DateTime? _tryParseDate(Object? value) =>
@@ -110,6 +152,7 @@ final class PhotoJobPayload {
   static const String mimeTypeKey = 'tipo';
   static const String discardKey = 'descartar';
   static const String capturedAtKey = 'capturadaEn';
+  static const String replacesKey = 'reemplaza';
 
   /// UUID de la foto (el `foto_id` de `sign-upload`). Lo genera el teléfono al
   /// capturar y es la clave de idempotencia del servidor.
@@ -137,6 +180,10 @@ final class PhotoJobPayload {
   /// lo que se envía.
   final DateTime? capturedAt;
 
+  /// Las fotos cuyo lugar toma esta, de la más vieja a la más nueva. Con más de
+  /// una, la foto se sacó de nuevo varias veces antes de llegar al servidor.
+  final List<ReplacedPhoto> replaces;
+
   Map<String, Object?> toJson() => {
     photoIdKey: photoId,
     reportLocalIdKey: reportLocalId,
@@ -145,6 +192,14 @@ final class PhotoJobPayload {
     mimeTypeKey: mimeType,
     if (discard) discardKey: true,
     if (capturedAt != null) capturedAtKey: capturedAt!.toUtc().toIso8601String(),
+    if (replaces.isNotEmpty)
+      replacesKey: [
+        for (final replaced in replaces)
+          {
+            photoIdKey: replaced.photoId,
+            if (replaced.relativePath != null) pathKey: replaced.relativePath,
+          },
+      ],
   };
 
   /// Extensiones que el servidor acepta (`image/jpeg`, `png`, `webp`, `heic` y

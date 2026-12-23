@@ -68,6 +68,30 @@ class _FakeApi implements SignUploadApi {
   final List<String> discardRequests = [];
   Object? discardFailure;
 
+  /// Lo que contesta cada «reemplazar», en orden (el último se repite); sin
+  /// nada, `reemplazada`.
+  final List<Object> replaceReplies = [];
+  final List<({String photoId, String newPhotoId, String reportLocalId})>
+  replaceRequests = [];
+
+  @override
+  Future<ReplaceState> replace({
+    required String photoId,
+    required String newPhotoId,
+    required String reportLocalId,
+  }) async {
+    calls.add('reemplazar');
+    replaceRequests.add((
+      photoId: photoId,
+      newPhotoId: newPhotoId,
+      reportLocalId: reportLocalId,
+    ));
+    if (replaceReplies.isEmpty) return ReplaceState.replaced;
+    final reply = _next(replaceReplies, replaceRequests.length - 1);
+    if (reply is ReplaceState) return reply;
+    throw reply;
+  }
+
   @override
   Future<void> discard({required String photoId}) async {
     calls.add('descartar');
@@ -731,4 +755,11 @@ class _HangingApi implements SignUploadApi {
   @override
   Future<void> discard({required String photoId}) =>
       Completer<void>().future;
+
+  @override
+  Future<ReplaceState> replace({
+    required String photoId,
+    required String newPhotoId,
+    required String reportLocalId,
+  }) => Completer<ReplaceState>().future;
 }

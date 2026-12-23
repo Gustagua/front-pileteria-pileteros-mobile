@@ -8,10 +8,15 @@ El trabajo de subida (`PhotoUploadTransport`) **nunca borra el archivo**. El ún
 
 Las cuatro condiciones, juntas:
 
-1. El trabajo de la foto está `done` y su `result.estado` es `vinculada`: el servidor informó, al confirmar, que la foto quedó unida a su reporte. `subida` (todavía sin reporte), `ya_subida` o un resultado sin estado **no alcanzan**: el archivo se queda.
+1. El trabajo de la foto está `done` y su `result.estado` es `vinculada` (ver abajo los casos de «Sacar de nuevo»): el servidor informó, al confirmar, que la foto quedó unida a su reporte. `subida` (todavía sin reporte), `ya_subida` o un resultado sin estado **no alcanzan**: el archivo se queda.
 2. Pasaron **más de 72 horas** (`kPhotoGracePeriod`) desde `finishedAt`, que es la hora en que el motor registró esa respuesta. «Más de» es estricto: a las 72 h justas todavía no. Con el reloj del teléfono atrasado (hoy antes de `finishedAt`) tampoco. El plazo se pasa por parámetro (`gracePeriod`): P-07 prevé bajarlo a cero después de las primeras versiones.
 3. Nada nombra el archivo (T-25), ver abajo.
 4. Se pudo leer todo y nadie frenó el barrido, ver abajo.
+
+### «Sacar de nuevo» (#147)
+
+- La foto **reemplazada** (las de `reemplaza` en el trabajo de la nueva) sale cuando el trabajo nuevo está `done`, sea cual sea su estado: el servidor ya confirmó el reemplazo, así que no espera las 72 h. Mientras no está `done`, el `payload` del trabajo nuevo la nombra y se queda. El borrador ya nombra la foto nueva desde que se sacó.
+- Si la original ya había llegado (`result.estado` = `original_ya_llegada`), la nueva no se envió y sale con las mismas condiciones que una vinculada (72 h y sin nadie que la nombre); la original, también a las 72 h, cuando ya no la nombre el borrador.
 
 Es del **usuario de la sesión**: `sweep(ownerId:)` solo borra fotos de ese dueño. Los trabajos de otro usuario no se tocan (pero sí protegen sus archivos).
 

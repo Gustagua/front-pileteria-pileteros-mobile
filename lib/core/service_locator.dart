@@ -26,6 +26,7 @@ import '../data/services/failed_report_exporter.dart';
 import '../data/services/job_store_local_photos.dart';
 import '../data/services/report_photo_loader.dart';
 import '../data/services/diagnostics_collector.dart';
+import '../data/services/draft_photo_replacement.dart';
 import '../data/services/report_draft_service.dart';
 import '../data/services/sync_job_exporter.dart';
 import '../domain/services/photo_capture_service.dart';
@@ -52,6 +53,7 @@ import '../infra/storage/adapters/adapters.dart';
 import '../infra/storage/drafts_recovery_notice.dart';
 import '../infra/storage/hive_boxes.dart';
 import '../infra/storage/safe_box_opener.dart';
+import '../infra/storage/original_photo_notice.dart';
 import '../infra/storage/sync_store_notice.dart';
 import '../infra/sync/adapters/photo_job_payload.dart';
 import '../infra/sync/background_grace/app_background_grace.dart';
@@ -370,6 +372,7 @@ class ServiceLocator {
       ),
       capturePhoto: capture.takePhoto,
       paths: _photoPaths,
+      replaceDraftPhoto: _replaceDraftPhoto,
       logger: _logger,
     );
   }
@@ -938,6 +941,7 @@ class ServiceLocator {
             putClient: HttpObjectPutClient(),
             paths: _photoPaths,
             session: session,
+            onOriginalArrived: _onOriginalPhotoArrived,
           ),
         ),
         session: session,
@@ -1031,6 +1035,7 @@ class ServiceLocator {
       final settings = await Hive.openBox<dynamic>(HiveBoxes.settings);
       final store = SyncStoreNoticeStore(settings);
       _syncStoreNoticeStore = store;
+      _originalPhotoNoticeStore = OriginalPhotoNoticeStore(settings);
       await store.registerOpening(
         quarantined: opening.quarantinedPath != null,
         unreadable: opening.unreadableKeys.length,
@@ -1044,6 +1049,57 @@ class ServiceLocator {
   }
 
   SyncStoreNoticeStore? _syncStoreNoticeStore;
+
+  /// Marca del aviso «la foto original ya había llegado» (`null` si el box de
+  /// ajustes no abrió). Home la lee con `showPendingOriginalPhotoNotice`.
+  OriginalPhotoNoticeStore? get originalPhotoNoticeStore =>
+      _originalPhotoNoticeStore;
+  OriginalPhotoNoticeStore? _originalPhotoNoticeStore;
+
+  /// Se emite cuando queda una marca nueva: Home avisa en el momento.
+  Stream<void> get originalPhotoNotices => _originalPhotoNotices.stream;
+  final StreamController<void> _originalPhotoNotices =
+      StreamController<void>.broadcast();
+
+  /// El borrador pasa a nombrar [newRelativePath] donde nombraba
+  /// [oldRelativePath] (mobile#147, «Sacar de nuevo»).
+  Future<void> _replaceDraftPhoto(
+    String reportLocalId,
+    String oldRelativePath,
+    String newRelativePath,
+  ) async => replaceDraftPhoto(
+    drafts: _draftsBox,
+    reportLocalId: reportLocalId,
+    oldRelativePath: oldRelativePath,
+    newPath: await _photoPaths.resolve(newRelativePath),
+  );
+
+  /// La foto que se sacó de nuevo no se envía: la original ya había llegado.
+  /// Cada paso se intenta por separado: que falle uno no frena el otro.
+  Future<void> _onOriginalPhotoArrived(
+    String ownerId,
+    PhotoJobPayload payload,
+    ReplacedPhoto original,
+  ) async {
+    final path = original.relativePath;
+    if (path != null) {
+      try {
+        await _replaceDraftPhoto(
+          payload.reportLocalId,
+          payload.relativePath,
+          path,
+        );
+      } on Object catch (e) {
+        logIgnored('original_photo_draft', e);
+      }
+    }
+    try {
+      await _originalPhotoNoticeStore?.save(ownerId);
+      _originalPhotoNotices.add(null);
+    } on Object catch (e) {
+      logIgnored('original_photo_notice', e);
+    }
+  }
   ReportReconciler? _reportReconciler;
   Future<void>? _reconciling;
 

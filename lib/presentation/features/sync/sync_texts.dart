@@ -256,6 +256,7 @@ const Map<String, String> _invalidReasons = {
       'La foto no terminó de subirse bien dos veces seguidas. Sacala de nuevo '
       'o descartala.',
   'sin_permiso': 'No tenés permiso para enviar esto. Avisá a soporte.',
+  'sin_acceso': 'No tenés permiso para enviar esto. Avisá a soporte.',
   'permiso_denegado': 'No tenés permiso para enviar esto. Avisá a soporte.',
   // Reporte, visita y producto
   'cuenta_desactivada':
