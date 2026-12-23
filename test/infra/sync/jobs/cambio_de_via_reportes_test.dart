@@ -72,7 +72,8 @@ void main() {
     test('el barrido de fotos solo mira borradores y trabajos del motor', () {
       final locator = _code('lib/core/service_locator.dart');
 
-      expect(locator, contains('BoxPhotoReferences.drafts('));
+      expect(locator, contains('PhotoFileSweeper.forDrafts('));
+      expect(locator, contains('drafts: () => _draftsBox'));
       expect(locator, isNot(contains('BoxPhotoReferences.legacy')));
     });
   });
@@ -89,7 +90,8 @@ void main() {
     test('la limpieza del ciclo marca lo confirmado, barre fotos, purga y limpia '
         'borradores', () {
       expect(locator, contains('ReportHousekeepingTask('));
-      expect(locator, contains('PhotoFileSweeper('));
+      expect(locator, contains('PhotoFileSweeper.forDrafts('));
+      expect(locator, contains('StuckPhotoSweeper('));
       expect(locator, contains('hiveJobStoreSweepGate(opening)'));
       expect(locator, contains('cleanupOldDrafts('));
     });

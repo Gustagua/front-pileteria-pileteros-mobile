@@ -77,8 +77,9 @@ String photoJobId(String reportLocalId, String relativePath) =>
 /// reenviar con [withoutPhotos] = esas rutas, y entonces la foto va declarada en
 /// el reporte y un trabajo la **descarta con constancia** en el servidor («1 foto
 /// no se pudo enviar»). Al **reparar** un envío perdido (`requireFiles: false`)
-/// la foto se encola igual con 0 bytes: el servidor la rechaza y queda inválida
-/// y visible, y el reporte sale.
+/// la foto se encola igual con 0 bytes: el subidor le pregunta al servidor si ya
+/// la tiene (una confirmada que la limpieza borró queda hecha, mobile#152) y si
+/// no, queda inválida y visible, y el reporte sale.
 ///
 /// El archivo se mide en la carpeta de documentos **de hoy** (la ruta relativa
 /// resuelta), no en la ruta absoluta vieja del borrador (D-27).

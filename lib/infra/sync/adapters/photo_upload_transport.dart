@@ -137,11 +137,23 @@ final class PhotoUploadTransport implements JobTransport {
           );
           if (original != null) {
             await _tellOriginalArrived(job.ownerId, payload, original);
-            return const JobDone(result: {'estado': originalArrivedState});
+            return JobDone(
+              result: {
+                'estado': originalArrivedState,
+                originalPhotoIdKey: original.photoId,
+              },
+            );
           }
         } on Object catch (error, stack) {
           return _classifyFailure(error, stack, job);
         }
+      }
+
+      // Sin archivo y sin tamaño no se puede pedir la firma. Pasa cuando un
+      // envío perdido se vuelve a armar desde el borrador después de que la
+      // limpieza borrara una foto confirmada (mobile#152).
+      if (!fileExists && declaredBytes <= 0) {
+        return _askIfUploaded(payload, job);
       }
 
       // Paso 1: firmar.
@@ -167,15 +179,7 @@ final class PhotoUploadTransport implements JobTransport {
           );
         case final SignUploadUpload upload:
           // Paso 2: subir.
-          if (!fileExists) {
-            return const JobInvalid(
-              error: JobError(
-                code: 'archivo_no_encontrado',
-                message: 'El archivo de esta foto ya no está en el teléfono y '
-                    'el servidor no la tiene. Sacala de nuevo o descartala.',
-              ),
-            );
-          }
+          if (!fileExists) return _fileGone;
           if (declaredBytes == 0) {
             return const JobInvalid(
               error: JobError(
@@ -207,6 +211,33 @@ final class PhotoUploadTransport implements JobTransport {
       return JobDone(result: {'estado': confirmed.wireName});
     } finally {
       _publishActive(job, null);
+    }
+  }
+
+  static const JobInvalid _fileGone = JobInvalid(
+    error: JobError(
+      code: 'archivo_no_encontrado',
+      message: 'El archivo de esta foto ya no está en el teléfono y el '
+          'servidor no la tiene. Sacala de nuevo o descartala.',
+    ),
+  );
+
+  /// Pregunta con «confirmar», que no necesita el archivo ni anota nada de una
+  /// foto que el servidor no conoce.
+  Future<JobResult> _askIfUploaded(PhotoJobPayload payload, SyncJob job) async {
+    try {
+      final confirmed = await _api
+          .confirm(photoId: payload.photoId)
+          .timeout(_signTimeout);
+      return JobDone(
+        alreadyExisted: true,
+        result: {'estado': confirmed.wireName},
+      );
+    } on Object catch (error, stack) {
+      if (error is SignUploadException && error.code == 'no_encontrada') {
+        return _fileGone;
+      }
+      return _classifyFailure(error, stack, job);
     }
   }
 

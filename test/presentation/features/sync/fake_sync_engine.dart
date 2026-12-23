@@ -288,6 +288,8 @@ class FlakyJobStore implements JobStore {
       inner.clampWaits(now: now, atMost: atMost);
 
   @override
-  Future<int> purgeDone({required DateTime before}) =>
-      inner.purgeDone(before: before);
+  Future<int> purgeDone({
+    required DateTime before,
+    Set<String> keep = const {},
+  }) => inner.purgeDone(before: before, keep: keep);
 }

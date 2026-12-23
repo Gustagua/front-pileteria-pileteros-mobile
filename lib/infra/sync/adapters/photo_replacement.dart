@@ -12,6 +12,10 @@ import 'sign_upload_client.dart';
 /// porque la original ya había llegado.
 const String originalArrivedState = 'original_ya_llegada';
 
+/// Con [originalArrivedState], la clave del resultado que dice el `foto_id` de
+/// la original que está en el servidor: la limpieza la trata como confirmada.
+const String originalPhotoIdKey = 'original';
+
 /// Código con el que se reintenta un reemplazo que el servidor no termina de
 /// aceptar ni de rechazar.
 const String unresolvedReplacementCode = 'reemplazo_sin_resolver';

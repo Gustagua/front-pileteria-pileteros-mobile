@@ -241,7 +241,10 @@ final class InMemoryJobStore implements JobStore {
   }
 
   @override
-  Future<int> purgeDone({required DateTime before}) async {
+  Future<int> purgeDone({
+    required DateTime before,
+    Set<String> keep = const {},
+  }) async {
     final awaited = {
       for (final job in _jobs.values)
         if (job.state != JobState.done) ...job.dependsOn,
@@ -251,7 +254,8 @@ final class InMemoryJobStore implements JobStore {
         if (job.state == JobState.done &&
             job.finishedAt != null &&
             job.finishedAt!.isBefore(before) &&
-            !awaited.contains(job.id))
+            !awaited.contains(job.id) &&
+            !keep.contains(job.id))
           job.id,
     ];
     old.forEach(_jobs.remove);

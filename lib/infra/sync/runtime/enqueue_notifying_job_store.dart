@@ -106,6 +106,8 @@ final class EnqueueNotifyingJobStore implements JobStore {
       _inner.recoverInFlight(now: now, olderThan: olderThan);
 
   @override
-  Future<int> purgeDone({required DateTime before}) =>
-      _inner.purgeDone(before: before);
+  Future<int> purgeDone({
+    required DateTime before,
+    Set<String> keep = const {},
+  }) => _inner.purgeDone(before: before, keep: keep);
 }

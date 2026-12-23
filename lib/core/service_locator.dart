@@ -82,7 +82,7 @@ import '../infra/sync/measurement/sync_measurement_recorder.dart';
 import '../infra/sync/measurement/sync_measurement_task.dart';
 import '../infra/sync/pending_uploads/storage_pending_uploads_reader.dart';
 import '../infra/sync/photo_cleanup/photo_file_sweeper.dart';
-import '../infra/sync/photo_cleanup/photo_reference_source.dart';
+import '../infra/sync/photo_cleanup/stuck_photo_sweeper.dart';
 import '../infra/sync/photo_policy/photo_upload_preference.dart';
 import '../infra/sync/photo_policy/wifi_only_photo_policy.dart';
 import '../infra/sync/runtime/broadcast_sync_progress.dart';
@@ -966,13 +966,24 @@ class ServiceLocator {
           // hecho y limpia los borradores viejos (SYNC-26, mobile#42).
           ReportHousekeepingTask(
             reconciler: reconciler,
-            sweeper: PhotoFileSweeper(
+            sweeper: PhotoFileSweeper.forDrafts(
               store: store,
               paths: _photoPaths,
               clock: const SystemClock(),
-              references: [
-                BoxPhotoReferences.drafts(() => _draftsBox),
-              ],
+              drafts: () => _draftsBox,
+              gates: [hiveJobStoreSweepGate(opening)],
+              logger: _logger,
+            ),
+            // Las fotos que quedaron en el teléfono sin trabajo (mobile#152).
+            stuckSweeper: StuckPhotoSweeper(
+              store: store,
+              paths: _photoPaths,
+              clock: const SystemClock(),
+              drafts: () => _draftsBox,
+              sentReportIds: _reportMarkers.enqueuedIdsOf,
+              confirm: (photoId) => signUpload
+                  .confirm(photoId: photoId)
+                  .timeout(defaultSignUploadTimeout),
               gates: [hiveJobStoreSweepGate(opening)],
               logger: _logger,
             ),

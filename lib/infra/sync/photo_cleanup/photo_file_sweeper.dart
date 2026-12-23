@@ -9,11 +9,17 @@
 //    "vinculada"` al confirmar; `subida` o `ya_subida` no alcanzan);
 // 2. pasaron **más de 72 horas** desde que el trabajo quedó hecho (P-07,
 //    decisión de Cristian del 18/12/2026: «72 h al principio»);
-// 3. ningún borrador, trabajo del motor ni ítem de una cola vieja nombra el
-//    archivo (T-25);
-// 4. se pudo leer todo lo anterior y nadie pidió frenar el barrido (la
-//    migración de las colas viejas terminó bien, ningún almacén quedó
-//    ilegible).
+// 3. ningún borrador sin enviar ni trabajo del motor nombra el archivo (T-25).
+//    El borrador de un reporte **ya enviado** sigue nombrando sus fotos, pero
+//    no retiene las que el servidor confirmó (mobile#152): desde ese momento la
+//    foto se ve desde el servidor;
+// 4. se pudo leer todo lo anterior y nadie pidió frenar el barrido (ningún
+//    almacén quedó ilegible).
+//
+// El trabajo de una foto no se purga mientras su archivo siga en el teléfono
+// ([PhotoFileSweeper.jobsHoldingFiles]): sin él no se sabe qué es el archivo.
+// Los que ya habían quedado sin trabajo los resuelve `StuckPhotoSweeper`,
+// preguntándole al servidor.
 //
 // Con «Sacar de nuevo» (mobile#147) hay dos casos más:
 //
@@ -30,6 +36,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
+import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 
 import '../adapters/photo_job_payload.dart';
@@ -97,7 +104,8 @@ PhotoSweepGate hiveJobStoreSweepGate(HiveJobStoreOpening opening) =>
     ? 'el almacén de trabajos tiene entradas ilegibles o se abrió dañado'
     : null;
 
-/// El barrido de fotos. Es el único lugar donde se borran fotos del teléfono.
+/// El barrido de fotos. Las fotos del teléfono se borran solo acá y en
+/// `StuckPhotoSweeper` (las que ya no tienen un resultado que mirar).
 ///
 /// No sabe cuándo correr: lo llama quien arma el motor (después de un ciclo,
 /// al abrir la app). Se puede llamar las veces que haga falta: es idempotente
@@ -108,6 +116,7 @@ final class PhotoFileSweeper {
     required PhotoPaths paths,
     required SyncClock clock,
     List<PhotoReferenceSource> references = const [],
+    List<PhotoReferenceSource> sentReferences = const [],
     List<PhotoSweepGate> gates = const [],
     LoggerPort logger = const NullLogger(),
     Duration gracePeriod = kPhotoGracePeriod,
@@ -116,14 +125,35 @@ final class PhotoFileSweeper {
        _paths = paths,
        _clock = clock,
        _references = List.unmodifiable(references),
+       _sentReferences = List.unmodifiable(sentReferences),
        _gates = List.unmodifiable(gates),
        _logger = logger,
        _gracePeriod = gracePeriod;
+
+  /// El barrido como lo usa la app: los borradores sin enviar retienen todas
+  /// sus fotos; los enviados, solo las que el servidor no confirmó.
+  factory PhotoFileSweeper.forDrafts({
+    required JobStore store,
+    required PhotoPaths paths,
+    required SyncClock clock,
+    required Box<dynamic>? Function() drafts,
+    List<PhotoSweepGate> gates = const [],
+    LoggerPort logger = const NullLogger(),
+  }) => PhotoFileSweeper(
+    store: store,
+    paths: paths,
+    clock: clock,
+    references: [BoxPhotoReferences.unsentDrafts(drafts)],
+    sentReferences: [BoxPhotoReferences.sentDrafts(drafts)],
+    gates: gates,
+    logger: logger,
+  );
 
   final JobStore _store;
   final PhotoPaths _paths;
   final SyncClock _clock;
   final List<PhotoReferenceSource> _references;
+  final List<PhotoReferenceSource> _sentReferences;
   final List<PhotoSweepGate> _gates;
   final LoggerPort _logger;
   final Duration _gracePeriod;
@@ -163,6 +193,39 @@ final class PhotoFileSweeper {
     }
   }
 
+  /// Los trabajos de fotos hechos, de cualquier usuario, que todavía tienen en
+  /// el teléfono un archivo que este barrido va a borrar. No se pueden purgar:
+  /// sin el trabajo no se sabe que el servidor confirmó esa foto (mobile#152).
+  Future<Set<String>> jobsHoldingFiles() async {
+    final holding = <String>{};
+    final jobs = await _store.list(state: JobState.done, lane: JobLane.photos);
+    for (final job in jobs) {
+      final PhotoJobPayload payload;
+      try {
+        payload = PhotoJobPayload.fromJson(job.payload);
+      } on FormatException {
+        continue;
+      }
+      final status = job.result?['estado'];
+      final releasable = [
+        if (status == ConfirmedState.linked.wireName ||
+            status == originalArrivedState)
+          payload.relativePath,
+        for (final replaced in payload.replaces) ?replaced.relativePath,
+      ];
+      for (final relative in releasable) {
+        try {
+          if (!await File(await _paths.resolve(relative)).exists()) continue;
+        } on Object {
+          // No se sabe si está: ante la duda, el trabajo se conserva.
+        }
+        holding.add(job.id);
+        break;
+      }
+    }
+    return holding;
+  }
+
   Future<PhotoSweepReport> _sweep(String ownerId) async {
     // 1. Quién puede frenar el barrido.
     for (final gate in _gates) {
@@ -190,6 +253,9 @@ final class PhotoFileSweeper {
     // que reemplazaron, con sus datos.
     final own = <SyncJob, PhotoJobPayload>{};
     final releasing = <SyncJob, PhotoJobPayload>{};
+    // Los archivos cuya foto el servidor confirmó: a esos no los retiene el
+    // borrador de un reporte enviado.
+    final confirmed = <String>{};
     var waitingGrace = 0;
     for (final job in jobs) {
       if (job.type != JobType.photo ||
@@ -212,12 +278,21 @@ final class PhotoFileSweeper {
       if (status == ConfirmedState.linked.wireName || originalArrived) {
         if (graceOver) {
           own[job] = payload;
+          if (!originalArrived) confirmed.add(payload.relativePath);
         } else {
           waitingGrace++;
         }
       }
       if (payload.replaces.isNotEmpty && (!originalArrived || graceOver)) {
         releasing[job] = payload;
+        // La original que ya había llegado es la que está en el servidor.
+        if (originalArrived) {
+          final originalId = job.result?[originalPhotoIdKey];
+          confirmed.addAll([
+            for (final replaced in payload.replaces)
+              if (replaced.photoId == originalId) ?replaced.relativePath,
+          ]);
+        }
       }
     }
     final candidates = <String>{
@@ -239,13 +314,23 @@ final class PhotoFileSweeper {
       }
       named.add(jsonEncode(payload));
     }
-    for (final source in _references) {
-      try {
-        named.addAll(await source.namedTexts());
-      } on PhotoReferenceUnavailable catch (e) {
-        return PhotoSweepReport.blocked(e.message);
-      } on Object catch (e) {
-        return PhotoSweepReport.blocked('${source.name}: no se pudo leer ($e)');
+    // Lo que nombran los borradores ya enviados: retiene solo lo que el
+    // servidor no confirmó.
+    final namedBySent = <String>[];
+    for (final (sources, texts) in [
+      (_references, named),
+      (_sentReferences, namedBySent),
+    ]) {
+      for (final source in sources) {
+        try {
+          texts.addAll(await source.namedTexts());
+        } on PhotoReferenceUnavailable catch (e) {
+          return PhotoSweepReport.blocked(e.message);
+        } on Object catch (e) {
+          return PhotoSweepReport.blocked(
+            '${source.name}: no se pudo leer ($e)',
+          );
+        }
       }
     }
 
@@ -255,7 +340,9 @@ final class PhotoFileSweeper {
     var keptByReference = 0;
     var failed = 0;
     for (final relative in candidates) {
-      if (named.any((text) => text.contains(relative))) {
+      bool names(String text) => text.contains(relative);
+      if (named.any(names) ||
+          (!confirmed.contains(relative) && namedBySent.any(names))) {
         keptByReference++;
         continue;
       }

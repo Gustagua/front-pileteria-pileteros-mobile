@@ -135,6 +135,10 @@ abstract interface class JobStore {
   Future<int> recoverInFlight({required DateTime now, Duration? olderThan});
 
   /// Borra los `done` terminados antes de [before] y devuelve cuántos. Un
-  /// trabajo hecho **no se purga mientras otro que no está hecho lo espere**.
-  Future<int> purgeDone({required DateTime before});
+  /// trabajo hecho **no se purga mientras otro que no está hecho lo espere**,
+  /// ni los de [keep] (ids que quien llama todavía necesita).
+  Future<int> purgeDone({
+    required DateTime before,
+    Set<String> keep = const {},
+  });
 }

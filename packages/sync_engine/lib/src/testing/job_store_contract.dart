@@ -782,6 +782,19 @@ void runJobStoreContract(
         expect(await store.list(), isEmpty);
       });
 
+      test('no purga los que quien llama pide conservar', () async {
+        await store.enqueueAll([newJob('a'), newJob('b')]);
+        await claimIds(limit: 2);
+        await store.markDone('a', at: at(0));
+        await store.markDone('b', at: at(0));
+
+        expect(await store.purgeDone(before: at(50), keep: {'a'}), 1);
+        expect((await store.list()).map((j) => j.id), ['a']);
+
+        expect(await store.purgeDone(before: at(50)), 1);
+        expect(await store.list(), isEmpty);
+      });
+
       test('la secuencia no se reutiliza después de purgar', () async {
         await store.enqueue(newJob('a'));
         await claimIds();
