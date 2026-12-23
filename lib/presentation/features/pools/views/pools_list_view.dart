@@ -3,6 +3,7 @@ import 'package:gustagua_core/gustagua_core.dart';
 import 'package:gustagua_ui/gustagua_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../retired/unavailable_hotel_card.dart';
 import '../../settings/settings.dart';
 import '../viewmodels/pools_list_viewmodel.dart';
 import '../viewmodels/visita_viewmodel.dart';
@@ -23,10 +24,15 @@ class PoolsListView extends StatefulWidget {
     super.key,
     required this.cuentaNombre,
     this.onPiscinaSelected,
+    this.openCheckOut = false,
   });
 
   final String cuentaNombre;
   final void Function(Piscina piscina)? onPiscinaSelected;
+
+  /// Abre el aviso de salida apenas se cargan las piscinas: se llegó desde
+  /// «Visita activa en otro hotel» para registrar esta salida (mobile#149).
+  final bool openCheckOut;
 
   @override
   State<PoolsListView> createState() => PoolsListViewState();
@@ -45,12 +51,17 @@ class PoolsListViewState extends State<PoolsListView> {
   /// «Registrar Salida» o en Atrás no abre otro encima.
   bool _checkOutOpen = false;
 
+  /// El aviso de salida pedido con `openCheckOut` se abre una sola vez.
+  bool _checkOutRequested = false;
+
   /// Verifica si todos los reportes están completados y muestra animación.
   /// 
   /// Se llama después de refrescar la lista de piscinas al volver del formulario.
   /// Si todos están completados, muestra overlay de éxito y navega al home.
   void checkAllReportsCompleted() {
     final viewModel = context.read<PoolsListViewModel>();
+    // Sin hotel disponible no hay nada que terminar: queda registrar la salida.
+    if (viewModel.isHotelUnavailable) return;
     final total = viewModel.piscinas.length;
     final completed = viewModel.completedCount;
 
@@ -91,6 +102,7 @@ class PoolsListViewState extends State<PoolsListView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final viewModel = context.watch<PoolsListViewModel>();
+    _openRequestedCheckOut(viewModel);
 
     return PopScope(
       canPop: false,
@@ -112,6 +124,7 @@ class PoolsListViewState extends State<PoolsListView> {
               ),
               // Indicador de progreso del día
               if (viewModel.state == PoolsState.loaded &&
+                  !viewModel.isHotelUnavailable &&
                   viewModel.piscinas.isNotEmpty)
                 _buildProgressBadge(context, theme, viewModel),
             ],
@@ -141,7 +154,8 @@ class PoolsListViewState extends State<PoolsListView> {
   ) {
     // Solo mostrar si hay VisitaViewModel con visita activa
     final visitaVm = context.watch<VisitaViewModel>();
-    if (!visitaVm.hasVisitaActiva) return null;
+    // Con el hotel no disponible, el botón va en el aviso, no flotando.
+    if (!visitaVm.hasVisitaActiva || viewModel.isHotelUnavailable) return null;
 
     final allCompleted = viewModel.completedCount == viewModel.piscinas.length &&
         viewModel.piscinas.isNotEmpty;
@@ -156,6 +170,16 @@ class PoolsListViewState extends State<PoolsListView> {
       icon: const Icon(Icons.logout_rounded),
       label: const Text('Registrar Salida'),
     );
+  }
+
+  void _openRequestedCheckOut(PoolsListViewModel viewModel) {
+    if (!widget.openCheckOut || _checkOutRequested) return;
+    if (viewModel.state != PoolsState.loaded) return;
+    _checkOutRequested = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !context.read<VisitaViewModel>().hasVisitaActiva) return;
+      _showCheckOut(context, viewModel);
+    });
   }
 
   /// Muestra el bottom sheet de salida.
@@ -176,9 +200,12 @@ class PoolsListViewState extends State<PoolsListView> {
     BuildContext context,
     PoolsListViewModel viewModel,
   ) async {
-    final total = viewModel.piscinas.length;
-    final completed = viewModel.completedCount;
-    final drafts = viewModel.inProgressCount;
+    // Sin hotel disponible la salida va sola: sus borradores quedan con su
+    // aviso y no se borran (mobile#149).
+    final unavailable = viewModel.isHotelUnavailable;
+    final total = unavailable ? 0 : viewModel.piscinas.length;
+    final completed = unavailable ? 0 : viewModel.completedCount;
+    final drafts = unavailable ? 0 : viewModel.inProgressCount;
     final pending = total - completed - drafts;
 
     final result = await CheckOutBottomSheet.show(
@@ -198,7 +225,10 @@ class PoolsListViewState extends State<PoolsListView> {
       case CheckOutResult.keepWorking:
         _keepWorking(viewModel);
       case CheckOutResult.registered:
-        await _afterCheckOut(viewModel);
+        await _afterCheckOut(
+          viewModel,
+          keepDrafts: unavailable || viewModel.isHotelUnavailable,
+        );
     }
   }
 
@@ -219,9 +249,12 @@ class PoolsListViewState extends State<PoolsListView> {
 
   /// La salida quedó registrada. Si había borradores, el piletero ya confirmó
   /// borrarlos en el aviso: recién ahora se borran.
-  Future<void> _afterCheckOut(PoolsListViewModel viewModel) async {
+  Future<void> _afterCheckOut(
+    PoolsListViewModel viewModel, {
+    required bool keepDrafts,
+  }) async {
     try {
-      await viewModel.clearAllDrafts();
+      if (!keepDrafts) await viewModel.clearAllDrafts();
     } on Object {
       // La salida ya quedó registrada. Si un borrador no se pudo borrar queda
       // en el teléfono (no se pierde nada): no se frena la vuelta al inicio.
@@ -229,13 +262,7 @@ class PoolsListViewState extends State<PoolsListView> {
 
     // Salida registrada: mostrar snackbar y volver
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Salida registrada correctamente'),
-        backgroundColor: GustaguaColors.success,
-        duration: Duration(seconds: 2),
-      ),
-    );
+    showExitRegistered(context);
     // Navegar al home
     Navigator.of(context).pop(true);
   }
@@ -290,6 +317,7 @@ class PoolsListViewState extends State<PoolsListView> {
     ThemeData theme,
     PoolsListViewModel viewModel,
   ) {
+    if (viewModel.isHotelUnavailable) return _buildUnavailable(context);
     switch (viewModel.state) {
       case PoolsState.initial:
       case PoolsState.loading:
@@ -310,6 +338,25 @@ class PoolsListViewState extends State<PoolsListView> {
       case PoolsState.loaded:
         return _buildList(context, theme, viewModel);
     }
+  }
+
+  /// El hotel se dio de baja con la visita abierta: solo queda registrar la
+  /// salida, sin piscinas ni reportes (mobile#149).
+  Widget _buildUnavailable(BuildContext context) {
+    final viewModel = context.read<PoolsListViewModel>();
+    final hasVisit = context.watch<VisitaViewModel>().hasVisitaActiva;
+    return ListView(
+      padding: const EdgeInsets.all(GustaguaSpacing.md),
+      children: [
+        const VisitaActiveCard(),
+        UnavailableHotelCard(
+          nombre: widget.cuentaNombre,
+          onRegisterExit: hasVisit
+              ? () => _showCheckOut(context, viewModel)
+              : null,
+        ),
+      ],
+    );
   }
 
   Widget _buildError(

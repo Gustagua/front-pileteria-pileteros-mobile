@@ -640,6 +640,8 @@ class ServiceLocator {
         markers: ReportMarkers(_mappingsBox),
         jobStore: () => _syncRuntime?.jobStore,
         cuentaIdOfPiscina: _catalogLocalDataSource.cuentaIdOfPiscina,
+        openVisitCuentaIds: () =>
+            _visitaStateBox.values.map((visit) => visit.cuentaId),
         logger: _logger,
       ).read(),
     );

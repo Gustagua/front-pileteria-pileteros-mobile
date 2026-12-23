@@ -100,6 +100,11 @@ class RetiredDrafts {
   /// Cambia cuando algo se da de baja o vuelve.
   Stream<void> get changes => _retention.changes;
 
+  /// Si el hotel está dado de baja: sigue en el teléfono porque algo lo nombra
+  /// (un borrador, un envío o una visita abierta), pero ya no se ofrece.
+  bool isHotelRetired(String cuentaId) =>
+      _retention.isRetired(CatalogKind.cuentas, cuentaId);
+
   /// Lo dado de baja que nombra [draft]: hotel, piscina, tareas y productos.
   List<RetiredItem> retiredIn(ReportDraftModel draft) {
     if (_retention.isEmpty) return const [];

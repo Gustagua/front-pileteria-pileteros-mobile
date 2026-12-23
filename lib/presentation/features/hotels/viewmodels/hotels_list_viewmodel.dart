@@ -6,7 +6,7 @@ import 'package:gustagua_core/gustagua_core.dart';
 import '../../../../data/services/report_draft_service.dart';
 import '../../../../domain/core/result.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
-import '../../../../infra/bootstrap/app_initialization_service.dart';
+import '../../../../infra/cache/visita_state_cache.dart';
 import '../../../../infra/sync/sync_engine.dart';
 import '../../sync/queued_reports.dart';
 import '../../sync/viewmodels/sync_status_controller.dart';
@@ -24,11 +24,17 @@ class HotelsListViewModel extends ChangeNotifier {
   HotelsListViewModel({
     required CatalogRepository catalogRepository,
     required ReportDraftService draftService,
+    required Future<void> Function() ensureCatalogs,
+    required VisitaActiva? Function() openVisit,
+    Future<void>? Function()? catalogSync,
     Stream<SyncEngineState>? catalogSyncStates,
     SyncStatusController? syncStatus,
     DateTime Function()? now,
   })  : _catalogRepository = catalogRepository,
         _draftService = draftService,
+        _ensureCatalogs = ensureCatalogs,
+        _openVisit = openVisit,
+        _catalogSync = catalogSync,
         _syncStatus = syncStatus,
         _now = now ?? DateTime.now {
     _syncStatus?.addListener(_onQueueChanged);
@@ -37,12 +43,21 @@ class HotelsListViewModel extends ChangeNotifier {
     // termina con la lista abierta (un hotel recién asignado, una baja), se
     // recarga sola.
     _catalogSyncSub = catalogSyncStates?.listen((state) {
-      if (state == SyncEngineState.idle) unawaited(_refreshFromLocal());
+      if (state == SyncEngineState.idle) unawaited(refreshFromLocal());
     });
   }
 
   final CatalogRepository _catalogRepository;
   final ReportDraftService _draftService;
+
+  /// Espera a que haya catálogo para mostrar la lista.
+  final Future<void> Function() _ensureCatalogs;
+
+  /// La bajada de catálogos que ya esté corriendo, si hay una.
+  final Future<void>? Function()? _catalogSync;
+
+  /// La visita abierta del piletero.
+  final VisitaActiva? Function() _openVisit;
 
   /// El estado de la cola de envío (SYNC-32). Sin él, el hotel no sabe si algún
   /// reporte necesita atención.
@@ -92,6 +107,19 @@ class HotelsListViewModel extends ChangeNotifier {
   /// Obtiene una cuenta por ID.
   Cuenta? getCuentaById(String id) {
     return _cuentas.where((c) => c.id == id).firstOrNull;
+  }
+
+  /// La visita abierta del piletero, si hay una.
+  VisitaActiva? get openVisit => _openVisit();
+
+  /// La visita abierta en un hotel que ya no se ofrece (borrado, desasignado o
+  /// inactivo): el hotel sigue en la lista para registrar la salida
+  /// (mobile#149). Sale de la visita guardada, así que se muestra aunque el
+  /// hotel ya no esté en el catálogo del teléfono.
+  VisitaActiva? get unavailableVisit {
+    final visit = openVisit;
+    if (visit == null || getCuentaById(visit.cuentaId) != null) return null;
+    return visit;
   }
 
   /// Cantidad de piscinas por cuenta.
@@ -174,7 +202,7 @@ class HotelsListViewModel extends ChangeNotifier {
 
     try {
       // Esperar a que los catálogos estén sincronizados
-      await appInit.ensureCatalogsForHome();
+      await _ensureCatalogs();
 
       // Cargar cuentas y piscinas en paralelo
       _setPhase('Cargando hoteles...');
@@ -220,7 +248,7 @@ class HotelsListViewModel extends ChangeNotifier {
   /// background, espera a que termine y recarga la lista desde Hive.
   /// Si los datos no cambiaron, `notifyListeners` solo es un no-op visual.
   void _scheduleBackgroundRefresh() {
-    final bgSync = appInit.catalogSyncFuture;
+    final bgSync = _catalogSync?.call();
     if (bgSync == null) return;
     // Evitar suscribirse dos veces al mismo Future.
     if (identical(bgSync, _watchedSyncFuture)) return;
@@ -229,7 +257,7 @@ class HotelsListViewModel extends ChangeNotifier {
     unawaited(bgSync.then((_) async {
       if (_disposed) return;
       if (!identical(bgSync, _watchedSyncFuture)) return;
-      await _refreshFromLocal();
+      await refreshFromLocal();
     }).catchError((Object e) {
       // El sync falló: el caché local sigue siendo válido.
       _logger.warn('Catalog sync failed', ctx: {'error': e.toString()});
@@ -237,7 +265,7 @@ class HotelsListViewModel extends ChangeNotifier {
   }
 
   /// Vuelve a leer hoteles y piscinas del caché local sin mostrar la carga.
-  Future<void> _refreshFromLocal() async {
+  Future<void> refreshFromLocal() async {
     // Mientras carga por primera vez, esa carga ya lee lo último.
     if (_disposed || _state != HotelsState.loaded) return;
     try {

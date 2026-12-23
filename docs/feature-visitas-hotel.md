@@ -6,9 +6,9 @@ Cómo registra el piletero a qué hora llegó a un hotel y a qué hora se fue, t
 
 ## Qué hace
 
-- **Entrada** (HU-M-06): «Registrar Entrada» con la hora actual (editable, siempre del día), «Confirmar Entrada». La visita se guarda en el teléfono y se encola; el servidor la ve en cuanto hay red. Si hay una visita abierta en otro hotel, la app no deja entrar a otro.
+- **Entrada** (HU-M-06): «Registrar Entrada» con la hora actual (editable, siempre del día), «Confirmar Entrada». La visita se guarda en el teléfono y se encola; el servidor la ve en cuanto hay red. Si hay una visita abierta en otro hotel, la app no deja entrar a otro; el aviso «Visita activa en otro hotel» ofrece «Registrar salida» (mobile#149): con el hotel disponible abre sus piscinas con el aviso de salida, y si ya no está disponible pide directamente la hora.
 - **Durante la visita** (HU-M-07): tarjeta «Visita en curso» (duración, «Entrada: HH:mm», «Salida pendiente») y progreso de las piscinas. Volver atrás abre la salida.
-- **Salida** (HU-M-08): «Registrar Salida» (hora editable, no anterior a la entrada ni futura). Con piscinas sin iniciar o borradores sin enviar, sale el aviso «Salida con pendientes»: nunca se borran borradores sin avisar ([`salida-con-borradores.md`](salida-con-borradores.md)).
+- **Salida** (HU-M-08): «Registrar Salida» (hora editable, no anterior a la entrada ni futura). Con piscinas sin iniciar o borradores sin enviar, sale el aviso «Salida con pendientes»: nunca se borran borradores sin avisar ([`salida-con-borradores.md`](salida-con-borradores.md)). Si el hotel se borró o se desasignó durante la visita, sigue en la lista y solo deja registrar la salida, sin borrar borradores ([`bajada-de-catalogos.md`](bajada-de-catalogos.md)).
 - El supervisor recibe un aviso de entrada y de salida (lo dispara el servidor; ver `backend-supabase`).
 - **No hay GPS**: la app no pide ubicación. La RPC acepta latitud y longitud opcionales y hoy no se envían.
 
