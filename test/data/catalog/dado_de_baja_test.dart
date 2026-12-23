@@ -102,6 +102,7 @@ void main() {
         markers: ReportMarkers(mappings),
         jobStore: () => storeAvailable ? store : null,
         cuentaIdOfPiscina: rig.local.cuentaIdOfPiscina,
+        openVisitCuentaIds: () => const [],
       ).read(),
     );
     drafts = await Hive.openBox<ReportDraftModel>('report_drafts_box');

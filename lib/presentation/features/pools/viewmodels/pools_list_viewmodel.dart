@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 
 import '../../../../data/services/report_draft_service.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
+import '../../../../infra/sync/sync_engine.dart';
 import '../../sync/queued_reports.dart';
 import '../../sync/sync_overview.dart';
 import '../../sync/viewmodels/sync_status_controller.dart';
@@ -35,13 +38,34 @@ class PoolsListViewModel extends ChangeNotifier {
     required this.cuentaId,
     SyncStatusController? syncStatus,
     DateTime Function()? now,
+    bool Function()? isHotelRetired,
+    Stream<void>? catalogChanges,
+    Stream<SyncEngineState>? catalogSyncStates,
   })  : _catalogRepository = catalogRepository,
         _draftService = draftService,
         _syncStatus = syncStatus,
-        _now = now ?? DateTime.now {
+        _now = now ?? DateTime.now,
+        _isHotelRetired = isHotelRetired {
     _syncStatus?.addListener(_onQueueChanged);
+    // La bajada de catálogos puede dar de baja el hotel con esta lista abierta
+    // (mobile#149).
+    _catalogChangesSub = catalogChanges?.listen((_) {
+      unawaited(_refreshFromLocal());
+    });
+    _catalogSyncSub = catalogSyncStates?.listen((state) {
+      if (state == SyncEngineState.idle) unawaited(_refreshFromLocal());
+    });
     loadPools();
   }
+
+  final bool Function()? _isHotelRetired;
+  StreamSubscription<void>? _catalogChangesSub;
+  StreamSubscription<SyncEngineState>? _catalogSyncSub;
+  bool _isHotelUnavailable = false;
+
+  /// El hotel ya no está disponible (borrado, desasignado o inactivo): no se
+  /// inician reportes y solo queda registrar la salida (mobile#149).
+  bool get isHotelUnavailable => _isHotelUnavailable;
 
   /// El estado de la cola de envío (SYNC-32). Sin él, la lista dice solo
   /// «Reporte completado».
@@ -57,6 +81,8 @@ class PoolsListViewModel extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _syncStatus?.removeListener(_onQueueChanged);
+    unawaited(_catalogChangesSub?.cancel());
+    unawaited(_catalogSyncSub?.cancel());
     super.dispose();
   }
 
@@ -123,6 +149,7 @@ class PoolsListViewModel extends ChangeNotifier {
   Future<void> loadPools() async {
     _state = PoolsState.loading;
     _errorMessage = null;
+    _isHotelUnavailable = _isHotelRetired?.call() ?? false;
     notifyListeners();
 
     final result = await _catalogRepository.getPiscinas();
@@ -142,6 +169,24 @@ class PoolsListViewModel extends ChangeNotifier {
       _state = PoolsState.error;
     }
 
+    notifyListeners();
+  }
+
+  /// Vuelve a mirar el hotel y sus piscinas sin mostrar la carga.
+  Future<void> _refreshFromLocal() async {
+    if (_disposed) return;
+    final unavailable = _isHotelRetired?.call() ?? false;
+    if (unavailable != _isHotelUnavailable) {
+      _isHotelUnavailable = unavailable;
+      notifyListeners();
+    }
+    // Mientras carga por primera vez, esa carga ya lee lo último.
+    if (_state != PoolsState.loaded) return;
+    final result = await _catalogRepository.getPiscinas();
+    // Si falla, quedan las que se ven.
+    if (_disposed || result.isFailure) return;
+    _piscinas = result.value.where((p) => p.cuentaId == cuentaId).toList();
+    _loadReportStates();
     notifyListeners();
   }
 

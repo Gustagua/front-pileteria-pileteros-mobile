@@ -313,7 +313,8 @@ void main() {
     test('la vista le da la cola al modelo y el conteo a la tarjeta', () {
       final view = read('lib/presentation/features/hotels/views/hotels_list_view.dart');
       expect(view, contains('syncStatus: safeSyncStatus()'));
-      expect(view, contains('needsAttentionCount: viewModel.needsAttentionCountByCuenta('));
+      final screen = read('lib/presentation/features/hotels/views/hotels_list_screen.dart');
+      expect(screen, contains('needsAttentionCount: viewModel.needsAttentionCountByCuenta('));
     });
 
     test('el modelo se repinta con la cola y la suelta al cerrarse', () {

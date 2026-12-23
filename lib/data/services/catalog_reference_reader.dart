@@ -1,6 +1,7 @@
 // Qué pileta, hotel, tarea y producto nombran hoy un borrador o un envío sin
-// confirmar (mobile#146). Mira los de **todos** los usuarios del teléfono: lo
-// de uno no se borra porque haya entrado otro.
+// confirmar (mobile#146), y qué hotel tiene una visita abierta (mobile#149).
+// Mira los de **todos** los usuarios del teléfono: lo de uno no se borra porque
+// haya entrado otro.
 
 import 'package:gustagua_core/gustagua_core.dart' show LoggerPort, NullLogger;
 import 'package:hive_ce/hive.dart';
@@ -33,8 +34,10 @@ final class CatalogReferenceReader {
     required ReportMarkers markers,
     required JobStore? Function() jobStore,
     required String? Function(String piscinaId) cuentaIdOfPiscina,
+    required Iterable<String> Function() openVisitCuentaIds,
     LoggerPort logger = const NullLogger(),
   }) : _draftsBox = draftsBox,
+       _openVisitCuentaIds = openVisitCuentaIds,
        _markers = markers,
        _jobStore = jobStore,
        _cuentaIdOfPiscina = cuentaIdOfPiscina,
@@ -44,6 +47,9 @@ final class CatalogReferenceReader {
   final ReportMarkers _markers;
   final JobStore? Function() _jobStore;
   final String? Function(String piscinaId) _cuentaIdOfPiscina;
+
+  /// Los hoteles con una visita abierta: hasta registrar la salida no se borran.
+  final Iterable<String> Function() _openVisitCuentaIds;
   final LoggerPort _logger;
 
   /// `null` si no se pudo leer todo (sin almacén de envíos o una lectura que
@@ -73,6 +79,8 @@ final class CatalogReferenceReader {
         tareas.addAll(refs.tareas);
         items.addAll(refs.items);
       }
+
+      cuentas.addAll(_openVisitCuentaIds());
 
       // Una pileta nombrada nombra también a su hotel.
       for (final id in piscinas) {

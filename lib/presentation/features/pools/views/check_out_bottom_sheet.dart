@@ -17,6 +17,17 @@ enum CheckOutResult {
   cancelled,
 }
 
+/// El aviso de que la salida quedó registrada.
+void showExitRegistered(BuildContext context) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text('Salida registrada correctamente'),
+      backgroundColor: GustaguaColors.success,
+      duration: Duration(seconds: 2),
+    ),
+  );
+}
+
 /// Paso del bottom sheet.
 enum _CheckOutStep { pending, confirmDelete, form }
 
@@ -42,9 +53,11 @@ class CheckOutBottomSheet extends StatefulWidget {
   final int completedCount;
   final int totalPools;
 
-  /// Muestra el bottom sheet y dice cómo terminó.
+  /// Muestra el bottom sheet y dice cómo terminó. Sin [visitaViewModel] se usa
+  /// el que provee [context].
   static Future<CheckOutResult> show(
     BuildContext context, {
+    VisitaViewModel? visitaViewModel,
     required String cuentaNombre,
     required int pendingPools,
     required int draftsCount,
@@ -63,7 +76,7 @@ class CheckOutBottomSheet extends StatefulWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => ChangeNotifierProvider.value(
-        value: context.read<VisitaViewModel>(),
+        value: visitaViewModel ?? context.read<VisitaViewModel>(),
         child: CheckOutBottomSheet(
           cuentaNombre: cuentaNombre,
           pendingPools: pendingPools,
@@ -250,21 +263,24 @@ class _CheckOutBottomSheetState extends State<CheckOutBottomSheet> {
           ),
         const SizedBox(height: GustaguaSpacing.lg),
 
-        // Resumen de trabajo
-        Container(
-          padding: const EdgeInsets.all(GustaguaSpacing.md),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
+        // Resumen de trabajo (no hay qué resumir sin piscinas: el hotel de la
+        // visita ya no está disponible, mobile#149).
+        if (widget.totalPools > 0) ...[
+          Container(
+            padding: const EdgeInsets.all(GustaguaSpacing.md),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: CheckOutStatusRow(
+              icon: Icons.check_circle,
+              color: GustaguaColors.success,
+              label: 'Reportes completados',
+              value: '${widget.completedCount}/${widget.totalPools}',
+            ),
           ),
-          child: CheckOutStatusRow(
-            icon: Icons.check_circle,
-            color: GustaguaColors.success,
-            label: 'Reportes completados',
-            value: '${widget.completedCount}/${widget.totalPools}',
-          ),
-        ),
-        const SizedBox(height: GustaguaSpacing.md),
+          const SizedBox(height: GustaguaSpacing.md),
+        ],
 
         // Selector de hora de salida
         _buildTimePicker(context, theme, isProcesando),
