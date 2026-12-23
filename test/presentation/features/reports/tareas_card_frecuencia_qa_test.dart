@@ -16,7 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/domain/services/task_scheduling_service.dart';
+import 'package:gpg/presentation/features/reports/viewmodels/task_schedule_presenter.dart';
 import 'package:gpg/presentation/features/reports/viewmodels/report_form_viewmodel.dart';
 import 'package:gpg/presentation/features/reports/views/widgets/task_schedule_line.dart';
 import 'package:gpg/presentation/features/reports/views/widgets/tareas_card.dart';
@@ -73,7 +73,7 @@ _FakeViewModel _vm({
   when(() => vm.tareasHoy).thenReturn(hoy);
   when(() => vm.tareasOpcionales).thenReturn(opcionales);
   when(() => vm.tareasCompletadasHoy).thenReturn(completadasHoy);
-  when(() => vm.schedulingService).thenReturn(TaskSchedulingService());
+  when(() => vm.schedulePresenter).thenReturn(const TaskSchedulePresenter());
   when(
     () => vm.getTareaById(any()),
   ).thenAnswer((i) => catalogo[i.positionalArguments.first as int]);
@@ -287,7 +287,7 @@ void main() {
     test(
       'QA #54: días de la semana repetidos no se repiten en el texto',
       () {
-        final texto = TaskSchedulingService().describeFrequency(
+        final texto = const TaskSchedulePresenter().describeFrequency(
           _tp(1, tipo: TipoFrecuencia.semanal, dias: [1, 1, 3]),
         );
         expect(texto, 'Semanal (Lun-Mié)');
@@ -297,7 +297,7 @@ void main() {
     );
 
     test('semanal sin días y mensual sin día: solo el tipo', () {
-      final s = TaskSchedulingService();
+      const s = TaskSchedulePresenter();
       expect(
         s.describeFrequency(_tp(1, tipo: TipoFrecuencia.semanal)),
         'Semanal',

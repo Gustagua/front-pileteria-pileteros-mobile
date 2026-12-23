@@ -41,7 +41,7 @@ enum PhotoUploadState {
 
 /// [ReporteImagen] con el ciclo de archivo y el estado del envío.
 ///
-/// `gustagua_core` v0.0.1 todavía no trae `estado_archivo`, `estado_foto` ni
+/// `gustagua_core` todavía no trae `estado_archivo`, `estado_foto` ni
 /// `foto_id`: viven acá hasta que la lib los incorpore (subir tag y `ref`). Las
 /// fotos que vienen de otra fuente (borradores y cola local) son
 /// [ReporteImagen] simples y cuentan como activas.

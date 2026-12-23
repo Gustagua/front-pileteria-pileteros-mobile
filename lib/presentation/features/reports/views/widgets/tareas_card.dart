@@ -152,11 +152,11 @@ class _TareaItem extends StatelessWidget {
     final tarea = viewModel.getTareaById(tareaPiscina.tareaId);
     final descripcion = tarea?.descripcion?.trim();
     final nombreTarea = tarea?.nombre ?? 'Tarea #${tareaPiscina.tareaId}';
-    final schedulingInfo = viewModel.schedulingService.getProximaFechaDisplay(
+    final schedulingInfo = viewModel.schedulePresenter.describeDueDate(
       tareaPiscina,
       DateTime.now(),
     );
-    final frequencyInfo = viewModel.schedulingService.describeFrequency(
+    final frequencyInfo = viewModel.schedulePresenter.describeFrequency(
       tareaPiscina,
     );
 

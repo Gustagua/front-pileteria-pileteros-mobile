@@ -3,7 +3,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gpg/domain/services/task_scheduling_service.dart';
+import 'package:gpg/presentation/features/reports/viewmodels/task_schedule_presenter.dart';
 import 'package:gpg/presentation/features/reports/viewmodels/report_form_viewmodel.dart';
 import 'package:gpg/presentation/features/reports/views/widgets/task_schedule_line.dart';
 import 'package:gpg/presentation/features/reports/views/widgets/tareas_card.dart';
@@ -38,7 +38,7 @@ TareaPiscina _tp(
 
 /// Un view model cuyas listas salen de agrupar las tareas con el servicio real.
 _FakeViewModel _vm(List<TareaPiscina> tareas, Map<int, Tarea> catalogo) {
-  final service = TaskSchedulingService();
+  const service = TaskSchedulePresenter();
   final grupos = service.groupByClassification(tareas, DateTime.now());
   final vm = _FakeViewModel();
   when(
@@ -51,7 +51,7 @@ _FakeViewModel _vm(List<TareaPiscina> tareas, Map<int, Tarea> catalogo) {
     ...grupos[TaskClassification.optional]!,
   ]);
   when(() => vm.tareasCompletadasHoy).thenReturn(const []);
-  when(() => vm.schedulingService).thenReturn(service);
+  when(() => vm.schedulePresenter).thenReturn(service);
   when(
     () => vm.getTareaById(any()),
   ).thenAnswer((i) => catalogo[i.positionalArguments.first as int]);

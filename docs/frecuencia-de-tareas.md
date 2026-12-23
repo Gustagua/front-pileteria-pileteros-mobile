@@ -16,7 +16,7 @@ cuándo toca y cómo se repite (`TaskScheduleLine`):
 La línea sale en los tres grupos (atrasadas, de hoy y opcionales). Una tarea sin
 frecuencia (`tipo_frecuencia` nulo) no lleva línea.
 
-Textos de la frecuencia (`TaskSchedulingService.describeFrequency`), uno por
+Textos de la frecuencia (`TaskSchedulePresenter.describeFrequency`), uno por
 valor de `tipo_frecuencia`:
 
 | `tipo_frecuencia` | Texto |
@@ -35,12 +35,16 @@ El estado (atrasada, realizada hoy) se marca con el tinte y el borde de la fila;
 
 ## Cuándo vence una tarea y cuántos días de atraso lleva (#91)
 
+El cálculo está en `TaskSchedule` (`gustagua_core`), la única fuente en Dart, compartida con el panel
+de supervisores (#75). La app no calcula frecuencias: `TaskSchedulePresenter`
+(`lib/presentation/features/reports/viewmodels/`) solo agrupa, ordena y arma los textos.
+
 La app cuenta el atraso igual que el servidor (`pileteria.get_tareas_atrasadas()`,
 backend-supabase#82), para que el número que ve el piletero sea el mismo que usa
 el servidor para avisar. Decisión de Cristian (21/12/2026): «Días desde que venció».
 
 Una tarea **vence** el día `última ejecución + período` y los días de atraso son
-`hoy − ese día` (`TaskSchedulingService.getDueDate` y `getDaysOverdue`):
+`hoy − ese día` (`TaskSchedule.dueDate` y `daysOverdueOn`):
 
 | `tipo_frecuencia` | Vence el día… |
 |---|---|
@@ -58,12 +62,13 @@ Una tarea **vence** el día `última ejecución + período` y los días de atras
   8 días lleva 1; una diaria hecha ayer, 0, y anteayer, 1. Las reglas de escalamiento del servidor
   (1-2, 3-6, 7+) cuentan esos días reales.
 - Los días de la semana y del mes de la tarea (`dias_semana`, `dia_del_mes`) se muestran en la
-  frecuencia pero **no** mueven el vencimiento.
+  frecuencia pero **no** mueven el vencimiento: «Hoy», «Mañana» y «En N días» (hasta 7; más lejos,
+  sin texto) cuentan hasta el día en que vence, aunque ese día no sea uno de los elegidos.
 - Una tarea sin frecuencia o inactiva lleva 0 días de atraso y no figura como atrasada.
 - Una tarea programada y activa que **nunca se hizo** (sin `ultima_ejecucion`) está **atrasada** (#129,
   decisión del orquestador 22/12/2026, por coherencia con el servidor y el dashboard de supervisores):
   va en «Atrasadas», primera del grupo, y su línea dice `Nunca realizada · Semanal`, sin «N días» ni el
-  999 del servidor (`getDaysOverdue` devuelve 0 y no se muestra; ver `TaskSchedulingService.isNeverDone`).
+  999 del servidor (ver `TaskOverdue.isNeverDone`).
 
 ## De dónde salen los datos
 

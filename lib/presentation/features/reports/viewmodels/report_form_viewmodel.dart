@@ -10,10 +10,10 @@ import '../../../../domain/entities/photo_item.dart';
 import '../../../../domain/repositories/catalog_repository.dart';
 import '../../../../domain/repositories/report_repository.dart';
 import '../../../../domain/services/photo_capture_service.dart';
-import '../../../../domain/services/task_scheduling_service.dart';
 import '../../../../infra/bootstrap/app_initialization_service.dart';
 import 'report_form_catalog_loader.dart';
 import 'report_form_values.dart';
+import 'task_schedule_presenter.dart';
 
 /// Estado del formulario de reporte.
 enum ReportFormState {
@@ -53,10 +53,11 @@ class ReportFormViewModel extends ChangeNotifier {
   final ReportDraftService _draftService;
   final PhotoCaptureService _photoCaptureService = PhotoCaptureService();
   final ConsoleLogger _logger = ConsoleLogger(tag: 'ReportFormVM');
-  final TaskSchedulingService _schedulingService = TaskSchedulingService();
+  final TaskSchedulePresenter _schedulePresenter =
+      const TaskSchedulePresenter();
   late final ReportFormCatalogLoader _catalogLoader = ReportFormCatalogLoader(
     catalogRepository: _catalogRepository,
-    schedulingService: _schedulingService,
+    schedulePresenter: _schedulePresenter,
   );
 
   final String piscinaId;
@@ -135,7 +136,7 @@ class ReportFormViewModel extends ChangeNotifier {
   bool get tieneTareasAtrasadas => tareasAtrasadas.isNotEmpty;
 
   /// Servicio de scheduling para obtener info de fechas.
-  TaskSchedulingService get schedulingService => _schedulingService;
+  TaskSchedulePresenter get schedulePresenter => _schedulePresenter;
 
   /// Productos disponibles.
   List<Item> get productos => _productos;

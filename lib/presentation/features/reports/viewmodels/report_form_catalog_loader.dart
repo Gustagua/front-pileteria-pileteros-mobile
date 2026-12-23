@@ -1,7 +1,7 @@
 import 'package:gustagua_core/gustagua_core.dart';
 
 import '../../../../domain/repositories/catalog_repository.dart';
-import '../../../../domain/services/task_scheduling_service.dart';
+import 'task_schedule_presenter.dart';
 
 /// El formulario no puede abrirse: lo que falta o lo que impide continuar.
 ///
@@ -57,12 +57,12 @@ class ReportFormCatalogs {
 class ReportFormCatalogLoader {
   ReportFormCatalogLoader({
     required CatalogRepository catalogRepository,
-    required TaskSchedulingService schedulingService,
+    required TaskSchedulePresenter schedulePresenter,
   }) : _catalogRepository = catalogRepository,
-       _schedulingService = schedulingService;
+       _schedulePresenter = schedulePresenter;
 
   final CatalogRepository _catalogRepository;
-  final TaskSchedulingService _schedulingService;
+  final TaskSchedulePresenter _schedulePresenter;
 
   /// Carga los catálogos. [onPhase] avisa la etapa en curso para mostrarla.
   ///
@@ -114,7 +114,7 @@ class ReportFormCatalogLoader {
         ? tareasResult.value
         : <TareaPiscina>[];
     final tareasAgrupadas = tareasResult.isSuccess
-        ? _schedulingService.groupByClassification(
+        ? _schedulePresenter.groupByClassification(
             tareas,
             now ?? DateTime.now(),
           )
