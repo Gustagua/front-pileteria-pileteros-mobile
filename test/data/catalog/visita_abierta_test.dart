@@ -112,6 +112,16 @@ void main() {
         expect(await rig.local.getCuentaById('c1'), isNotNull);
       });
 
+      test('«Bajar todo» tampoco lo borra con la visita abierta', () async {
+        await openVisit();
+
+        change();
+        expect((await rig.repository.forceResync()).isSuccess, isTrue);
+
+        expect(await rig.hoteles(), ['c2']);
+        expect((await rig.local.getCuentaById('c1'))?.nombre, 'Hotel Sol');
+      });
+
       test('cerrada la visita y confirmado el envío, se borra', () async {
         await openVisit();
         change();
