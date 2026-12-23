@@ -1,5 +1,5 @@
 import 'package:gustagua_core/gustagua_core.dart'
-    show TareaPiscina, TaskSchedule, TipoFrecuencia;
+    show TareaPiscina, TaskSchedule, TipoFrecuencia, argentinaDay;
 
 /// Clasificación de una tarea según cuándo toca.
 enum TaskClassification {
@@ -25,29 +25,36 @@ enum TaskClassification {
 /// No calcula vencimientos ni atrasos: eso es de [TaskSchedule]
 /// (`gustagua_core`), la única fuente en Dart. El día que se muestra es el
 /// del vencimiento (`TaskSchedule.dueDate`).
+///
+/// «Hoy» y la última ejecución son **días de Argentina** ([argentinaDay],
+/// decisión de Cristian del 22/12/2026), esté el teléfono en la zona que esté:
+/// la app dice el mismo número que los avisos del servidor. Los métodos reciben
+/// el instante de ahora (`DateTime.now()`) y lo pasan a ese día acá adentro.
 class TaskSchedulePresenter {
   const TaskSchedulePresenter();
 
-  /// Clasifica una tarea según cuándo toca el día [now].
+  /// Clasifica una tarea según cuándo toca en el instante [now].
   TaskClassification classify(TareaPiscina tarea, DateTime now) {
     // Sin programación o inactiva: opcional.
     if (!tarea.tieneProgramacion || !tarea.activo) {
       return TaskClassification.optional;
     }
 
+    final today = argentinaDay(now);
     final lastExecution = tarea.ultimaEjecucion;
-    if (lastExecution != null && _daysBetween(lastExecution, now) == 0) {
+    if (lastExecution != null &&
+        _daysBetween(argentinaDay(lastExecution), today) == 0) {
       return TaskClassification.completedToday;
     }
 
     final schedule = TaskSchedule.fromTareaPiscina(tarea);
     // Incluye la que nunca se hizo.
-    if (schedule.isOverdueOn(now)) return TaskClassification.overdue;
+    if (schedule.isOverdueOn(today)) return TaskClassification.overdue;
 
     final dueDate = schedule.dueDate;
     if (dueDate == null) return TaskClassification.optional;
 
-    final days = _daysBetween(now, dueDate);
+    final days = _daysBetween(today, dueDate);
     if (days <= 0) return TaskClassification.today;
     // Próximos 7 días = upcoming, después = optional
     return days <= 7
@@ -66,11 +73,12 @@ class TaskSchedulePresenter {
   /// - null si no tiene programación
   String? describeDueDate(TareaPiscina tarea, DateTime now) {
     final schedule = TaskSchedule.fromTareaPiscina(tarea);
+    final today = argentinaDay(now);
 
     switch (classify(tarea, now)) {
       case TaskClassification.overdue:
-        if (schedule.overdueOn(now)!.isNeverDone) return 'Nunca realizada';
-        final days = schedule.daysOverdueOn(now);
+        if (schedule.overdueOn(today)!.isNeverDone) return 'Nunca realizada';
+        final days = schedule.daysOverdueOn(today);
         return days == 1 ? 'Atrasada 1 día' : 'Atrasada $days días';
 
       case TaskClassification.today:
@@ -80,7 +88,7 @@ class TaskSchedulePresenter {
         return '✓ Realizada hoy';
 
       case TaskClassification.upcoming:
-        final days = _daysBetween(now, schedule.dueDate!);
+        final days = _daysBetween(today, schedule.dueDate!);
         return days == 1 ? 'Mañana' : 'En $days días';
 
       case TaskClassification.optional:
@@ -95,6 +103,7 @@ class TaskSchedulePresenter {
     List<TareaPiscina> tareas,
     DateTime now,
   ) {
+    final today = argentinaDay(now);
     final groups = <TaskClassification, List<TareaPiscina>>{
       for (final classification in TaskClassification.values)
         classification: [],
@@ -113,8 +122,8 @@ class TaskSchedulePresenter {
 
         if (entry.key != TaskClassification.overdue) return 0;
 
-        final overdueA = TaskSchedule.fromTareaPiscina(a).overdueOn(now)!;
-        final overdueB = TaskSchedule.fromTareaPiscina(b).overdueOn(now)!;
+        final overdueA = TaskSchedule.fromTareaPiscina(a).overdueOn(today)!;
+        final overdueB = TaskSchedule.fromTareaPiscina(b).overdueOn(today)!;
         if (overdueA.isNeverDone != overdueB.isNeverDone) {
           return overdueA.isNeverDone ? -1 : 1;
         }

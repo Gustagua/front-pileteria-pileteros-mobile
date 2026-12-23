@@ -588,20 +588,20 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "v0.3.0"
-      resolved-ref: ae8ee703a792b09cba0c05a35ccac74a157ed0ab
+      ref: "v0.4.0"
+      resolved-ref: "60932a4d27159a48fe4ae28eab5573f87ed3bcb6"
       url: "https://github.com/Gustagua/lib-core.git"
     source: git
-    version: "0.3.0"
+    version: "0.4.0"
   gustagua_ui:
     dependency: "direct main"
     description:
       path: "."
-      ref: "v0.2.0"
-      resolved-ref: cb22e423c980993de55e7b56b28ea41834dbcd4c
+      ref: "v0.3.0"
+      resolved-ref: "4edea7cb476638c5a29e0ec321569105772710ff"
       url: "https://github.com/Gustagua/lib-ui.git"
     source: git
-    version: "0.2.0"
+    version: "0.3.0"
   hive_ce:
     dependency: "direct main"
     description:

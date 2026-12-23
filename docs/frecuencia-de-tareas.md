@@ -56,6 +56,9 @@ Una tarea **vence** el día `última ejecución + período` y los días de atras
 | `mensual` | + 1 mes |
 | `cada_x_meses` | + `intervalo` meses |
 
+- «Hoy» y la última ejecución son **días de Argentina** (`argentinaDay` de `gustagua_core`; decisión de
+  Cristian del 22/12/2026), esté el teléfono en la zona que esté: la app, la web y los avisos del
+  servidor dicen el mismo número. Una tarea hecha a las 21:30 cuenta en ese día, no en el siguiente.
 - Se cuenta por día de calendario: la hora de la última ejecución no entra. Con meses, si el mes de
   llegada no tiene ese día, vence el último (31/1 + 1 mes = 28 o 29/2), como Postgres.
 - Está atrasada desde 1 día de atraso: con 0 vence hoy y se muestra como «Hoy». Una semanal hecha hace
