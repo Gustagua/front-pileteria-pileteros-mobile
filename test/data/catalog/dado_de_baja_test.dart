@@ -157,8 +157,8 @@ void main() {
     expect((await rig.local.getCuentaById('c1'))?.nombre, 'Hotel Sol');
     expect(await rig.local.hasMinimalCatalog(), isFalse);
     expect(retired.retiredIn(_draft()).map(retiredMessage), [
-      'Este hotel ya no está en el sistema: Hotel Sol',
-      'Esta piscina ya no está en el sistema: Piscina 7',
+      'Este hotel ya no está disponible: Hotel Sol',
+      'Esta piscina ya no está disponible: Piscina 7',
       'Esta tarea ya no está en el sistema: Cepillado',
       'Este producto ya no está en el sistema: Cloro',
     ]);
@@ -192,8 +192,7 @@ void main() {
     final job = (await store.get('r1'))!;
     expect(
       retiredSyncReason('pileta_no_asignada', retired.retiredInJob(job)),
-      'Este hotel ya no está en el sistema: Hotel Sol\n'
-      'Esta piscina ya no está en el sistema: Piscina 7',
+      contains('ya no está asignada a tu usuario'),
     );
     expect(
       retiredSyncReason('producto_inexistente', retired.retiredInJob(job)),

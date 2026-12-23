@@ -103,6 +103,16 @@ class _RetiredDraftViewState extends State<RetiredDraftView> {
     );
   }
 
+  /// Debajo del título: el nombre y, de una pileta o un hotel, qué hacer.
+  Widget? _noticeDetail(RetiredItem item, TextStyle style) {
+    final lines = [item.name, retiredBody(item.kind)].nonNulls;
+    if (lines.isEmpty) return null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [for (final line in lines) Text(line, style: style)],
+    );
+  }
+
   Widget _message(String text) => Center(
     child: Padding(
       padding: const EdgeInsets.all(24),
@@ -145,14 +155,10 @@ class _RetiredDraftViewState extends State<RetiredDraftView> {
                 retiredTitle(item.kind),
                 style: TextStyle(color: theme.colorScheme.onErrorContainer),
               ),
-              subtitle: item.name == null
-                  ? null
-                  : Text(
-                      item.name!,
-                      style: TextStyle(
-                        color: theme.colorScheme.onErrorContainer,
-                      ),
-                    ),
+              subtitle: _noticeDetail(
+                item,
+                TextStyle(color: theme.colorScheme.onErrorContainer),
+              ),
             ),
           ),
         section('Datos', [

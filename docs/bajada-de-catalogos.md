@@ -47,5 +47,7 @@ Lo que el servidor saca (un borrado, una baja o un hotel que deja de estar asign
 - **Quién nombra**: los borradores con datos (de todos los usuarios del teléfono) cuyo reporte no está confirmado ni descartado, y los trabajos de la cola que no están `done` (`CatalogReferenceReader`). Una pileta nombrada nombra también a su hotel. Si no se puede leer, no se borra nada.
 - **No se ofrece para trabajo nuevo**: las listas de hoteles, piletas, tareas y productos lo dejan afuera.
 - **Borrador**: se abre desde el aviso de arriba de la lista de hoteles (o desde la pileta, si sigue en la lista) con sus datos, sin editarlos, y con «Exportar» y «Descartar» (con confirmación). Los borradores que una salida descarta juntos no incluyen a estos.
-- **Envío rechazado**: «Sincronización» muestra el mismo motivo, con «Exportar» y «Descartar» (sin «Reintentar»).
+- **Textos**: de una pileta o un hotel el teléfono no distingue un borrado de una desasignación, así que dice «ya no está disponible»; de una tarea o un producto, «ya no está en el sistema».
+- **Envío rechazado**: «Sincronización» muestra el mismo motivo, con «Exportar» y «Descartar» (sin «Reintentar»). Si el servidor dice el motivo exacto (`pileta_no_asignada`, `hotel_no_asignado`), se muestra ese.
+- **Cuenta desactivada** (`cuenta_desactivada`, backend-supabase#103): el envío queda inválido, con su aviso, y lo cargado sigue en el teléfono.
 - **Cuándo se borra**: cuando ya nada lo nombra (al descartar el borrador, o en el ciclo siguiente: `CatalogReleaseTask`). Si el servidor lo vuelve a mandar, se saca la marca.

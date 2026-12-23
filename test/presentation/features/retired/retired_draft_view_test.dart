@@ -114,7 +114,15 @@ void main() {
   testWidgets('muestra cada aviso con su nombre y los datos', (tester) async {
     await _phone(tester, view(_Drafts()));
 
-    expect(find.text('Esta piscina ya no está en el sistema'), findsOneWidget);
+    expect(find.text('Esta piscina ya no está disponible'), findsOneWidget);
+    expect(
+      find.text(
+        'Se borró del sistema o ya no está asignada a tu usuario. Podés '
+        'exportar lo que cargaste o descartarlo. Si no lo esperabas, avisá a '
+        'tu supervisor.',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Este producto ya no está en el sistema'), findsOneWidget);
     expect(find.text('Piscina del parque'), findsOneWidget);
     for (final line in ['Hotel: Hotel Sol', 'pH: 7.4', 'Cepillado']) {
@@ -229,6 +237,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('si el servidor dice el motivo exacto, se muestra ese', () {
+    expect(
+      retiredSyncReason('pileta_no_asignada', _retired),
+      syncErrorText('pileta_no_asignada', isInvalid: true),
+    );
+    // Sin nada dado de baja no cambia nada.
+    expect(retiredSyncReason('pileta_no_asignada', const []), isNull);
+  });
+
+  test('la cuenta desactivada tiene su aviso', () {
+    expect(
+      syncErrorText('cuenta_desactivada', isInvalid: true),
+      'Tu cuenta está desactivada, así que no se puede enviar. Lo que '
+      'cargaste sigue en este teléfono. Avisá a tu supervisor.',
+    );
+  });
+
   testWidgets('el envío rechazado dice el motivo y deja dos acciones', (
     tester,
   ) async {
@@ -243,7 +268,7 @@ void main() {
       ),
     );
     final job = (await store.get('r1'))!;
-    final reason = retiredSyncReason('pileta_no_asignada', _retired)!;
+    final reason = retiredSyncReason('producto_inexistente', _retired)!;
 
     await _phone(
       tester,
@@ -261,9 +286,7 @@ void main() {
     );
 
     expect(
-      find.text(
-        'Esta piscina ya no está en el sistema: Piscina del parque',
-      ),
+      find.text('Este producto ya no está en el sistema: Cloro'),
       findsOneWidget,
     );
     expect(find.text(kSyncExport), findsOneWidget);

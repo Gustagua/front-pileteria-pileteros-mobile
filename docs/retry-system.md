@@ -64,7 +64,7 @@ Para reportes, productos y visitas (`SupabaseJobTransport`; todas las llamadas c
 | Qué llega | Clase | Código que se guarda |
 |---|---|---|
 | Respuesta correcta con el id del servidor; `ya_estaba` si se repitió | Hecho | |
-| `message` = `pileta_no_asignada`, `producto_inexistente`, `tarea_inexistente`, `dato_repetido`, `valor_fuera_de_rango`, `hotel_no_asignado` | Inválido | el mismo |
+| `message` = `pileta_no_asignada`, `producto_inexistente`, `tarea_inexistente`, `dato_repetido`, `valor_fuera_de_rango`, `hotel_no_asignado`, `cuenta_desactivada` | Inválido | el mismo |
 | `message` = `entrada_pendiente` (la salida de una visita cuya entrada no llegó) | Reintentar | el mismo |
 | `message` = `sin_sesion`, HTTP 401, `PGRST301`, `PGRST303` | Sin sesión | |
 | HTTP 429 | Frenar | |
@@ -77,7 +77,7 @@ Para reportes, productos y visitas (`SupabaseJobTransport`; todas las llamadas c
 | Cualquier otro código | Reintentar | el que sea |
 | Respuesta correcta pero sin el id esperado | Reintentar | `respuesta_invalida` |
 
-`add_product_to_report` conserva su forma (HTTP 200 con `success:false` y el código en `error`): `EXPIRED`, `NOT_OWNER`, `REPORT_NOT_FOUND` e `INVALID_ITEM` son inválido; `NOT_AUTHENTICATED` es sin sesión; `INTERNAL_ERROR` y cualquier otro, reintentar. `idempotent: true` cuenta como «ya estaba».
+`add_product_to_report` conserva su forma (HTTP 200 con `success:false` y el código en `error`): `EXPIRED`, `NOT_OWNER`, `REPORT_NOT_FOUND`, `INVALID_ITEM` y `cuenta_desactivada` son inválido; `NOT_AUTHENTICATED` es sin sesión; `INTERNAL_ERROR` y cualquier otro, reintentar. `idempotent: true` cuenta como «ya estaba».
 
 ### 4.2 Fotos (`sign_upload_failure_classifier.dart`)
 
@@ -88,7 +88,7 @@ Para `sign-upload` v3 y el `PUT` (el detalle de los tres pasos está en [`subido
 | `ya_subida` al firmar; `subida` o `vinculada` al confirmar | Hecho (con «ya estaba» en el primer caso, aunque el archivo ya no exista) |
 | `sin_sesion` o HTTP 401 | Sin sesión |
 | `limite` o HTTP 429 (con `retry_after`) | Frenar |
-| `tipo_no_permitido`, `valor_fuera_de_rango`, `dato_repetido`, `foto_descartada` | Inválido |
+| `tipo_no_permitido`, `valor_fuera_de_rango`, `dato_repetido`, `foto_descartada`, `cuenta_desactivada` | Inválido |
 | `tamano_no_coincide` (la primera vez) | Reintentar: se vuelve a medir el archivo y se declara de nuevo |
 | `tamano_no_coincide` si el último error del trabajo ya era ese | Inválido |
 | `no_encontrada` (al confirmar) | Reintentar desde «firmar» |

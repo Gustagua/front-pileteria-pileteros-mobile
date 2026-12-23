@@ -30,6 +30,7 @@ const Set<String> invalidContractCodes = {
   'dato_repetido',
   'valor_fuera_de_rango',
   'hotel_no_asignado',
+  'cuenta_desactivada',
 };
 
 /// Códigos del contrato cuya clase es «reintentar»: dependen de algo que
@@ -44,6 +45,7 @@ const Set<String> invalidProductCodes = {
   'NOT_OWNER',
   'EXPIRED',
   'INVALID_ITEM',
+  'cuenta_desactivada',
 };
 
 /// SQLSTATE de conflictos pasajeros de la base: serialización, interbloqueo,
