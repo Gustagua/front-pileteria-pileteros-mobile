@@ -51,6 +51,20 @@ enum ConfirmedState {
   final String wireName;
 }
 
+/// Qué contestó el servidor a un pedido «reemplazar».
+enum ReplaceState {
+  /// La nueva ocupa el lugar de la vieja: la vieja ya no se espera.
+  replaced('reemplazada'),
+
+  /// La vieja ya había llegado a su reporte: no se tocó nada, tampoco se
+  /// declaró la nueva.
+  linked('vinculada');
+
+  const ReplaceState(this.wireName);
+
+  final String wireName;
+}
+
 /// `sign-upload` respondió con un error (o con algo que no se entiende).
 ///
 /// Se clasifica por [code] y, si el cuerpo no lo trae, por [status]; nunca por
@@ -83,7 +97,7 @@ final class SignUploadException implements Exception {
   String toString() => 'SignUploadException($status ${code ?? '-'})';
 }
 
-/// Los dos pedidos de `sign-upload` que usa el subidor.
+/// Los pedidos de `sign-upload` que usa la app.
 ///
 /// Las dos implementaciones son idempotentes del lado del servidor: pedir
 /// dos veces lo mismo da la misma clave y el mismo resultado. Las fallas llegan
@@ -106,6 +120,15 @@ abstract interface class SignUploadApi {
   /// haya firmado) y el reporte pasa a mostrar «1 foto no se pudo enviar». Es
   /// idempotente; una foto ya vinculada no se descarta.
   Future<void> discard({required String photoId});
+
+  /// `accion: "reemplazar"`. La foto [newPhotoId] toma el lugar de [photoId] en
+  /// el reporte [reportLocalId], sin constancia. Es idempotente y sirve en
+  /// cualquier orden respecto de la subida y de la llegada del reporte.
+  Future<ReplaceState> replace({
+    required String photoId,
+    required String newPhotoId,
+    required String reportLocalId,
+  });
 }
 
 /// Hace la llamada HTTP a la Edge Function y devuelve su cuerpo. Es lo único
@@ -216,6 +239,26 @@ final class SupabaseSignUploadApi implements SignUploadApi {
     if (body['estado'] is! String) {
       throw const SignUploadException(status: 200, code: 'respuesta_invalida');
     }
+  }
+
+  @override
+  Future<ReplaceState> replace({
+    required String photoId,
+    required String newPhotoId,
+    required String reportLocalId,
+  }) async {
+    final body = _asMap(
+      await _invoke(functionName, {
+        'accion': 'reemplazar',
+        'foto_id': photoId,
+        'foto_id_nueva': newPhotoId,
+        'reporte_local_id': reportLocalId,
+      }),
+    );
+    for (final state in ReplaceState.values) {
+      if (body['estado'] == state.wireName) return state;
+    }
+    throw const SignUploadException(status: 200, code: 'respuesta_invalida');
   }
 
   static Map<Object?, Object?> _asMap(Object? data) {

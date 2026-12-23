@@ -12,10 +12,12 @@
 //   después sale de la cola; si el servidor no se entera, la foto se queda
 //   donde está y se avisa (nunca se pierde en silencio).
 // - «Exportar»: el archivo para soporte ([SyncJobExporter]).
-// - «Sacar de nuevo» (decisión del orquestador, 20/12/2026, P3): la foto nueva
-//   es otro trabajo de foto del mismo reporte y reemplaza a la vieja. La vieja
-//   se descarta **sin constancia** (la foto sí se sacó): sale de la cola sin
-//   avisarle al servidor.
+// - «Sacar de nuevo» (decisión del orquestador, 20/12/2026, P3, y de Cristian,
+//   22/12/2026, «El servidor reemplaza», mobile#147): la foto nueva es otro
+//   trabajo de foto del mismo reporte y reemplaza a la vieja. La vieja sale de
+//   la cola **sin constancia** (la foto sí se sacó); el trabajo nuevo anota a
+//   quién reemplaza y el subidor se lo avisa al servidor. El archivo viejo lo
+//   borra la limpieza, recién cuando el servidor confirmó.
 
 import 'dart:async';
 import 'dart:io';
@@ -27,6 +29,7 @@ import '../../../domain/services/photo_capture_service.dart';
 import '../../../data/services/sync_job_exporter.dart';
 import '../../../presentation/features/sync/sync_actions.dart';
 import '../adapters/photo_job_payload.dart';
+import '../adapters/photo_replacement.dart';
 import '../adapters/sign_upload_client.dart';
 import '../jobs/report_job_enqueuer.dart' show photoJobId;
 
@@ -51,6 +54,13 @@ class EngineSyncActions implements SyncActions {
     capturePhoto,
     required PhotoPaths paths,
     Future<int> Function(String absolutePath)? fileLength,
+    Future<void> Function(
+      String reportLocalId,
+      String oldRelativePath,
+      String newRelativePath,
+    )?
+    replaceDraftPhoto,
+    Duration signTimeout = const Duration(seconds: 30),
     DateTime Function()? now,
     LoggerPort logger = const NullLogger(),
   }) : _engine = engine,
@@ -60,6 +70,8 @@ class EngineSyncActions implements SyncActions {
        _capturePhoto = capturePhoto,
        _paths = paths,
        _fileLength = fileLength ?? ((path) => File(path).length()),
+       _replaceDraftPhoto = replaceDraftPhoto,
+       _signTimeout = signTimeout,
        _now = now ?? DateTime.now,
        _logger = logger;
 
@@ -72,6 +84,15 @@ class EngineSyncActions implements SyncActions {
   _capturePhoto;
   final PhotoPaths _paths;
   final Future<int> Function(String absolutePath) _fileLength;
+
+  /// Pone la foto nueva en el lugar de la vieja en el borrador del reporte.
+  final Future<void> Function(
+    String reportLocalId,
+    String oldRelativePath,
+    String newRelativePath,
+  )?
+  _replaceDraftPhoto;
+  final Duration _signTimeout;
   final DateTime Function() _now;
   final LoggerPort _logger;
 
@@ -127,7 +148,7 @@ class EngineSyncActions implements SyncActions {
       // queda donde estaba.
       final payload = _readPhotoPayload(job);
       if (payload != null) {
-        await _signUpload().discard(photoId: payload.photoId);
+        await _discardOnServer(payload);
       }
       // Con los datos dañados (`payload_invalido`) no hay un `photoId` de
       // fiar: se saca de la cola igual, sin constancia, para que el piletero
@@ -147,6 +168,43 @@ class EngineSyncActions implements SyncActions {
       },
     );
     return removed;
+  }
+
+  /// Descarta en el servidor la foto de [payload]. Si reemplaza a otra que el
+  /// servidor todavía espera, primero hace el reemplazo: la constancia queda
+  /// una sola vez, sobre la nueva, y el reporte no espera la vieja para
+  /// siempre. Si la original ya había llegado no hay nada que descartar.
+  Future<void> _discardOnServer(PhotoJobPayload payload) async {
+    final api = _signUpload();
+    if (payload.replaces.isNotEmpty) {
+      try {
+        final original = await replaceOnServer(
+          api: api,
+          payload: payload,
+          bytes: payload.bytes,
+          timeout: _signTimeout,
+        );
+        if (original != null) {
+          await _moveDraftPhoto(
+            payload.reportLocalId,
+            payload.relativePath,
+            original.relativePath,
+          );
+          return;
+        }
+      } on SignUploadException catch (error) {
+        // El servidor ya no espera la vieja o no deja reemplazarla: queda
+        // descartar la nueva. Cualquier otra falla (sin red, 5xx) corta acá y
+        // la foto sigue en la cola.
+        const nothingToReplace = {
+          'foto_descartada',
+          'dato_repetido',
+          'sin_acceso',
+        };
+        if (!nothingToReplace.contains(error.code)) rethrow;
+      }
+    }
+    await api.discard(photoId: payload.photoId);
   }
 
   /// Los datos de la foto, o `null` si están dañados (el motor la dejó inválida
@@ -182,6 +240,20 @@ class EngineSyncActions implements SyncActions {
       throw const SyncActionFailure('la foto no dice de qué reporte es');
     }
 
+    // Un «Sacar de nuevo» cortado entre guardar la nueva y sacar la vieja: la
+    // nueva ya está en la cola (encolar otra chocaría en el servidor, «la vieja
+    // ya se reemplazó por otra»), así que solo se termina lo que faltaba.
+    final leftover = await _replacementOf(store, old);
+    if (leftover != null) {
+      await _moveDraftPhoto(
+        reportLocalId,
+        payload?.relativePath,
+        leftover.relativePath,
+      );
+      await _removeReplaced(engine, jobId);
+      return true;
+    }
+
     final captured = await _capturePhoto(reportId: reportLocalId);
     final file = switch (captured) {
       PhotoCaptureSuccess(:final photo) => photo.file,
@@ -212,12 +284,27 @@ class EngineSyncActions implements SyncActions {
         reportLocalId: reportLocalId,
         relativePath: relative,
         bytes: bytes,
+        // La vieja y las que ella ya reemplazaba: ninguna pudo haber llegado al
+        // servidor todavía, así que el subidor repite la cadena entera.
+        replaces: [
+          ...?payload?.replaces,
+          ReplacedPhoto(
+            photoId: payload?.photoId ?? old.id,
+            relativePath: payload?.relativePath,
+          ),
+        ],
       ).toJson(),
     );
 
     // Primero entra la nueva: la foto que el piletero acaba de sacar nunca se
     // pierde. Después sale la vieja, sin constancia (la foto sí se sacó).
     await store.enqueueAll([newJob]);
+    await _moveDraftPhoto(reportLocalId, payload?.relativePath, relative);
+    await _removeReplaced(engine, jobId);
+    return true;
+  }
+
+  Future<void> _removeReplaced(SyncEngine engine, String jobId) async {
     final removed = await engine.discard([jobId]);
     if (removed.isEmpty) {
       throw const SyncActionFailure('no se pudo sacar la foto vieja de la cola');
@@ -226,6 +313,42 @@ class EngineSyncActions implements SyncActions {
       'Foto sacada de nuevo por el piletero',
       ctx: {'event': 'sync_photo_retaken'},
     );
-    return true;
+  }
+
+  /// La foto de la cola que ya reemplaza a [old], o `null`.
+  Future<PhotoJobPayload?> _replacementOf(JobStore store, SyncJob old) async {
+    final jobs = await store.list(ownerId: old.ownerId, group: old.group);
+    for (final job in jobs) {
+      if (job.type != JobType.photo || job.id == old.id) continue;
+      final payload = _readPhotoPayload(job);
+      if (payload != null &&
+          payload.replaces.any((replaced) => replaced.photoId == old.id)) {
+        return payload;
+      }
+    }
+    return null;
+  }
+
+  /// El borrador del reporte pasa a nombrar [newRelativePath] donde nombraba
+  /// [oldRelativePath]. Si no se puede, el reemplazo sigue igual: lo único que
+  /// pasa es que un archivo se queda en el teléfono.
+  Future<void> _moveDraftPhoto(
+    String reportLocalId,
+    String? oldRelativePath,
+    String? newRelativePath,
+  ) async {
+    if (oldRelativePath == null || newRelativePath == null) return;
+    try {
+      await _replaceDraftPhoto?.call(
+        reportLocalId,
+        oldRelativePath,
+        newRelativePath,
+      );
+    } on Object catch (error) {
+      _logger.warn(
+        'No se pudo cambiar la foto en el borrador',
+        ctx: {'event': 'sync_draft_photo_replace_failed', 'error': '$error'},
+      );
+    }
   }
 }

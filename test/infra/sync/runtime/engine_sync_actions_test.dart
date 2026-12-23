@@ -26,10 +26,34 @@ class _FakeSignUpload implements SignUploadApi {
   final List<String> discarded = [];
   Object? failDiscard;
 
+  /// Los pedidos, en orden: `reemplazar vieja>nueva`, `subir id`, `descartar id`.
+  final List<String> calls = [];
+
+  /// Lo que contesta cada «reemplazar», en orden; sin nada, `reemplazada`.
+  final List<Object> replaceReplies = [];
+
+  /// Lo que contesta «subir» (solo se pide cuando «reemplazar» dice
+  /// `vinculada`).
+  Object? uploadReply;
+
+  @override
+  Future<ReplaceState> replace({
+    required String photoId,
+    required String newPhotoId,
+    required String reportLocalId,
+  }) async {
+    calls.add('reemplazar $photoId>$newPhotoId');
+    if (replaceReplies.isEmpty) return ReplaceState.replaced;
+    final reply = replaceReplies.removeAt(0);
+    if (reply is ReplaceState) return reply;
+    throw reply;
+  }
+
   @override
   Future<void> discard({required String photoId}) async {
     final error = failDiscard;
     if (error != null) throw error;
+    calls.add('descartar $photoId');
     discarded.add(photoId);
   }
 
@@ -39,7 +63,12 @@ class _FakeSignUpload implements SignUploadApi {
     required String reportLocalId,
     required int bytes,
     required String mimeType,
-  }) => throw UnimplementedError();
+  }) async {
+    calls.add('subir $photoId');
+    final reply = uploadReply;
+    if (reply is SignUploadReply) return reply;
+    throw reply ?? UnimplementedError();
+  }
 
   @override
   Future<ConfirmedState> confirm({required String photoId}) =>
@@ -82,6 +111,11 @@ class _Rig {
       },
       paths: PhotoPaths(documentsDirectory: () async => _docs),
       fileLength: (path) async => nextLength,
+      replaceDraftPhoto: (report, from, to) async {
+        final error = failDraft;
+        if (error != null) throw error;
+        draftChanges.add('$report: $from>$to');
+      },
       now: () => DateTime.utc(2026, 12, 21, 18),
     );
   }
@@ -94,6 +128,8 @@ class _Rig {
   final triggers = InMemorySyncTriggers();
   final signUpload = _FakeSignUpload();
   final List<String> exported = [];
+  final List<String> draftChanges = [];
+  Object? failDraft;
   final List<String> shared = [];
   final List<String> captureCalls = [];
   PhotoCaptureResult nextCapture = const PhotoCaptureCancelled();

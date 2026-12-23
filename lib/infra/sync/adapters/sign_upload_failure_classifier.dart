@@ -53,6 +53,12 @@ JobResult classifySignUploadError(
   switch (code) {
     case 'cuenta_desactivada':
       return _invalid(code!, 'La cuenta está desactivada.');
+    case 'sin_acceso':
+      // Al reemplazar: la foto es del reporte de otro usuario.
+      return _invalid(
+        code!,
+        'No tenés permiso para subir esta foto. Avisá a soporte.',
+      );
     case 'tipo_no_permitido':
       return _invalid(
         code!,

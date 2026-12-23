@@ -23,6 +23,7 @@ import 'package:sync_engine/sync_engine.dart';
 
 import 'object_put_client.dart';
 import 'photo_job_payload.dart';
+import 'photo_replacement.dart';
 import 'sign_upload_client.dart';
 import 'sign_upload_failure_classifier.dart';
 
@@ -43,6 +44,11 @@ const Duration defaultSignUploadTimeout = Duration(seconds: 30);
 ///    está vacío, la foto es inválida.
 /// 3. **Confirmar** (`accion: "confirmar"`). Acá la foto queda hecha.
 ///
+/// Una foto que **reemplaza** a otra («Sacar de nuevo», mobile#147) primero le
+/// pide al servidor el reemplazo ([replaceOnServer]). Si la original ya había
+/// llegado, la nueva no se sube: el trabajo queda hecho con el estado
+/// [originalArrivedState] y se avisa por [onOriginalArrived].
+///
 /// El avance (bytes enviados y total) sale por [send]`(onProgress:)` y, si se
 /// dio [progress], también por el puerto de avisos como `active` del último
 /// aviso del motor.
@@ -55,6 +61,7 @@ final class PhotoUploadTransport implements JobTransport {
     SyncProgressPort? progress,
     Duration signTimeout = defaultSignUploadTimeout,
     void Function(SignUploadException error)? onPermissionDenied,
+    OriginalArrivedHandler? onOriginalArrived,
   }) : assert(
          signTimeout > Duration.zero,
          'el tiempo máximo tiene que ser mayor a 0',
@@ -65,7 +72,8 @@ final class PhotoUploadTransport implements JobTransport {
        _session = session,
        _progress = progress,
        _signTimeout = signTimeout,
-       _onPermissionDenied = onPermissionDenied;
+       _onPermissionDenied = onPermissionDenied,
+       _onOriginalArrived = onOriginalArrived;
 
   final SignUploadApi _api;
   final ObjectPutClient _putClient;
@@ -74,6 +82,7 @@ final class PhotoUploadTransport implements JobTransport {
   final SyncProgressPort? _progress;
   final Duration _signTimeout;
   final void Function(SignUploadException error)? _onPermissionDenied;
+  final OriginalArrivedHandler? _onOriginalArrived;
 
   @override
   Future<JobResult> send(SyncJob job, {TransferProgress? onProgress}) async {
@@ -117,6 +126,24 @@ final class PhotoUploadTransport implements JobTransport {
     }
 
     try {
+      // Antes de subir nada: el servidor tiene que dejar de esperar la vieja.
+      if (payload.replaces.isNotEmpty) {
+        try {
+          final original = await replaceOnServer(
+            api: _api,
+            payload: payload,
+            bytes: declaredBytes > 0 ? declaredBytes : payload.bytes,
+            timeout: _signTimeout,
+          );
+          if (original != null) {
+            await _tellOriginalArrived(job.ownerId, payload, original);
+            return const JobDone(result: {'estado': originalArrivedState});
+          }
+        } on Object catch (error, stack) {
+          return _classifyFailure(error, stack, job);
+        }
+      }
+
       // Paso 1: firmar.
       final SignUploadReply reply;
       try {
@@ -248,6 +275,19 @@ final class PhotoUploadTransport implements JobTransport {
       rethrow;
     }
     return classifyPutStatus(status);
+  }
+
+  /// Un aviso que no se pudo guardar no cambia lo que pasó con la foto.
+  Future<void> _tellOriginalArrived(
+    String ownerId,
+    PhotoJobPayload payload,
+    ReplacedPhoto original,
+  ) async {
+    try {
+      await _onOriginalArrived?.call(ownerId, payload, original);
+    } on Object {
+      return;
+    }
   }
 
   Future<JobResult> _discard(PhotoJobPayload payload, SyncJob job) async {

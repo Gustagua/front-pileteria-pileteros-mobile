@@ -25,6 +25,7 @@ import 'package:sync_engine/sync_engine.dart';
 
 import '../../crash_reporting/crash_reporter.dart';
 import '../adapters/photo_job_payload.dart';
+import '../adapters/photo_replacement.dart';
 
 /// Nombre del evento con las fotos que el servidor confirmó.
 const String syncMeasurePhotosEvent = 'sync_fotos_subidas';
@@ -80,6 +81,8 @@ final class SyncMeasurementRecorder {
     try {
       final payload = PhotoJobPayload.fromJson(job.payload);
       if (payload.discard || payload.bytes <= 0) return;
+      // La original ya había llegado: esta no se subió (mobile#147).
+      if (job.result?['estado'] == originalArrivedState) return;
       final confirmedAt = job.finishedAt ?? _clock.now();
       final capturedAt = payload.capturedAt;
       _photos.add({
