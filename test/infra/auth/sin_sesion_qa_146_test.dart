@@ -102,6 +102,33 @@ void main() {
     },
   );
 
+  test(
+    'quien ya tenía sesión y solo abre la app queda anotado como dueño',
+    () async {
+      const email = 'ana@gustagua.test';
+      final local = _Local(
+        AuthSession(
+          accessToken: 'a',
+          refreshToken: 'r',
+          // El registro del repo recorta el id: como los reales, largo.
+          userId: '0198f6a2-0000-7000-8000-000000000001',
+          email: email,
+          expiresAt: DateTime.now().add(const Duration(hours: 1)),
+        ),
+      );
+      AuthRepositoryImpl repo() => AuthRepositoryImpl(
+        localDataSource: local,
+        logger: const NullLogger(),
+      );
+      // El arranque de la app: no pasa por la pantalla de ingreso.
+      expect(await repo().isAuthenticated(), isTrue);
+
+      local.session = null;
+
+      expect(await repo().adoptOfflineOwner(email), isTrue);
+    },
+  );
+
   testWidgets('al volver la señal pide iniciar sesión y el toque lleva al '
       'ingreso', (tester) async {
     final repo = _Repo();
@@ -127,18 +154,17 @@ void main() {
     expect(find.byType(InkWell), findsNothing);
   });
 
-  testWidgets(
-    'el aviso «Iniciá sesión…» cumple contraste y tamaño de toque',
-    (tester) async {
-      final handle = tester.ensureSemantics();
-      final repo = _Repo();
-      await tester.pumpWidget(_banner(repo, () {}));
-      repo.online.add(true);
-      await tester.pumpAndSettle();
+  testWidgets('el aviso «Iniciá sesión…» cumple contraste y tamaño de toque', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final repo = _Repo();
+    await tester.pumpWidget(_banner(repo, () {}));
+    repo.online.add(true);
+    await tester.pumpAndSettle();
 
-      await expectLater(tester, meetsGuideline(textContrastGuideline));
-      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-      handle.dispose();
-    },
-  );
+    await expectLater(tester, meetsGuideline(textContrastGuideline));
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    handle.dispose();
+  });
 }
