@@ -16,9 +16,12 @@ import 'package:uuid/uuid.dart';
 import 'di/hive_adapters.dart';
 import '../application/usecases/auth/request_sign_out_use_case.dart';
 import '../data/datasources/auth_remote_datasource_impl.dart';
+import '../data/datasources/impl/catalog_retention.dart';
 import '../data/datasources/impl/impl.dart';
 import '../data/repositories/job_queue_repository.dart';
 import '../data/repositories/repositories.dart';
+import '../data/services/catalog_reference_reader.dart';
+import '../data/services/retired_drafts.dart';
 import '../data/services/failed_report_exporter.dart';
 import '../data/services/job_store_local_photos.dart';
 import '../data/services/report_photo_loader.dart';
@@ -52,6 +55,7 @@ import '../infra/storage/safe_box_opener.dart';
 import '../infra/storage/sync_store_notice.dart';
 import '../infra/sync/adapters/photo_job_payload.dart';
 import '../infra/sync/background_grace/app_background_grace.dart';
+import '../infra/sync/catalog/catalog_release_task.dart';
 import '../infra/sync/catalog/catalog_download_task.dart';
 import '../infra/sync/adapters/object_put_client.dart';
 import '../infra/sync/adapters/photo_upload_transport.dart';
@@ -86,6 +90,7 @@ import '../infra/sync/runtime/sync_runtime.dart';
 import '../infra/sync/store/hive_job_store.dart';
 import '../infra/sync/sync_engine.dart';
 import '../infra/sync/sync_requester.dart';
+import '../presentation/features/retired/retired_texts.dart';
 import '../presentation/features/sync/queued_reports.dart';
 import '../presentation/features/sync/sync_status_hub.dart';
 import '../presentation/features/sync/viewmodels/sync_status_controller.dart';
@@ -156,6 +161,13 @@ class ServiceLocator {
   late final Box<SessionModel> _sessionBox;
   late final Box<WorkerProfileModel> _profileBox;
   late final Box<dynamic> _mappingsBox;
+  late final Box<dynamic> _retiredBox;
+  late final CatalogRetention _catalogRetention;
+  RetiredDrafts? _retiredDrafts;
+
+  /// Borradores y envíos que nombran algo dado de baja (mobile#146). `null`
+  /// hasta que abren los boxes diferidos.
+  RetiredDrafts? get retiredDrafts => _retiredDrafts;
 
   // Visita boxes
   late final Box<VisitaActiva> _visitaStateBox;
@@ -299,7 +311,16 @@ class ServiceLocator {
       progress: progress,
       actions: _createSyncActions(runtime, signUpload),
       ownerId: ownerId,
-      groupTitle: syncGroupTitles((id) => _poolNames[id]),
+      groupTitle: syncGroupTitles(
+        (id) =>
+            _poolNames[id] ??
+            _catalogLocalDataSource.nameOf(CatalogKind.piscinas, '$id'),
+      ),
+      retiredReason: (job) => retiredSyncReason(
+        job.lastError?.code,
+        _retiredDrafts?.retiredInJob(job) ?? const [],
+      ),
+      catalogChanges: _retiredDrafts?.changes,
     );
     unawaited(_loadPoolNames().then((_) => controller.refresh()));
     return controller;
@@ -528,6 +549,7 @@ class ServiceLocator {
       Hive.openBox<dynamic>(HiveBoxes.mappings),
       _openDraftsBoxSafe(),
       Hive.openBox<VisitaActiva>(HiveBoxes.visitaState),
+      Hive.openBox<dynamic>(HiveBoxes.retired),
     ]);
 
     _piscinasBox = results[0] as Box<PiscinaModel>;
@@ -546,6 +568,7 @@ class ServiceLocator {
     _mappingsBox = results[13];
     _draftsBox = results[14] as Box<ReportDraftModel>;
     _visitaStateBox = results[15] as Box<VisitaActiva>;
+    _retiredBox = results[16];
   }
 
   /// Abre el box de drafts sin borrarlo nunca ante un error (D-20).
@@ -610,7 +633,18 @@ class ServiceLocator {
 
   /// Datasources diferidos para catálogos, drafts, queue.
   void _createDeferredDataSources() {
+    _catalogRetention = CatalogRetention(
+      marks: _retiredBox,
+      references: () => CatalogReferenceReader(
+        draftsBox: _draftsBox,
+        markers: ReportMarkers(_mappingsBox),
+        jobStore: () => _syncRuntime?.jobStore,
+        cuentaIdOfPiscina: _catalogLocalDataSource.cuentaIdOfPiscina,
+        logger: _logger,
+      ).read(),
+    );
     _catalogLocalDataSource = CatalogLocalDataSourceImpl(
+      retention: _catalogRetention,
       piscinasBox: _piscinasBox,
       propiedadesBox: _propiedadesBox,
       tareasBox: _tareasBox,
@@ -720,6 +754,21 @@ class ServiceLocator {
       draftsBox: _draftsBox,
       currentUserId: () => _authRepository.currentUserId,
     );
+    final retiredDrafts = RetiredDrafts(
+      catalog: _catalogLocalDataSource,
+      retention: _catalogRetention,
+      drafts: _reportDraftService,
+      markers: ReportMarkers(_mappingsBox),
+      resolvePhoto: _resolveDraftPhoto,
+      exportDirectory: () async =>
+          (await getApplicationDocumentsDirectory()).path,
+      share: (zipPath, subject) async {
+        await Share.shareXFiles([XFile(zipPath)], subject: subject);
+      },
+    );
+    _retiredDrafts = retiredDrafts;
+    _reportDraftService.keepsDraft = (draft) =>
+        retiredDrafts.retiredIn(draft).isNotEmpty;
     
     // Limpiar drafts corruptos de sesiones anteriores (fire-and-forget)
     _reportDraftService.cleanupCorruptedDrafts().then((deleted) {
@@ -744,7 +793,10 @@ class ServiceLocator {
     );
 
     // Visita repository con soporte offline
-    _visitaStateCache = VisitaStateCache(box: _visitaStateBox);
+    _visitaStateCache = VisitaStateCache(
+      box: _visitaStateBox,
+      currentUserId: () => _authRepository.currentUserId,
+    );
     final visitaRepoImpl = VisitaRepositoryImpl(
       supabase: Supabase.instance.client,
       logger: _logger,
@@ -793,6 +845,20 @@ class ServiceLocator {
   );
 
   /// Las rutas de las fotos: relativas a la carpeta de documentos de hoy (D-27).
+  /// La foto de un borrador en la carpeta de documentos de hoy (en iOS la ruta
+  /// absoluta guardada puede ser de otro contenedor).
+  Future<String> _resolveDraftPhoto(String storedPath) async {
+    try {
+      return await _photoPaths.resolve(await _photoPaths.toRelative(storedPath));
+    } on ArgumentError {
+      final parts = storedPath.replaceAll(r'\', '/').split('/');
+      if (parts.length >= 2 && parts[parts.length - 2] == 'report_photos') {
+        return _photoPaths.resolve('report_photos/${parts.last}');
+      }
+      return storedPath;
+    }
+  }
+
   late final PhotoPaths _photoPaths = PhotoPaths(
     documentsDirectory: () async =>
         (await getApplicationDocumentsDirectory()).path,
@@ -911,6 +977,11 @@ class ServiceLocator {
               isSettled: _reportMarkers.isDiscarded,
               logger: _logger,
             ),
+            logger: _logger,
+          ),
+          // Lo dado de baja que ya nada nombra se borra (mobile#146).
+          CatalogReleaseTask(
+            release: _catalogLocalDataSource.releaseRetired,
             logger: _logger,
           ),
           // Saca las muestras de SYNC-34 y mira la antigüedad de la cola.
@@ -1094,6 +1165,7 @@ class ServiceLocator {
     await _propiedadesPiscinaBox.clear();
     await _tareasPiscinaBox.clear();
     await _syncStateBox.clear();
+    await _retiredBox.clear();
     await _draftsBox.clear();
     await _sessionBox.clear();
     await _profileBox.clear();

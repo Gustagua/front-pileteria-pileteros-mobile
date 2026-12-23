@@ -18,6 +18,10 @@ abstract class HiveBoxes {
   /// Ajustes locales y avisos persistentes.
   static const settings = 'settings_box';
 
+  /// Marcas «dado de baja» de lo que el servidor sacó y todavía usa un
+  /// borrador o un envío (mobile#146).
+  static const retired = 'catalog_retired_box';
+
   /// Estado de la visita activa (caché de la UI sin conexión).
   static const visitaState = 'visita_state_box';
 }

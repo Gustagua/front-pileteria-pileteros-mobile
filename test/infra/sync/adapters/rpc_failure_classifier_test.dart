@@ -49,6 +49,7 @@ void main() {
       'dato_repetido': 'PT409',
       'valor_fuera_de_rango': 'PT422',
       'hotel_no_asignado': 'PT422',
+      'cuenta_desactivada': 'PT403',
     };
 
     for (final entry in invalidCodes.entries) {
@@ -410,6 +411,7 @@ void main() {
       'NOT_OWNER',
       'EXPIRED',
       'INVALID_ITEM',
+      'cuenta_desactivada',
     ]) {
       test('$code es inválido, con el texto del servidor', () {
         final result = classifyAddProductResponse({

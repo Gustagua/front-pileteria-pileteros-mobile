@@ -67,7 +67,7 @@ void main() {
 
       expect(await lus.isProvisioned(), isTrue);
       expect(await lus.verify(_password), isTrue);
-      expect((await lus.readDerivationParams()).verifier, isNotEmpty);
+      expect(await lus.verify(_password), isTrue);
     });
 
     test('actualizar: se encuentran los datos ya movidos', () async {

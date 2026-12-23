@@ -44,7 +44,10 @@ class SyncStatusController extends ChangeNotifier {
     required SyncActions actions,
     required String ownerId,
     String? Function(SyncGroupKind kind, List<SyncJob> jobs)? groupTitle,
-  }) : _store = store,
+    this.retiredReason,
+    Stream<void>? catalogChanges,
+  }) : _catalogChanges = catalogChanges,
+       _store = store,
        _progressPort = progress,
        _actions = actions,
        _ownerId = ownerId,
@@ -59,6 +62,12 @@ class SyncStatusController extends ChangeNotifier {
   final String? Function(SyncGroupKind kind, List<SyncJob> jobs)? _groupTitle;
 
   StreamSubscription<SyncProgress>? _sub;
+
+  /// El motivo de un envío que el servidor rechazó por algo «dado de baja»
+  /// (mobile#146), o `null` si es por otra cosa.
+  final String? Function(SyncJob job)? retiredReason;
+  final Stream<void>? _catalogChanges;
+  StreamSubscription<void>? _catalogSub;
   SyncProgress _progress;
   bool _hasProgress;
   List<SyncJob> _jobs = const [];
@@ -116,6 +125,10 @@ class SyncStatusController extends ChangeNotifier {
     if (_started || _disposed) return refresh();
     _started = true;
     _sub = _progressPort.updates.listen(_onProgress);
+    // La marca llega con la bajada, después de que el envío ya se rechazó.
+    _catalogSub = _catalogChanges?.listen((_) {
+      if (!_disposed) notifyListeners();
+    });
     return refresh();
   }
 
@@ -260,6 +273,8 @@ class SyncStatusController extends ChangeNotifier {
     _disposed = true;
     unawaited(_sub?.cancel());
     _sub = null;
+    unawaited(_catalogSub?.cancel());
+    _catalogSub = null;
     super.dispose();
   }
 }

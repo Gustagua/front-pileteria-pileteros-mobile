@@ -10,7 +10,7 @@ import 'secure_session_storage.dart' show kAppSecureStorage;
 
 /// LUS (Local Unlock Session) - Desbloqueo local con passphrase.
 ///
-/// Maneja derivación PBKDF2-HMAC-SHA256 y HKDF para cifrado local.
+/// Maneja la derivación PBKDF2-HMAC-SHA256 del verificador de la contraseña.
 /// Guarda sólo: salt, hash verificador y parámetros de derivación.
 /// 
 /// NOTA: Objetivo futuro es migrar a Argon2id (m=64MB, t=2, p=1).
@@ -18,7 +18,6 @@ import 'secure_session_storage.dart' show kAppSecureStorage;
 /// La misma contraseña se usa para:
 /// 1. Login remoto con Supabase Auth (primer acceso online)
 /// 2. Desbloqueo local offline (verificación LUS)
-/// 3. Derivación de clave para cifrar Hive boxes
 class LusKeyService {
   static final LusKeyService _instance = LusKeyService.withStorage(
     kAppSecureStorage,
@@ -38,7 +37,12 @@ class LusKeyService {
   static const _kSalt = 'lus_salt_v1';
   static const _kVerifier = 'lus_verifier_v1';
   static const _kParams = 'lus_params_v1';
+  /// La guardaban las versiones que derivaban una clave para cifrar. No se
+  /// cifra (mobile#146): solo se borra.
   static const _kEncKey = 'lus_enc_key_v1';
+
+  /// Quién activó los datos de desbloqueo (id y correo).
+  static const _kOwner = 'lus_owner_v1';
 
   // Parámetros de derivación (PBKDF2 actual → Argon2id futuro)
   static const int _hashLen = 32; // bytes
@@ -85,9 +89,6 @@ class LusKeyService {
       }),
     );
 
-    // Derivar clave de cifrado con HKDF
-    final encKey = _hkdf(hash, utf8.encode('GPG-HIVE-v1'));
-    await storage.write(key: _kEncKey, value: base64UrlEncode(encKey));
     await storage.write(key: _kVerifier, value: base64UrlEncode(hash));
   }
 
@@ -107,30 +108,7 @@ class LusKeyService {
     return _constTimeEquals(hash, expected);
   }
 
-  /// Obtiene la clave de cifrado derivada de la contraseña.
-  /// 
-  /// Lanza excepción si la contraseña es incorrecta.
-  /// Usado para abrir Hive boxes cifradas.
-  Future<List<int>> getEncryptionKey(String password) async {
-    final ok = await verify(password);
-    if (!ok) throw Exception('Contraseña inválida');
-
-    // Intentar obtener clave cacheada
-    final encKeyB64 = await storage.read(key: _kEncKey);
-    if (encKeyB64 != null) return base64Url.decode(encKeyB64);
-
-    // Re-derivar si no está cacheada
-    final salt = base64Url.decode((await storage.read(key: _kSalt))!);
-    final hash = await _derive(password, salt);
-    final encKey = _hkdf(hash, utf8.encode('GPG-HIVE-v1'));
-    await storage.write(key: _kEncKey, value: base64UrlEncode(encKey));
-    
-    return encKey;
-  }
-
   /// Cambia la contraseña LUS.
-  /// 
-  /// NOTA: Requiere re-cifrar todas las boxes Hive.
   Future<void> changePassword({
     required String oldPassword,
     required String newPassword,
@@ -144,69 +122,57 @@ class LusKeyService {
     
     await storage.write(key: _kSalt, value: base64UrlEncode(salt));
     await storage.write(key: _kVerifier, value: base64UrlEncode(hash));
-    
-    final encKey = _hkdf(hash, utf8.encode('GPG-HIVE-v1'));
-    await storage.write(key: _kEncKey, value: base64UrlEncode(encKey));
   }
 
   /// Limpia todos los datos LUS (logout completo).
   Future<void> clear() async {
     // El verificador primero: si algo falla después, ya no queda provisionado.
-    for (final key in const [_kVerifier, _kSalt, _kParams, _kEncKey]) {
-      // En iOS el borrado filtra por accesibilidad y las versiones anteriores
-      // guardaban con otra: sin filtro se borran todas.
-      await storage.delete(
-        key: key,
-        iOptions: const IOSOptions(accessibility: null),
+    for (final key in const [
+      _kVerifier,
+      _kSalt,
+      _kParams,
+      _kEncKey,
+      _kOwner,
+    ]) {
+      await _delete(key);
+    }
+  }
+
+  /// En iOS el borrado filtra por accesibilidad y las versiones anteriores
+  /// guardaban con otra: sin filtro se borran todas.
+  Future<void> _delete(String key) => storage.delete(
+    key: key,
+    iOptions: const IOSOptions(accessibility: null),
+  );
+
+  /// Anota de quién son los datos de desbloqueo, para que sin sesión el
+  /// trabajo quede a su nombre (mobile#146).
+  Future<void> saveOwner({required String userId, required String email}) =>
+      storage.write(
+        key: _kOwner,
+        value: jsonEncode({'id': userId, 'email': _normalized(email)}),
       );
+
+  /// El id de quien activó el desbloqueo con [email]; `null` si no se sabe o
+  /// es de otro correo.
+  Future<String?> ownerIdFor(String email) async {
+    final raw = await storage.read(key: _kOwner);
+    if (raw == null) return null;
+    try {
+      final owner = jsonDecode(raw);
+      if (owner is! Map || owner['email'] != _normalized(email)) return null;
+      final id = owner['id'];
+      return id is String && id.isNotEmpty ? id : null;
+    } on FormatException {
+      return null;
     }
   }
 
-  // ===== Helpers para uso en isolates (sin plugins) =====
+  static String _normalized(String email) => email.trim().toLowerCase();
 
-  /// Lee parámetros de derivación para uso en isolate.
-  Future<LusDerivationParams> readDerivationParams() async {
-    final saltB64 = await storage.read(key: _kSalt);
-    final verifierB64 = await storage.read(key: _kVerifier);
-    if (saltB64 == null || verifierB64 == null) {
-      throw StateError('LUS no provisionado');
-    }
-    return LusDerivationParams(
-      salt: base64Url.decode(saltB64),
-      verifier: base64Url.decode(verifierB64),
-      iterations: _pbkdf2Iterations,
-      hashLen: _hashLen,
-    );
-  }
-
-  /// Intenta leer la clave de cifrado cacheada.
-  Future<List<int>?> tryGetCachedEncKey() async {
-    final encKeyB64 = await storage.read(key: _kEncKey);
-    return encKeyB64 != null ? base64Url.decode(encKeyB64) : null;
-  }
-
-  /// Verifica contraseña en memoria (para isolates).
-  static bool verifyPasswordMemory({
-    required String password,
-    required List<int> salt,
-    required List<int> expectedVerifier,
-    required int iterations,
-    required int hashLen,
-  }) {
-    final hash = _pbkdf2Static(password, salt, iterations, hashLen);
-    return _constTimeEqualsStatic(hash, expectedVerifier);
-  }
-
-  /// Deriva clave de cifrado en memoria (para isolates).
-  static List<int> deriveEncKeyMemory({
-    required String password,
-    required List<int> salt,
-    required int iterations,
-    required int hashLen,
-  }) {
-    final hash = _pbkdf2Static(password, salt, iterations, hashLen);
-    return _hkdfStatic(hash, utf8.encode('GPG-HIVE-v1'));
-  }
+  /// Borra de los teléfonos que ya la tienen la clave que se derivaba para
+  /// cifrar. El verificador de la contraseña no se toca.
+  Future<void> purgeEncryptionKey() => _delete(_kEncKey);
 
   // ===== Implementación privada =====
 
@@ -266,26 +232,6 @@ class LusKeyService {
     return List.generate(len, (_) => r.nextInt(256));
   }
 
-  List<int> _hkdf(List<int> ikm, List<int> info, {List<int>? salt}) {
-    return _hkdfStatic(ikm, info, salt: salt);
-  }
-
-  static List<int> _hkdfStatic(List<int> ikm, List<int> info, {List<int>? salt}) {
-    final effectiveSalt = salt ?? List<int>.filled(32, 0);
-    final prk = Hmac(sha256, effectiveSalt).convert(ikm).bytes;
-    final okm = <int>[];
-    List<int> previous = [];
-    var counter = 1;
-    
-    while (okm.length < 32) {
-      final h = Hmac(sha256, prk).convert([...previous, ...info, counter]);
-      previous = h.bytes;
-      okm.addAll(previous);
-      counter++;
-    }
-    return okm.sublist(0, 32);
-  }
-
   static List<int> _int32BE(int i) => [
     (i >> 24) & 0xff,
     (i >> 16) & 0xff,
@@ -305,21 +251,6 @@ class LusKeyService {
     }
     return diff == 0;
   }
-}
-
-/// Parámetros de derivación para uso en isolates.
-class LusDerivationParams {
-  final List<int> salt;
-  final List<int> verifier;
-  final int iterations;
-  final int hashLen;
-
-  const LusDerivationParams({
-    required this.salt,
-    required this.verifier,
-    required this.iterations,
-    required this.hashLen,
-  });
 }
 
 /// Parámetros para compute() de PBKDF2.

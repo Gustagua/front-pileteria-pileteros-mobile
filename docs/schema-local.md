@@ -2,7 +2,7 @@
 
 Los modelos que la app guarda en Hive, tal como están en el código. Para qué box guarda qué y cómo se limpia, ver [`offline-storage.md`](offline-storage.md). Este documento se arma desde los `@HiveType` / `@HiveField` de `lib/infra/storage/adapters/` y `lib/infra/cache/`: si cambia un modelo, cambia la tabla.
 
-> **Cifrado.** Ninguno de estos modelos se guarda cifrado: todos los boxes se abren sin `encryptionCipher`. El único box cifrado de la app es `encrypted_credentials` (clave derivada de LUS), que hoy no guarda nada. Los tokens de la sesión no se guardan en Hive: `SessionModel.accessToken` y `refreshToken` se dejan en `null` y los tokens van a `flutter_secure_storage`. Ver §3 de `offline-storage.md`.
+> **Cifrado.** Ninguno de estos modelos se guarda cifrado: todos los boxes se abren sin `encryptionCipher`. La app no cifra los datos locales (mobile#146). Los tokens de la sesión no se guardan en Hive: `SessionModel.accessToken` y `refreshToken` se dejan en `null` y los tokens van a `flutter_secure_storage`. Ver §3 de `offline-storage.md`.
 
 > **La cola de envío no tiene modelos de Hive.** El box `sync_jobs_box` guarda cada trabajo del motor como su JSON (`SyncJob.toJson`, paquete `packages/sync_engine`) bajo su id: ver [`almacen-hive.md`](almacen-hive.md) y [`queue-architecture.md`](queue-architecture.md). Los modelos de las colas viejas (`ReportQueueItem`, `VisitaQueueItem`, `AddProductQueueItem`, `StockUsageQueueItem`, `NotificationRetryItem`, `QueueItemModel`) se retiraron en SYNC-40 ([`sin-cola-vieja.md`](sin-cola-vieja.md)).
 

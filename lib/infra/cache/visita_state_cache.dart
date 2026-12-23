@@ -81,16 +81,37 @@ class VisitaActiva extends HiveObject {
 /// cache.registrarSalida();
 /// ```
 class VisitaStateCache {
-  VisitaStateCache({required Box<VisitaActiva> box}) : _box = box;
+  VisitaStateCache({
+    required Box<VisitaActiva> box,
+    String? Function()? currentUserId,
+  }) : _box = box,
+       _currentUserId = currentUserId;
 
   final Box<VisitaActiva> _box;
   static const _key = 'visita_activa';
+
+  /// Cada piletero ve solo su visita (mobile#146): la de otro queda guardada
+  /// para cuando vuelva.
+  final String? Function()? _currentUserId;
+
+  String get _ownKey {
+    final owner = _currentUserId?.call();
+    return owner == null ? _key : '$_key:$owner';
+  }
 
   /// Obtiene la visita activa actual, si existe.
   ///
   /// La visita persiste indefinidamente hasta que se registre salida manualmente.
   VisitaActiva? get visitaActiva {
-    return _box.get(_key);
+    final own = _box.get(_ownKey);
+    if (own != null) return own;
+    // La guardada por una versión anterior, sin dueño en la clave.
+    final legacy = _box.get(_key);
+    final owner = _currentUserId?.call();
+    if (legacy == null || (owner != null && legacy.pileteroId != owner)) {
+      return null;
+    }
+    return legacy;
   }
 
   /// Verifica si hay una visita activa (no expirada).
@@ -129,7 +150,7 @@ class VisitaStateCache {
       entradaTimestamp: DateTime.now(),
     );
 
-    await _box.put(_key, visita);
+    await _box.put(_ownKey, visita);
   }
 
   /// Registra la salida y limpia el estado.
@@ -137,7 +158,8 @@ class VisitaStateCache {
   /// Retorna la visita que estaba activa (para logging/analytics).
   Future<VisitaActiva?> registrarSalida() async {
     final visita = visitaActiva;
-    await _box.delete(_key);
+    if (visita == null) return null;
+    await _box.delete(_box.get(_ownKey) != null ? _ownKey : _key);
     return visita;
   }
 

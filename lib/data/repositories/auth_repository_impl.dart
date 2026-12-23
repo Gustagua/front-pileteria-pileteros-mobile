@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:gustagua_core/gustagua_core.dart'
-    show AuthService, AuthState, AuthStateReason, LoggerPort;
+    show AuthService, AuthSession, AuthState, AuthStateReason, LoggerPort;
 import 'package:supabase_flutter/supabase_flutter.dart'
     show AuthChangeEvent, AuthException, Supabase;
 
@@ -113,6 +113,15 @@ class AuthRepositoryImpl implements AuthRepository {
         'error': e.toString(),
       });
     }
+    // Lo que quedó del cifrado que no se usa (mobile#146).
+    try {
+      await purgeLegacyEncryptedBox();
+      await LusKeyService().purgeEncryptionKey();
+    } catch (e) {
+      _logger.warn('No se pudo borrar lo que quedó del cifrado', ctx: {
+        'error': e.toString(),
+      });
+    }
   }
 
   /// Camino central cuando el SDK avisa que perdió la sesión: modo offline
@@ -220,6 +229,7 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<bool> isAuthenticated() async {
     // Primero verificar si hay sesión local guardada
     final session = await _localDataSource.getSession();
+    if (session != null) await _rememberOwner(session);
     if (session != null && !session.isExpired) {
       _cachedUserId = session.userId;
       _lastKnownUserId = session.userId;
@@ -429,6 +439,41 @@ class AuthRepositoryImpl implements AuthRepository {
 
     // Error desconocido
     return 'Ocurrió un error inesperado';
+  }
+
+  /// Anota de quién es el desbloqueo mientras hay sesión: quien actualizó la
+  /// app con la sesión guardada no pasa por el ingreso contra el servidor, y si
+  /// después la pierde sin señal tiene que poder entrar igual (mobile#146).
+  Future<void> _rememberOwner(AuthSession session) async {
+    try {
+      final lus = LusKeyService();
+      if (await lus.ownerIdFor(session.email) == session.userId) return;
+      await lus.saveOwner(userId: session.userId, email: session.email);
+    } catch (e) {
+      _logger.warn('No se pudo anotar el dueño del desbloqueo', ctx: {
+        'error': e.toString(),
+      });
+    }
+  }
+
+  @override
+  Future<bool> adoptOfflineOwner(String email) async {
+    final session = await _localDataSource.getSession();
+    if (session != null) {
+      if (session.email.trim().toLowerCase() != email.trim().toLowerCase()) {
+        return false;
+      }
+      _cachedUserId = session.userId;
+      _lastKnownUserId = session.userId;
+      await _rememberOwner(session);
+      return true;
+    }
+    final ownerId = await LusKeyService().ownerIdFor(email);
+    if (ownerId == null) return false;
+    _cachedUserId = ownerId;
+    _lastKnownUserId = ownerId;
+    _emitSyncState(AuthState.unsynced, AuthStateReason.noSession);
+    return true;
   }
 
   @override

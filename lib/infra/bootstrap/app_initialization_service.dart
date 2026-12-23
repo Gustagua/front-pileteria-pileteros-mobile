@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:isolate';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:gustagua_core/gustagua_core.dart';
@@ -11,7 +10,6 @@ import '../../infra/notifications/notification_service.dart';
 import '../../infra/notifications/push_notification_service.dart';
 import '../auth/lus_key_service.dart';
 import '../sync/foreground/app_upload_foreground_service.dart';
-import '../storage/encrypted_hive_service.dart';
 
 /// Servicio de inicialización de la app.
 ///
@@ -313,14 +311,19 @@ class AppInitializationService {
   /// Provisiona LUS tras un login remoto exitoso.
   ///
   /// Reemplaza lo que hubiera: el servidor acaba de aceptar [password].
-  Future<void> provisionLUS(String password) async {
+  Future<void> provisionLUS(
+    String password, {
+    required String userId,
+    required String email,
+  }) async {
     await LusKeyService().replace(password);
+    await LusKeyService().saveOwner(userId: userId, email: email);
     _lusProvisioned = true;
     
     sl.logger.info('LUS provisioned', ctx: {'event': 'lus_provisioned'});
   }
 
-  /// Verifica y desbloquea LUS (abre boxes cifradas).
+  /// Verifica la contraseña y arranca los servicios.
   ///
   /// Retorna true si el desbloqueo fue exitoso.
   Future<bool> unlockLUS(String password) async {
@@ -333,8 +336,7 @@ class AppInitializationService {
     final ok = await LusKeyService().verify(password);
     if (!ok) return false;
 
-    // Derivar clave y abrir boxes cifradas
-    await _unlockAfterVerified(password);
+    await _unlockAfterVerified();
     
     final elapsed = DateTime.now().difference(t0).inMilliseconds;
     sl.logger.info('LUS unlocked', ctx: {
@@ -363,7 +365,7 @@ class AppInitializationService {
         final ok = await LusKeyService().verify(password);
         if (!ok) return;
       }
-      await _unlockAfterVerified(password);
+      await _unlockAfterVerified();
     } on StateError catch (e) {
       // LUS fue limpiado (signOut) mientras se desbloqueaba en background
       sl.logger.debug('LUS unlock abortado: $e');
@@ -378,59 +380,19 @@ class AppInitializationService {
     }
   }
 
-  Future<void> _unlockAfterVerified(String password) async {
+  Future<void> _unlockAfterVerified() async {
     if (_lusUnlocked) return;
-
-    final t0 = DateTime.now();
-    sl.logger.debug('Unlocking encrypted boxes...');
-
-    // Derivar clave fuera del main isolate para no bloquear UI
-    final encKey = await _deriveEncKeyOffMainIsolate(password);
-
-    // Abrir boxes cifradas
-    final encryptedService = EncryptedHiveService();
-    await encryptedService.openEncryptedBoxes(encKey);
-
     _lusUnlocked = true;
 
-    final elapsed = DateTime.now().difference(t0).inMilliseconds;
-    sl.logger.debug('Encrypted boxes opened in ${elapsed}ms');
-
     // Iniciar servicios de background
-    await _startBackgroundServices(encKey);
-  }
-
-  /// Deriva la clave de cifrado en un isolate separado.
-  Future<List<int>> _deriveEncKeyOffMainIsolate(String password) async {
-    final params = await LusKeyService().readDerivationParams();
-    
-    final encKey = await Isolate.run(() {
-      // Verificar primero (redundante pero seguro)
-      final ok = LusKeyService.verifyPasswordMemory(
-        password: password,
-        salt: params.salt,
-        expectedVerifier: params.verifier,
-        iterations: params.iterations,
-        hashLen: params.hashLen,
-      );
-      if (!ok) throw Exception('Password inválida');
-      
-      return LusKeyService.deriveEncKeyMemory(
-        password: password,
-        salt: params.salt,
-        iterations: params.iterations,
-        hashLen: params.hashLen,
-      );
-    });
-    
-    return encKey;
+    await _startBackgroundServices();
   }
 
   // ══════════════════════════════════════════════════════════════════════════
   // BACKGROUND SERVICES
   // ══════════════════════════════════════════════════════════════════════════
 
-  Future<void> _startBackgroundServices(List<int> encKey) async {
+  Future<void> _startBackgroundServices() async {
     if (_backgroundServicesStarted) return;
 
     sl.logger.debug('Starting background services...');

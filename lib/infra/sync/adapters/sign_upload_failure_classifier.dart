@@ -51,6 +51,8 @@ JobResult classifySignUploadError(
   }
 
   switch (code) {
+    case 'cuenta_desactivada':
+      return _invalid(code!, 'La cuenta está desactivada.');
     case 'tipo_no_permitido':
       return _invalid(
         code!,

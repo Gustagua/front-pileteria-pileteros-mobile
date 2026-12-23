@@ -166,6 +166,7 @@ class SyncAttentionCard extends StatelessWidget {
                 onRetake: job.type == JobType.photo
                     ? () => onRetake(job)
                     : null,
+                retiredReason: controller.retiredReason?.call(job),
               ),
           ],
         ),
@@ -184,6 +185,7 @@ class SyncInvalidJob extends StatelessWidget {
     required this.onExport,
     required this.onDiscard,
     this.onRetake,
+    this.retiredReason,
   });
 
   final String label;
@@ -193,6 +195,7 @@ class SyncInvalidJob extends StatelessWidget {
   final VoidCallback onExport;
   final VoidCallback onDiscard;
   final VoidCallback? onRetake;
+  final String? retiredReason;
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +220,7 @@ class SyncInvalidJob extends StatelessWidget {
                 ),
                 const SizedBox(height: GustaguaSpacing.xs),
                 Text(
-                  syncErrorText(code, isInvalid: true),
+                  retiredReason ?? syncErrorText(code, isInvalid: true),
                   style: theme.textTheme.bodyMedium,
                 ),
                 if (code != null && code.isNotEmpty)
@@ -236,12 +239,14 @@ class SyncInvalidJob extends StatelessWidget {
             runSpacing: GustaguaSpacing.xs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              OutlinedButton(
-                onPressed: disabled ? null : onRetry,
-                style: _buttonStyle,
-                child: const Text(kSyncRetry),
-              ),
-              if (onRetake != null)
+              // Lo dado de baja no vuelve: solo se exporta o se descarta.
+              if (retiredReason == null)
+                OutlinedButton(
+                  onPressed: disabled ? null : onRetry,
+                  style: _buttonStyle,
+                  child: const Text(kSyncRetry),
+                ),
+              if (onRetake != null && retiredReason == null)
                 OutlinedButton(
                   onPressed: disabled ? null : onRetake,
                   style: _buttonStyle,

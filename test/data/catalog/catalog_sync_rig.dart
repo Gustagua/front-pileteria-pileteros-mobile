@@ -12,6 +12,7 @@ import 'package:gpg/data/repositories/catalog_repository_impl.dart';
 import 'package:gpg/infra/storage/adapters/adapters.dart';
 import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:gpg/data/datasources/impl/catalog_retention.dart';
 
 bool _adaptersRegistered = false;
 
@@ -404,7 +405,10 @@ class CatalogSyncRig {
   String? get user => userRef[0];
   set user(String? value) => userRef[0] = value;
 
-  static Future<CatalogSyncRig> open({String? user = kUserA}) async {
+  static Future<CatalogSyncRig> open({
+    String? user = kUserA,
+    CatalogReferencesLoader? references,
+  }) async {
     final dir = await Directory.systemTemp.createTemp('catalog_sync_');
     Hive.init(dir.path);
     // `registerHiveAdapters` no es idempotente con PropiedadMedicion (pregunta
@@ -415,6 +419,12 @@ class CatalogSyncRig {
     }
 
     final local = CatalogLocalDataSourceImpl(
+      retention: references == null
+          ? null
+          : CatalogRetention(
+              marks: await Hive.openBox<dynamic>('catalog_retired_box'),
+              references: references,
+            ),
       piscinasBox: await Hive.openBox<PiscinaModel>('piscinas'),
       propiedadesBox: await Hive.openBox<PropiedadModel>('propiedades'),
       tareasBox: await Hive.openBox<TareaModel>('tareas'),

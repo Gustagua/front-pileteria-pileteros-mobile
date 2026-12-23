@@ -258,6 +258,9 @@ const Map<String, String> _invalidReasons = {
   'sin_permiso': 'No tenés permiso para enviar esto. Avisá a soporte.',
   'permiso_denegado': 'No tenés permiso para enviar esto. Avisá a soporte.',
   // Reporte, visita y producto
+  'cuenta_desactivada':
+      'Tu cuenta está desactivada, así que no se puede enviar. Lo que cargaste '
+      'sigue en este teléfono. Avisá a tu supervisor.',
   'pileta_no_asignada':
       'Esta pileta ya no está asignada a tu usuario. Descartalo o avisá a tu '
       'supervisor.',

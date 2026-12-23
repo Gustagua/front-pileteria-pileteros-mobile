@@ -51,6 +51,7 @@ void main() {
         'valor_fuera_de_rango': 422,
         'dato_repetido': 409,
         'foto_descartada': 409,
+        'cuenta_desactivada': 403,
       };
       for (final entry in cases.entries) {
         final result = _classify(_error(entry.value, entry.key));
