@@ -437,7 +437,14 @@ class _AuthenticatedAppState extends State<_AuthenticatedApp> {
       // Stack: banner arriba (visible solo si AuthState.unsynced) + HomeView.
       child: Column(
         children: [
-          PersistentSyncBanner(authRepository: sl.authRepository),
+          PersistentSyncBanner(
+            authRepository: sl.authRepository,
+            onlineChanges: sl.connectivity.stateChanges.map(
+              (state) => state.isOnline,
+            ),
+            // Vuelve al ingreso sin cerrar sesión ni borrar nada.
+            onLogin: widget.onSignOut,
+          ),
           Expanded(child: HomeView(onSignOut: widget.onSignOut)),
         ],
       ),

@@ -21,3 +21,13 @@ Future<void> purgeLegacyWorkerAuth() async {
   if (!await Hive.boxExists(kLegacyWorkerAuthBoxName)) return;
   await Hive.deleteBoxFromDisk(kLegacyWorkerAuthBoxName);
 }
+
+/// Box que abrían las versiones que cifraban con una clave derivada de la
+/// contraseña. La app no cifra los datos locales (mobile#146).
+const String kLegacyEncryptedBoxName = 'encrypted_credentials';
+
+/// Borra ese box del disco. Igual que [purgeLegacyWorkerAuth]: seguro siempre.
+Future<void> purgeLegacyEncryptedBox() async {
+  if (!await Hive.boxExists(kLegacyEncryptedBoxName)) return;
+  await Hive.deleteBoxFromDisk(kLegacyEncryptedBoxName);
+}

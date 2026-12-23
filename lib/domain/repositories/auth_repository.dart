@@ -78,6 +78,14 @@ abstract interface class AuthRepository {
     required String password,
   });
 
+  /// Ingreso con contraseña sin contra el servidor (mobile#146): deja
+  /// identificado al dueño de la sesión guardada o, si el teléfono la perdió, a
+  /// quien activó el desbloqueo con [email]. Desde ahí el ingreso, la salida y
+  /// los borradores se cargan a su nombre; el envío espera a tener sesión.
+  ///
+  /// `false`: no se sabe de quién es, tiene que decidir el servidor.
+  Future<bool> adoptOfflineOwner(String email);
+
   /// Cierra la sesión actual.
   Future<Result<void, Failure>> signOut();
 

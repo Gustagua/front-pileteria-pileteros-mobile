@@ -178,10 +178,14 @@ class _LoginViewState extends State<LoginView> {
     // Guardar email para próximos logins
     await _saveEmail(email);
 
-    // Provisionar LUS con la misma contraseña
-    await appInit.provisionLUS(password);
+    // Provisionar LUS con la misma contraseña, a nombre de quien entró
+    await appInit.provisionLUS(
+      password,
+      userId: result.value.id,
+      email: email,
+    );
 
-    // Desbloquear LUS en background (abre boxes cifradas)
+    // Desbloquear LUS en background
     appInit.startUnlockLUSBackground(password, skipVerify: true);
 
     if (mounted) {
@@ -199,10 +203,17 @@ class _LoginViewState extends State<LoginView> {
 
   /// La contraseña ya coincidió con el LUS (offline-first).
   Future<void> _handleLocalLogin(String email, String password) async {
+    // Sin sesión, el trabajo queda a nombre de quien activó el desbloqueo
+    // (mobile#146). Si no se sabe quién es, decide el servidor.
+    if (!await sl.authRepository.adoptOfflineOwner(email)) {
+      await _handleOnlineLogin(email, password, isMismatch: false);
+      return;
+    }
+
     // Guardar email
     await _saveEmail(email);
 
-    // Desbloquear LUS en background (abre boxes cifradas y arranca servicios)
+    // Desbloquear LUS en background (arranca servicios)
     appInit.startUnlockLUSBackground(password, skipVerify: true);
 
     // Intentar restaurar sesión Supabase antes del sync (fire-and-forget)
@@ -216,16 +227,10 @@ class _LoginViewState extends State<LoginView> {
     await _goHome();
   }
 
-  /// Intenta renovar/crear sesión Supabase en background.
-  ///
-  /// Estrategia (offline-first):
-  ///   1. Si hay conexión, llamar a `authRepository.refreshSilently()`. Esto
-  ///      intenta primero recovery vía worker token (no requiere password)
-  ///      y luego fallback al refresh del SDK.
-  ///   2. Si refresh silencioso falla pero tenemos password + LUS validado,
-  ///      hacer signIn completo vía repo (también re-emite worker token).
-  ///   3. Si todo falla, AuthState quedará en `unsynced` y el banner
-  ///      persistente avisará al usuario. La navegación a Home no se bloquea.
+  /// Intenta renovar o crear la sesión de Supabase en background: primero la
+  /// renovación silenciosa y, si no alcanza, el ingreso completo con la
+  /// contraseña ya validada. Si nada sale, queda `unsynced` y el aviso de Home
+  /// lo dice; la navegación no se bloquea.
   Future<void> _ensureRemoteSessionInBackground(
     String email,
     String password,

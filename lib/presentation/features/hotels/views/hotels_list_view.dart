@@ -10,6 +10,8 @@ import '../../settings/settings.dart';
 import '../../sync/open_sync_screen.dart';
 import '../viewmodels/hotels_list_viewmodel.dart';
 import '../widgets/hotel_card.dart';
+import '../../retired/retired_draft_gate.dart';
+import '../../retired/retired_drafts_section.dart';
 
 /// Vista de lista de hoteles/cuentas.
 ///
@@ -85,7 +87,13 @@ class _HotelsListContent extends StatelessWidget {
         return _buildError(context, theme, viewModel);
 
       case HotelsState.loaded:
-        return _buildList(context, theme, viewModel);
+        return Column(
+          children: [
+            // Lo dado de baja que todavía tiene un borrador (mobile#146).
+            RetiredDraftsSection(drafts: sl.retiredDrafts),
+            Expanded(child: _buildList(context, theme, viewModel)),
+          ],
+        );
     }
   }
 
@@ -348,10 +356,13 @@ class _HotelsListContent extends StatelessWidget {
             reportRepository: sl.reportRepository,
             draftService: sl.draftService,
           ),
-          child: const ReportFormView(
-              // El callback onSubmitted no es necesario, el formulario
-              // hace pop(true) automáticamente después de enviar
-              ),
+          child: RetiredDraftGate(
+            drafts: sl.retiredDrafts,
+            draftService: sl.draftService,
+            piscinaId: piscina.id.toString(),
+            // El formulario hace pop(true) solo después de enviar.
+            child: const ReportFormView(),
+          ),
         ),
       ),
     );

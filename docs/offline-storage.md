@@ -2,7 +2,7 @@
 
 Cómo guarda la app sus datos en el teléfono para funcionar sin red. Todo vive en Hive (`hive_ce`, ver [`migracion-hive-ce.md`](migracion-hive-ce.md)); las fotos, como archivos en la carpeta de documentos.
 
-> **Nada de lo que guarda Hive está cifrado.** Los boxes de datos (borradores, catálogos, cola de envío, sesión, ajustes, logs) se abren sin cifrar, y la propia cola de envío también ([`almacen-hive.md`](almacen-hive.md), [`cableado-del-motor.md`](cableado-del-motor.md)). **Los tokens de la sesión no están en Hive ni en `SharedPreferences`**: van a `flutter_secure_storage` (Keychain en iOS; en Android, preferencias cifradas por el sistema), ver §3. Si los datos locales deben cifrarse es una decisión pendiente de Cristian (el diseño de sincronización no la impide); mientras no la tome, ningún documento ni pantalla puede prometerlo.
+> **La app no cifra los datos locales** (decisión de Cristian, 22/12/2026, mobile#146: «Por tema de optimizacion se saco cifrado»). Los boxes de datos (borradores, catálogos, cola de envío, sesión, ajustes, logs) se abren sin cifrar, y la propia cola de envío también ([`almacen-hive.md`](almacen-hive.md), [`cableado-del-motor.md`](cableado-del-motor.md)). **Los tokens de la sesión no están en Hive ni en `SharedPreferences`**: van a `flutter_secure_storage` (Keychain en iOS; en Android, preferencias cifradas por el sistema), ver §3.
 
 ---
 
@@ -34,6 +34,7 @@ Los nombres de la cola y de los boxes de uso común están en `lib/infra/storage
 | `sync_state` | Cursor de la bajada de catálogos y su dueño (fila `__bajada_de_catalogos__`) | Diferido | No |
 | `report_drafts_box` (`HiveBoxes.drafts`) | Borradores de reportes (`ReportDraftModel`) | Diferido, con recuperación que nunca borra | No |
 | `sync_jobs_box` (`HiveBoxes.syncJobs`) | La **cola única** del motor: un `SyncJob` como JSON por trabajo | Diferido (`initDeferredBoxes`), también con recuperación que nunca borra | No |
+| `catalog_retired_box` (`HiveBoxes.retired`) | Marcas «dado de baja» del catálogo ([`bajada-de-catalogos.md`](bajada-de-catalogos.md)) | Diferido | No |
 | `mappings` (`HiveBoxes.mappings`) | Marcas de cada reporte: `report_enqueued_<id>`, `report_<id>`, `report_discarded_<id>` | Diferido | No |
 | `settings_box` (`HiveBoxes.settings`) | Marcas de los avisos persistentes: borradores apartados (`DraftsRecoveryNoticeStore`) y almacén de envío apartado (`SyncStoreNoticeStore`) | Cuando hace falta | No |
 | `visita_state_box` (`HiveBoxes.visitaState`) | Visita activa (`VisitaActiva`): caché de la UI sin conexión | Diferido | No |
@@ -51,7 +52,6 @@ No hay un box de «detalle de reporte en caché»: el detalle se lee siempre del
 | Sesión del SDK de Supabase (access y refresh token) | `flutter_secure_storage`, clave `sb-<ref>-auth-token`, por el `localStorage` propio `SecureSessionStorage` que recibe `Supabase.initialize` | Keychain en iOS (`first_unlock`: se lee con el teléfono bloqueado, después del primer desbloqueo); en Android, preferencias cifradas por el sistema. |
 | Copia de los tokens de la app | `flutter_secure_storage` (`AuthLocalDataSourceImpl`, claves `access_token` y `refresh_token`) | Lo mismo. |
 | LUS («Local Unlock Session», `lib/infra/auth/lus_key_service.dart`) | Verificador PBKDF2-HMAC-SHA256 de la contraseña (con sal y parámetros en `flutter_secure_storage`); sirve para desbloquear la app sin red | El desbloqueo local. No cifra los datos. |
-| `EncryptedHiveService` (`lib/infra/storage/encrypted_hive_service.dart`) | Al desbloquear deriva una clave y abre el box `encrypted_credentials` con `HiveAesCipher` | **Nada**: es el único box cifrado y la app no guarda nada ahí (`encryptedCredentialsBox` no lo usa nadie). |
 | Borradores, catálogos, cola de envío, logs | Boxes comunes de Hive | Nada: texto plano en el almacenamiento privado de la app. |
 
 ### La sesión: migración, cierre y copia automática
@@ -71,9 +71,20 @@ No hay un box de «detalle de reporte en caché»: el detalle se lee siempre del
 - **Contraseña que no coincide con lo guardado**: con conexión decide el servidor (lo guardado puede ser de otra contraseña o de otra cuenta; las versiones anteriores, en Android, no lo borraban al cerrar sesión). Sin conexión, o si el servidor no llega a contestar, se rechaza con «Contraseña incorrecta…».
 - El ingreso con contraseña aparece cuando no hay sesión guardada. Con sesión guardada, la app abre directo, con o sin conexión.
 
-`EncryptedHiveService` y `encrypted_credentials` no cambiaron. Cifrar o no los borradores y la cola de envío sigue en manos de Cristian.
+- **De quién son.** Junto al verificador se guarda el id y el correo de quien lo activó (`lus_owner_v1`). Sin sesión guardada, el ingreso sin conexión deja todo a su nombre; con otro correo, decide el servidor.
 
-Lo que sí protege al dato es que el almacenamiento de la app es privado del sistema operativo y que la autoridad de permisos es la RLS del servidor, no el teléfono. Cifrar los boxes sería una decisión nueva: no se promete ni se asume en ningún lado. (La clave de Hive derivada de LUS que mencionaban versiones anteriores de este documento no se usa para ningún box de datos.)
+Lo que sí protege al dato es que el almacenamiento de la app es privado del sistema operativo y que la autoridad de permisos es la RLS del servidor, no el teléfono.
+
+Lo que quedaba del cifrado (el box `encrypted_credentials` y la clave `lus_enc_key_v1`) se borra del teléfono al arrancar.
+
+### Sin sesión y sin señal
+
+Con la contraseña correcta y el correo de quien activó el desbloqueo, el piletero entra aunque el teléfono haya perdido la sesión (mobile#146):
+
+- El ingreso, la salida y los borradores se cargan a su nombre.
+- La cola espera hasta tener señal y sesión: el motor solo envía lo del usuario con sesión en el SDK.
+- Al volver la señal se intenta renovar la sesión. Si no hay nada que renovar, el aviso de arriba de Home pide iniciar sesión; el toque lleva al ingreso sin borrar nada.
+- La visita abierta, los borradores y la cola son de cada usuario: otro que entre en el mismo teléfono no los ve ni los envía.
 
 ---
 

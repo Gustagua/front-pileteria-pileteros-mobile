@@ -22,7 +22,7 @@ App móvil **offline-first** para pileteros en campo.
 - Catálogos cacheados localmente y actualizados con el cursor del servidor.
 - Fotos a calidad plena, subidas por `sign-upload` a R2 detrás de Supabase (la app no conoce R2).
 - Temas adaptativos (sol intenso, noche).
-- Autenticación con Supabase Auth. **La sesión (access y refresh token, que el SDK guarda en `SharedPreferences`) y los datos locales (Hive) no se cifran**: ver [`offline-storage.md`](offline-storage.md) §3.
+- Autenticación con Supabase Auth. La sesión (access y refresh token) se guarda en `flutter_secure_storage`; **los datos locales (Hive) no se cifran**: ver [`offline-storage.md`](offline-storage.md) §3.
 
 ---
 

@@ -113,6 +113,15 @@ class AuthRepositoryImpl implements AuthRepository {
         'error': e.toString(),
       });
     }
+    // Lo que quedó del cifrado que no se usa (mobile#146).
+    try {
+      await purgeLegacyEncryptedBox();
+      await LusKeyService().purgeEncryptionKey();
+    } catch (e) {
+      _logger.warn('No se pudo borrar lo que quedó del cifrado', ctx: {
+        'error': e.toString(),
+      });
+    }
   }
 
   /// Camino central cuando el SDK avisa que perdió la sesión: modo offline
@@ -429,6 +438,25 @@ class AuthRepositoryImpl implements AuthRepository {
 
     // Error desconocido
     return 'Ocurrió un error inesperado';
+  }
+
+  @override
+  Future<bool> adoptOfflineOwner(String email) async {
+    final session = await _localDataSource.getSession();
+    if (session != null) {
+      if (session.email.trim().toLowerCase() != email.trim().toLowerCase()) {
+        return false;
+      }
+      _cachedUserId = session.userId;
+      _lastKnownUserId = session.userId;
+      return true;
+    }
+    final ownerId = await LusKeyService().ownerIdFor(email);
+    if (ownerId == null) return false;
+    _cachedUserId = ownerId;
+    _lastKnownUserId = ownerId;
+    _emitSyncState(AuthState.unsynced, AuthStateReason.noSession);
+    return true;
   }
 
   @override

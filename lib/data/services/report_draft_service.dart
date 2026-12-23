@@ -185,6 +185,10 @@ class ReportDraftService {
     return mostRecent;
   }
   
+  /// Borradores que las limpiezas automáticas no se llevan. Lo fija el
+  /// arranque de la app.
+  bool Function(ReportDraftModel draft)? keepsDraft;
+
   /// Obtiene un draft específico por su localId (key completa).
   ReportDraftModel? getDraftByKey(String localId) {
     try {
@@ -485,8 +489,11 @@ class ReportDraftService {
     _logger.debug('clearCuentaDrafts', ctx: {'cuentaId': cuentaId});
     final drafts = getDraftsByCuenta(cuentaId);
 
+    // Un borrador que nombra algo dado de baja se descarta solo desde su aviso,
+    // con confirmación (mobile#146): acá el piletero no lo ve en la lista.
     final toDelete = drafts
         .where((d) => d.status != DraftStatus.complete)
+        .where((d) => !(keepsDraft?.call(d) ?? false))
         .toList();
 
     _logger.debug('Found drafts to clear', ctx: {

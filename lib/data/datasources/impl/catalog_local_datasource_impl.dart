@@ -2,6 +2,7 @@ import 'package:gustagua_core/gustagua_core.dart';
 import 'package:hive_ce/hive.dart';
 import '../../../infra/storage/adapters/adapters.dart';
 import '../catalog_datasource.dart';
+import 'catalog_retention.dart';
 
 /// Implementación de CatalogLocalDataSource usando Hive.
 class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
@@ -19,7 +20,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     required Box<PropiedadMedicionModel> propiedadMedicionesBox,
     required Box<AccountModel> accountsBox,
     required Box<SyncStateModel> syncStateBox,
-  })  : _piscinasBox = piscinasBox,
+    CatalogRetention? retention,
+  })  : _retention = retention,
+        _piscinasBox = piscinasBox,
         _propiedadesBox = propiedadesBox,
         _tareasBox = tareasBox,
         _productosBox = productosBox,
@@ -34,6 +37,9 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         _syncStateBox = syncStateBox;
 
   final _logger = ConsoleLogger(tag: 'CatalogDS');
+
+  /// Lo dado de baja (mobile#146). Sin él, un borrado se borra.
+  final CatalogRetention? _retention;
   final Box<PiscinaModel> _piscinasBox;
   final Box<PropiedadModel> _propiedadesBox;
   final Box<TareaModel> _tareasBox;
@@ -59,11 +65,14 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       models[c.id] = AccountModel.fromEntity(c);
     }
     await _accountsBox.putAll(models);
+    await _retention?.restore(CatalogKind.cuentas, models.keys);
   }
 
   @override
   Future<List<Cuenta>> getCuentas() async {
-    return _accountsBox.values.map((m) => m.toEntity()).toList();
+    return _offered(_accountsBox, CatalogKind.cuentas)
+        .map((m) => m.toEntity())
+        .toList();
   }
 
   @override
@@ -74,7 +83,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
 
   @override
   Future<void> deleteCuenta(String id) async {
-    await _accountsBox.delete(id);
+    await _remove(_accountsBox, CatalogKind.cuentas, id);
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -83,7 +92,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
 
   @override
   Future<void> deletePiscina(int id) async {
-    await _piscinasBox.delete(id.toString());
+    await _remove(_piscinasBox, CatalogKind.piscinas, id.toString());
     // Sus relaciones no tienen sentido sin ella.
     await _propiedadesPiscinaBox.deleteAll(_propiedadesPiscinaBox.keys
         .where((k) => _propiedadesPiscinaBox.get(k)?.piscinaId == id)
@@ -100,11 +109,14 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       models[p.id.toString()] = PiscinaModel.fromEntity(p);
     }
     await _piscinasBox.putAll(models);
+    await _retention?.restore(CatalogKind.piscinas, models.keys);
   }
 
   @override
   Future<List<Piscina>> getPiscinas() async {
-    return _piscinasBox.values.map((m) => m.toEntity()).toList();
+    return _offered(_piscinasBox, CatalogKind.piscinas)
+        .map((m) => m.toEntity())
+        .toList();
   }
 
   @override
@@ -179,16 +191,17 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       models[t.id.toString()] = TareaModel.fromEntity(t);
     }
     await _tareasBox.putAll(models);
+    await _retention?.restore(CatalogKind.tareas, models.keys);
   }
 
   @override
   Future<void> deleteTarea(int id) async {
-    await _tareasBox.delete(id.toString());
+    await _remove(_tareasBox, CatalogKind.tareas, id.toString());
   }
 
   @override
   Future<List<Tarea>> getTareas() async {
-    return _tareasBox.values.map((m) => m.toEntity()).toList();
+    return _offered(_tareasBox, CatalogKind.tareas).map((m) => m.toEntity()).toList();
   }
 
   @override
@@ -247,11 +260,12 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
       models[i.id.toString()] = ProductoModel.fromEntity(i);
     }
     await _productosBox.putAll(models);
+    await _retention?.restore(CatalogKind.items, models.keys);
   }
 
   @override
   Future<List<Item>> getItems() async {
-    return _productosBox.values.map((m) => m.toEntity()).toList();
+    return _offered(_productosBox, CatalogKind.items).map((m) => m.toEntity()).toList();
   }
 
   @override
@@ -351,7 +365,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
 
   @override
   Future<void> deleteItem(int id) async {
-    await _productosBox.delete(id.toString());
+    await _remove(_productosBox, CatalogKind.items, id.toString());
   }
 
   @override
@@ -545,10 +559,10 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
   Future<void> clearCatalog(String catalog) async {
     switch (catalog) {
       case 'cuentas':
-        await _accountsBox.clear();
+        await _empty(_accountsBox, CatalogKind.cuentas);
         break;
       case 'piscinas':
-        await _piscinasBox.clear();
+        await _empty(_piscinasBox, CatalogKind.piscinas);
         // También limpiar relaciones piscina-propiedad y piscina-tarea
         await _propiedadesPiscinaBox.clear();
         await _tareasPiscinaBox.clear();
@@ -566,7 +580,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         await _syncStateBox.delete('propiedades_piscina');
         break;
       case 'tareas':
-        await _tareasBox.clear();
+        await _empty(_tareasBox, CatalogKind.tareas);
         await _tareasPiscinaBox.clear();
         // Invalidar metadata de catálogo dependiente para forzar fullSync
         await _syncStateBox.delete('tareas_piscina');
@@ -575,7 +589,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
         await _tareasPiscinaBox.clear();
         break;
       case 'items':
-        await _productosBox.clear();
+        await _empty(_productosBox, CatalogKind.items);
         await _marcasBox.clear();
         await _categoriasBox.clear();
         await _unidadesBox.clear();
@@ -610,11 +624,11 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
 
   @override
   Future<void> clearAll() async {
-    await _accountsBox.clear();
-    await _piscinasBox.clear();
+    await _empty(_accountsBox, CatalogKind.cuentas);
+    await _empty(_piscinasBox, CatalogKind.piscinas);
     await _propiedadesBox.clear();
-    await _tareasBox.clear();
-    await _productosBox.clear();
+    await _empty(_tareasBox, CatalogKind.tareas);
+    await _empty(_productosBox, CatalogKind.items);
     await _marcasBox.clear();
     await _categoriasBox.clear();
     await _unidadesBox.clear();
@@ -660,13 +674,13 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
   Future<void> replaceCatalogs(CatalogSnapshot snapshot) async {
     final cuentas = snapshot.cuentas;
     if (cuentas != null) {
-      await _replace(_accountsBox, {
+      await _replace(_accountsBox, kind: CatalogKind.cuentas, {
         for (final c in cuentas) c.id: AccountModel.fromEntity(c),
       });
     }
     final piscinas = snapshot.piscinas;
     if (piscinas != null) {
-      await _replace(_piscinasBox, {
+      await _replace(_piscinasBox, kind: CatalogKind.piscinas, {
         for (final p in piscinas) p.id.toString(): PiscinaModel.fromEntity(p),
       });
     }
@@ -686,7 +700,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     }
     final tareas = snapshot.tareas;
     if (tareas != null) {
-      await _replace(_tareasBox, {
+      await _replace(_tareasBox, kind: CatalogKind.tareas, {
         for (final t in tareas) t.id.toString(): TareaModel.fromEntity(t),
       });
     }
@@ -705,7 +719,7 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
     }
     final items = snapshot.items;
     if (items != null) {
-      await _replace(_productosBox, {
+      await _replace(_productosBox, kind: CatalogKind.items, {
         for (final i in items) i.id.toString(): ProductoModel.fromEntity(i),
       });
     }
@@ -734,13 +748,79 @@ class CatalogLocalDataSourceImpl implements CatalogLocalDataSource {
 
   /// Guarda [models] y recién después borra lo que sobra: la caja nunca queda
   /// vacía en el medio.
-  Future<void> _replace<T>(Box<T> box, Map<String, T> models) async {
+  Future<void> _replace<T>(
+    Box<T> box,
+    Map<String, T> models, {
+    CatalogKind? kind,
+  }) async {
     await box.putAll(models);
     final stale = box.keys.where((k) => !models.containsKey(k)).toList();
-    if (stale.isNotEmpty) await box.deleteAll(stale);
+    if (kind != null) await _retention?.restore(kind, models.keys);
+    if (stale.isEmpty) return;
+    final retention = _retention;
+    if (kind == null || retention == null) {
+      await box.deleteAll(stale);
+    } else {
+      await retention.remove(box, kind, stale);
+    }
   }
+
+  Future<void> _remove<T>(Box<T> box, CatalogKind kind, String id) async {
+    final retention = _retention;
+    if (retention == null) {
+      await box.delete(id);
+    } else {
+      await retention.remove(box, kind, [id]);
+    }
+  }
+
+  /// Vacía [box] salvo lo que todavía nombra un borrador o un envío.
+  Future<void> _empty<T>(Box<T> box, CatalogKind kind) async {
+    final retention = _retention;
+    if (retention == null) {
+      await box.clear();
+    } else {
+      await retention.remove(box, kind, box.keys.toList());
+    }
+  }
+
+  /// Lo que se ofrece para trabajo nuevo: todo menos lo dado de baja.
+  Iterable<T> _offered<T>(Box<T> box, CatalogKind kind) {
+    final retention = _retention;
+    if (retention == null || retention.isEmpty) return box.values;
+    return box.keys
+        .where((k) => !retention.isRetired(kind, '$k'))
+        .map((k) => box.get(k))
+        .whereType<T>();
+  }
+
+  /// Borra lo dado de baja que ya nada nombra.
+  Future<void> releaseRetired() async {
+    await _retention?.release({
+      CatalogKind.cuentas: _accountsBox,
+      CatalogKind.piscinas: _piscinasBox,
+      CatalogKind.tareas: _tareasBox,
+      CatalogKind.items: _productosBox,
+    });
+  }
+
+  bool isRetired(CatalogKind kind, String id) =>
+      _retention?.isRetired(kind, id) ?? false;
+
+  /// El nombre guardado, esté o no dado de baja.
+  String? nameOf(CatalogKind kind, String id) => switch (kind) {
+    CatalogKind.cuentas => _accountsBox.get(id)?.nombre,
+    CatalogKind.piscinas => _piscinasBox.get(id)?.nombre,
+    CatalogKind.tareas => _tareasBox.get(id)?.nombre,
+    CatalogKind.items => _productosBox.get(id)?.nombre,
+  };
+
+  /// El hotel de una pileta guardada (también de una dada de baja).
+  String? cuentaIdOfPiscina(String piscinaId) =>
+      _piscinasBox.get(piscinaId)?.toEntity().cuentaId;
 
   @override
   Future<bool> hasMinimalCatalog() async =>
-      _accountsBox.isNotEmpty && _piscinasBox.isNotEmpty;
+      _offered(_accountsBox, CatalogKind.cuentas).isNotEmpty &&
+      _offered(_piscinasBox, CatalogKind.piscinas).isNotEmpty;
 }

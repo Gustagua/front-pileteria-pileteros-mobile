@@ -6,7 +6,7 @@ SYNC-21 (mobile#30). Es la cola persistente del motor nuevo (`packages/sync_engi
 
 - Un box nuevo, `HiveBoxes.syncJobs` (`sync_jobs_box`), de texto. Cada trabajo es su JSON (`SyncJob.toJson`) bajo su id. Sin adaptadores de Hive: el formato es el del paquete.
 - Una entrada de metadatos, `__meta__`, con la última secuencia entregada. Va en el mismo box y en la misma escritura que el trabajo que la subió, así que una no existe sin la otra. La secuencia nunca retrocede: si los metadatos faltan o no se leen, vale la más alta que se vea en los trabajos.
-- Hoy se abre **sin cifrar**, como todos los boxes de datos de la app ([`offline-storage.md`](offline-storage.md) §3). `HiveJobStore.open` acepta un `encryptionCipher` opcional para el día que se decida cifrar; hoy nadie lo pasa.
+- Hoy se abre **sin cifrar**, como todos los boxes de datos de la app ([`offline-storage.md`](offline-storage.md) §3). La app no cifra los datos locales (mobile#146): `HiveJobStore.open` acepta un `encryptionCipher` opcional que nadie pasa.
 - Las claves de Hive son texto ASCII de hasta 255 caracteres: un id que no lo cumple (o `__meta__`) se rechaza con `SyncStoreError(invalidJob)`. Un UUID cumple.
 
 ## Atomicidad
@@ -23,7 +23,7 @@ Cada operación hace **una sola escritura** al box (`putAll` o `deleteAll`) y re
 
 El aviso al piletero («No pudimos leer lo pendiente de envío») y la reconciliación con los borradores (reencolar lo que falte) están hechos en #42: ver `docs/cambio-de-via-reportes.md`.
 
-Aviso por si se cifra (decisión que hoy no está tomada): con un box cifrado, una clave equivocada hace fallar la apertura igual que un archivo dañado y dispararía la cuarentena. Habría que abrir el box solo con la clave ya validada (LUS, `LusKeyService`).
+Aviso si alguna vez se pasa una clave: con un box cifrado, una clave equivocada hace fallar la apertura igual que un archivo dañado y dispararía la cuarentena. Habría que abrir el box solo con la clave ya validada (LUS, `LusKeyService`).
 
 ## Esperas y reloj retrocedido (`clampWaits`)
 
