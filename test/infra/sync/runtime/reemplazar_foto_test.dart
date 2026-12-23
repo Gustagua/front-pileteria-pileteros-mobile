@@ -22,6 +22,7 @@ import 'package:gpg/infra/sync/adapters/sign_upload_client.dart';
 import 'package:gpg/infra/sync/photo_cleanup/photo_file_sweeper.dart';
 import 'package:gpg/infra/sync/photo_cleanup/photo_reference_source.dart';
 import 'package:gpg/infra/sync/runtime/engine_sync_actions.dart';
+import 'package:gpg/infra/sync/store/hive_job_store.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
 import 'package:sync_engine/testing.dart';
@@ -53,6 +54,9 @@ class _Server implements SignUploadApi {
   final List<String> calls = [];
 
   bool offline = false;
+
+  /// «descartar» se hace en el servidor pero la respuesta no llega.
+  bool loseDiscardReply = false;
 
   /// Después de tantos pedidos contestados se corta la red.
   int? cutAfter;
@@ -121,6 +125,13 @@ class _Server implements SignUploadApi {
     _net('descartar $photoId');
     if (linked.contains(photoId)) return;
     if (expected.remove(photoId)) discarded.add(photoId);
+    if (loseDiscardReply) {
+      loseDiscardReply = false;
+      throw const SignUploadException(
+        status: SignUploadException.noResponseStatus,
+        code: 'sin_conexion',
+      );
+    }
   }
 }
 
@@ -168,7 +179,9 @@ final class _Drafts implements Box<ReportDraftModel> {
 /// El teléfono: el almacén, el motor, las acciones de la pantalla, el subidor y
 /// la limpieza, sobre archivos de verdad.
 class _Phone {
-  _Phone(this.dir, this.server) : put = _Put(server) {
+  _Phone(this.dir, this.server, {JobStore? onDisk})
+    : put = _Put(server),
+      store = onDisk ?? InMemoryJobStore() {
     paths = PhotoPaths(documentsDirectory: () async => dir.path);
     engine = SyncEngine(
       store: store,
@@ -219,7 +232,7 @@ class _Phone {
   final Directory dir;
   final _Server server;
   final _Put put;
-  final store = InMemoryJobStore();
+  final JobStore store;
   final data = FakeJobTransport();
   final session = FakeSession(_user);
   final clock = FakeClock(DateTime.utc(2026, 12, 23, 12));
@@ -712,6 +725,94 @@ void main() {
       );
     });
   });
+
+  // ---- QA #147 ----
+
+  test('QA #147: sacada de nuevo sin señal, con la app cerrada y abierta otra '
+      'vez (almacén en disco), el reemplazo sale y el reporte queda '
+      'completo', () async {
+    final hiveDir = Directory('${dir.path}/hive');
+    Hive.init(hiveDir.path);
+    Future<JobStore> open() async =>
+        (await HiveJobStore.open(directoryPath: hiveDir.path)).store;
+
+    server.offline = true;
+    final before = _Phone(dir, server, onDisk: await open());
+    await before.seed();
+    final once = await before.retake(_old);
+    await before.sync();
+    await before.invalidate(once.id);
+    final twice = await before.retake(once.id);
+    await before.sync();
+    await before.dispose();
+    await Hive.close();
+
+    final after = _Phone(dir, server, onDisk: await open());
+    addTearDown(() async {
+      await after.dispose();
+      await Hive.close();
+    });
+    after.drafts.data.addAll(before.drafts.data);
+    after.clock.advance(const Duration(hours: 1));
+    server.offline = false;
+    await after.sync();
+    await after.sweep();
+
+    expect(server.expected, isEmpty);
+    expect(server.linked, {twice.id});
+    expect(server.discarded, isEmpty);
+    expect(after.file(_oldPath).existsSync(), isFalse);
+    expect(after.file('report_photos/nueva1.jpg').existsSync(), isFalse);
+    expect(after.file('report_photos/nueva2.jpg').existsSync(), isTrue);
+    expect(after.draftPhotos, ['report_photos/nueva2.jpg']);
+  });
+
+  test(
+    'QA #147: tras un «Descartar» sin respuesta, seguir el aviso («Sacala de '
+    'nuevo») saca a la foto del error',
+    () async {
+      await phone.seed();
+      server.loseDiscardReply = true;
+      await expectLater(
+        phone.actions.discard(_old),
+        throwsA(isA<SignUploadException>()),
+      );
+      // La vieja sigue en la pantalla: el piletero la saca de nuevo.
+      final first = await phone.retake(_old);
+      await phone.sync();
+      var job = (await phone.store.get(first.id))!;
+      if (job.state == JobState.invalid) {
+        // Y hace lo que dice el aviso.
+        final second = await phone.retake(first.id);
+        await phone.sync();
+        job = (await phone.store.get(second.id))!;
+      }
+
+      expect(job.state, isNot(JobState.invalid), reason: job.lastError?.code);
+    },
+    skip:
+        'QA #147: tras un «Descartar» sin respuesta, cada «Sacar de nuevo» '
+        'queda en foto_descartada y el aviso pide sacarla de nuevo',
+  );
+
+  test(
+    'QA #147: «Descartar» una foto sacada de nuevo, ya confirmado el '
+    'reemplazo, no deja la vieja en el teléfono',
+    () async {
+      await phone.seed();
+      final added = await phone.retake(_old);
+      await phone.invalidate(added.id);
+      await phone.actions.discard(added.id);
+      phone.clock.advance(const Duration(hours: 100));
+      await phone.sweep();
+
+      expect(server.expected, isEmpty);
+      expect(phone.file(_oldPath).existsSync(), isFalse);
+    },
+    skip:
+        'QA #147: al descartar la foto nueva, el archivo de la reemplazada '
+        'queda para siempre en el teléfono',
+  );
 
   test('el cliente pide «reemplazar» con los nombres del contrato', () async {
     Map<String, Object?>? sent;
