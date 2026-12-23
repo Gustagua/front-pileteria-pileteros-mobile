@@ -79,8 +79,8 @@ JobResult classifySignUploadError(
     case 'foto_descartada':
       return _invalid(
         code!,
-        'Esta foto se descartó y no se puede subir. Sacala de nuevo si la '
-        'necesitás.',
+        'El reporte ya quedó sin esta foto, porque antes se descartó. Si hace '
+        'falta, avisá a tu supervisor.',
       );
     case sizeMismatchCode:
       if (sizeMismatchRepeated) {

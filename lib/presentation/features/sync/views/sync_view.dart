@@ -66,7 +66,7 @@ class _SyncViewState extends State<SyncView> {
     required String failed,
   }) {
     switch (outcome) {
-      case SyncActionOutcome.done:
+      case SyncActionOutcome.done || SyncActionOutcome.doneOriginalStays:
         if (done != null) _say(done);
       case SyncActionOutcome.failed:
         _say(failed);
@@ -118,7 +118,9 @@ class _SyncViewState extends State<SyncView> {
     final outcome = await _c.discard(job.id);
     _report(
       outcome,
-      done: syncDiscardDone(jobTitle: jobTitle, groupTitle: group.title),
+      done: outcome == SyncActionOutcome.doneOriginalStays
+          ? kSyncDiscardOriginalStays
+          : syncDiscardDone(jobTitle: jobTitle, groupTitle: group.title),
       failed: kSyncDiscardFailed,
     );
   }

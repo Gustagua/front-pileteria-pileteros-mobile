@@ -218,6 +218,12 @@ const String kSyncRetakeDone = 'Foto nueva guardada. Se envía con el reporte.';
 const String kSyncRetakeFailed = 'No se pudo sacar la foto. Probá de nuevo.';
 
 String syncExportDone(String title) => 'Listo: se exportó $title.';
+/// Al descartar una foto sacada de nuevo cuando la original ya había llegado
+/// (decisión del orquestador del 23/12/2026, mobile#147).
+const String kSyncDiscardOriginalStays =
+    'Se descartó la foto nueva. La original ya había llegado y sigue en el '
+    'reporte.';
+
 /// «Se descartó Foto 2 de 3.» o «Se descartó Reporte del 20/12, 15:00.»
 String syncDiscardDone({String? jobTitle, required String groupTitle}) =>
     'Se descartó ${jobTitle ?? groupTitle}.';
@@ -249,9 +255,9 @@ const Map<String, String> _invalidReasons = {
   'dato_repetido':
       'El servidor ya tiene este dato y no lo acepta repetido. Descartalo o '
       'avisá a soporte.',
-  'foto_descartada':
-      'Esta foto se descartó y no se puede subir. Sacala de nuevo si la '
-      'necesitás.',
+  discardedPhotoCode:
+      'El reporte ya quedó sin esta foto, porque antes se descartó. Si hace '
+      'falta, avisá a tu supervisor.',
   tamanoNoCoincideCode:
       'La foto no terminó de subirse bien dos veces seguidas. Sacala de nuevo '
       'o descartala.',
@@ -288,6 +294,11 @@ const Map<String, String> _invalidReasons = {
       'Falta el reporte al que pertenece este producto. Descartalo o avisá a '
       'soporte.',
 };
+
+/// Código del servidor para una foto que ya se descartó con constancia: no hay
+/// nada que reintentar ni que sacar de nuevo, solo se saca de la cola (decisión
+/// del orquestador del 23/12/2026, mobile#147).
+const String discardedPhotoCode = 'foto_descartada';
 
 /// Código del servidor cuando el tamaño declarado de la foto no coincide.
 const String tamanoNoCoincideCode = 'tamano_no_coincide';

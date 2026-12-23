@@ -28,6 +28,8 @@ import 'package:sync_engine/sync_engine.dart';
 import '../../../domain/services/photo_capture_service.dart';
 import '../../../data/services/sync_job_exporter.dart';
 import '../../../presentation/features/sync/sync_actions.dart';
+import '../../../presentation/features/sync/sync_texts.dart'
+    show discardedPhotoCode;
 import '../adapters/photo_job_payload.dart';
 import '../adapters/photo_replacement.dart';
 import '../adapters/sign_upload_client.dart';
@@ -135,20 +137,23 @@ class EngineSyncActions implements SyncActions {
   }
 
   @override
-  Future<List<String>> discard(String jobId) async {
+  Future<DiscardReport> discard(String jobId) async {
     final engine = _requireEngine();
     final store = _requireStore();
     final job = await store.get(jobId);
     // Ya no está (otra acción lo sacó antes): no hay nada que hacer.
-    if (job == null) return const [];
+    if (job == null) return const DiscardReport([]);
 
-    if (job.type == JobType.photo) {
+    var originalStays = false;
+    // Una foto que el servidor ya descartó solo sale de la cola: avisarle otra
+    // vez podría dejar una segunda constancia.
+    if (job.type == JobType.photo && job.lastError?.code != discardedPhotoCode) {
       // Con constancia: el servidor tiene que enterarse antes de que la foto
       // salga de la cola. Si falla (sin red, por ejemplo) lanza y la foto
       // queda donde estaba.
       final payload = _readPhotoPayload(job);
       if (payload != null) {
-        await _discardOnServer(payload);
+        originalStays = await _discardOnServer(payload);
       }
       // Con los datos dañados (`payload_invalido`) no hay un `photoId` de
       // fiar: se saca de la cola igual, sin constancia, para que el piletero
@@ -167,14 +172,15 @@ class EngineSyncActions implements SyncActions {
         'sacados': removed.length,
       },
     );
-    return removed;
+    return DiscardReport(removed, originalStays: originalStays);
   }
 
   /// Descarta en el servidor la foto de [payload]. Si reemplaza a otra que el
   /// servidor todavía espera, primero hace el reemplazo: la constancia queda
   /// una sola vez, sobre la nueva, y el reporte no espera la vieja para
-  /// siempre. Si la original ya había llegado no hay nada que descartar.
-  Future<void> _discardOnServer(PhotoJobPayload payload) async {
+  /// siempre. Si la original ya había llegado no hay nada que descartar y
+  /// devuelve `true`.
+  Future<bool> _discardOnServer(PhotoJobPayload payload) async {
     final api = _signUpload();
     if (payload.replaces.isNotEmpty) {
       try {
@@ -190,14 +196,14 @@ class EngineSyncActions implements SyncActions {
             payload.relativePath,
             original.relativePath,
           );
-          return;
+          return true;
         }
       } on SignUploadException catch (error) {
         // El servidor ya no espera la vieja o no deja reemplazarla: queda
         // descartar la nueva. Cualquier otra falla (sin red, 5xx) corta acá y
         // la foto sigue en la cola.
         const nothingToReplace = {
-          'foto_descartada',
+          discardedPhotoCode,
           'dato_repetido',
           'sin_acceso',
         };
@@ -205,6 +211,7 @@ class EngineSyncActions implements SyncActions {
       }
     }
     await api.discard(photoId: payload.photoId);
+    return false;
   }
 
   /// Los datos de la foto, o `null` si están dañados (el motor la dejó inválida

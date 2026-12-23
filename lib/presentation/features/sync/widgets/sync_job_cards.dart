@@ -202,6 +202,9 @@ class SyncInvalidJob extends StatelessWidget {
     final theme = Theme.of(context);
     final code = job.lastError?.code;
     final disabled = busy;
+    // Lo dado de baja y lo que el servidor ya descartó no vuelven: solo se
+    // exporta o se descarta.
+    final gone = retiredReason != null || code == discardedPhotoCode;
     return Padding(
       padding: const EdgeInsets.only(top: GustaguaSpacing.md),
       child: Column(
@@ -239,14 +242,13 @@ class SyncInvalidJob extends StatelessWidget {
             runSpacing: GustaguaSpacing.xs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              // Lo dado de baja no vuelve: solo se exporta o se descarta.
-              if (retiredReason == null)
+              if (!gone)
                 OutlinedButton(
                   onPressed: disabled ? null : onRetry,
                   style: _buttonStyle,
                   child: const Text(kSyncRetry),
                 ),
-              if (onRetake != null && retiredReason == null)
+              if (onRetake != null && !gone)
                 OutlinedButton(
                   onPressed: disabled ? null : onRetake,
                   style: _buttonStyle,

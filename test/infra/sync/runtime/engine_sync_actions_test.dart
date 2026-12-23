@@ -283,7 +283,7 @@ void main() {
 
       final removed = await rig.actions.discard('photo-1');
 
-      expect(removed, ['photo-1']);
+      expect(removed.removed, ['photo-1']);
       expect(rig.signUpload.discarded, ['photo-1']);
       expect(await rig.store.get('photo-1'), isNull);
     });
@@ -328,7 +328,7 @@ void main() {
 
       final removed = await rig.actions.discard('bad');
 
-      expect(removed, ['bad']);
+      expect(removed.removed, ['bad']);
       expect(rig.signUpload.discarded, isEmpty);
       expect(await rig.store.get('bad'), isNull);
     });
@@ -339,7 +339,7 @@ void main() {
 
       final removed = await rig.actions.discard('prod-1');
 
-      expect(removed, ['prod-1']);
+      expect(removed.removed, ['prod-1']);
       expect(rig.signUpload.discarded, isEmpty);
     });
 
@@ -349,12 +349,12 @@ void main() {
 
       final removed = await rig.actions.discard('report-1');
 
-      expect(removed.toSet(), {'report-1', 'photo-1', 'prod-1'});
+      expect(removed.removed.toSet(), {'report-1', 'photo-1', 'prod-1'});
       expect(await rig.store.list(), isEmpty);
     });
 
     test('lo que ya no está en la cola no es un error', () async {
-      expect(await rig.actions.discard('no-existe'), isEmpty);
+      expect((await rig.actions.discard('no-existe')).removed, isEmpty);
     });
 
     test('lo que no está inválido no se descarta y se avisa', () async {

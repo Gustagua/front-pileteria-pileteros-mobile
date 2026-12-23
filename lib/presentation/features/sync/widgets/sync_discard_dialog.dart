@@ -49,7 +49,8 @@ class SyncDiscardDialogState extends State<SyncDiscardDialog> {
     if (!mounted) return;
     setState(() {
       _exportMessage = switch (outcome) {
-        SyncActionOutcome.done => syncExportDone(widget.group.title),
+        SyncActionOutcome.done || SyncActionOutcome.doneOriginalStays =>
+          syncExportDone(widget.group.title),
         SyncActionOutcome.failed => kSyncExportFailed,
         SyncActionOutcome.ignored => null,
       };
@@ -58,7 +59,11 @@ class SyncDiscardDialogState extends State<SyncDiscardDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isPhoto = widget.job.type == JobType.photo;
+    // La nota de la foto habla de la constancia y de sacarla de nuevo: no va
+    // para una que el servidor ya había descartado.
+    final isPhoto =
+        widget.job.type == JobType.photo &&
+        widget.job.lastError?.code != discardedPhotoCode;
     final alsoText = widget.dependents.isEmpty
         ? null
         : syncDiscardAlsoBody(syncDescribeJobs(widget.dependents));

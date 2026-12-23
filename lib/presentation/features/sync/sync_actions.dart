@@ -5,6 +5,18 @@
 // paquete `sync_engine` (SyncProgressPort + JobStore) y contra este, sin
 // conocer el motor real. M-39b lo conecta con el motor y el exportador.
 
+/// Cómo terminó un «Descartar».
+final class DiscardReport {
+  const DiscardReport(this.removed, {this.originalStays = false});
+
+  /// Los ids que salieron de la cola.
+  final List<String> removed;
+
+  /// Se descartó una foto sacada de nuevo, pero la original ya había llegado y
+  /// sigue en el reporte.
+  final bool originalStays;
+}
+
 /// Acciones del piletero sobre la cola. Todas pueden fallar: la pantalla
 /// atrapa la excepción y muestra un aviso en lenguaje llano.
 abstract interface class SyncActions {
@@ -17,9 +29,9 @@ abstract interface class SyncActions {
 
   /// «Descartar» un trabajo, con todo lo que depende de él. Una foto se
   /// descarta **con constancia**: el servidor se entera y el reporte muestra
-  /// «1 foto no se pudo enviar» (P-10, contrato de sincronización §4). Devuelve
-  /// los ids descartados.
-  Future<List<String>> discard(String jobId);
+  /// «1 foto no se pudo enviar» (P-10, contrato de sincronización §4). Una que
+  /// el servidor ya había descartado solo sale de la cola.
+  Future<DiscardReport> discard(String jobId);
 
   /// «Exportar» lo del trabajo (su reporte o su visita) para mandárselo a
   /// soporte.
