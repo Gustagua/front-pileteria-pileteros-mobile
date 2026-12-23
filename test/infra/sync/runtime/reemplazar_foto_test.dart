@@ -466,7 +466,10 @@ void main() {
 
       final job = (await phone.store.get(fresh.id))!;
       expect(job.state, JobState.done);
-      expect(job.result, {'estado': originalArrivedState});
+      expect(job.result, {
+        'estado': originalArrivedState,
+        originalPhotoIdKey: _old,
+      });
       expect(server.calls, ['reemplazar $_old>${fresh.id}', 'subir $_old']);
       expect(phone.put.uploaded, isEmpty);
       expect(phone.arrived, ['$_user ${fresh.id} $_old']);
@@ -527,7 +530,10 @@ void main() {
             expect(server.linked, {fresh.id});
             expect(server.expected, isEmpty);
           } else {
-            expect(job.result, {'estado': originalArrivedState});
+            expect(job.result, {
+              'estado': originalArrivedState,
+              originalPhotoIdKey: _old,
+            });
             expect(server.linked, {_old});
           }
         },

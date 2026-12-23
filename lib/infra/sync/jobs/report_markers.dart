@@ -54,6 +54,17 @@ final class ReportMarkers {
     return value is String ? value : null;
   }
 
+  /// Los reportes que [ownerId] encoló en este teléfono. Las marcas no se
+  /// borran, así que quedan aunque el borrador y el trabajo ya no estén.
+  Iterable<String> enqueuedIdsOf(String ownerId) {
+    const prefix = 'report_enqueued_';
+    return [
+      for (final key in _box.keys)
+        if (key is String && key.startsWith(prefix) && _box.get(key) == ownerId)
+          key.substring(prefix.length),
+    ];
+  }
+
   Future<void> markEnqueued(String reportLocalId, String ownerId) =>
       _box.put(enqueuedKey(reportLocalId), ownerId);
 }

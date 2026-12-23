@@ -52,17 +52,35 @@ final class BoxPhotoReferences implements PhotoReferenceSource {
   }) : _box = box,
        _textsOf = textsOf;
 
-  /// Los borradores de reporte: `fotosPaths` de cada uno, en cualquier estado.
-  factory BoxPhotoReferences.drafts(Box<dynamic>? Function() box) =>
-      BoxPhotoReferences(
-        name: 'borradores',
-        box: box,
-        textsOf: (value) => switch (value) {
-          ReportDraftModel(:final fotosPaths) => fotosPaths,
-          _ => throw PhotoReferenceUnavailable(
-            'borradores: tipo de entrada desconocido (${value.runtimeType})',
-          ),
-        },
+  /// Los borradores de reporte: `fotosPaths` de cada uno cuyo estado cumpla
+  /// [where] (sin él, de todos).
+  factory BoxPhotoReferences.drafts(
+    Box<dynamic>? Function() box, {
+    bool Function(DraftStatus status)? where,
+  }) => BoxPhotoReferences(
+    name: 'borradores',
+    box: box,
+    textsOf: (value) => switch (value) {
+      ReportDraftModel(:final fotosPaths, :final status) =>
+        where == null || where(status) ? fotosPaths : const <String>[],
+      _ => throw PhotoReferenceUnavailable(
+        'borradores: tipo de entrada desconocido (${value.runtimeType})',
+      ),
+    },
+  );
+
+  /// Los borradores de reportes que todavía no se enviaron.
+  factory BoxPhotoReferences.unsentDrafts(Box<dynamic>? Function() box) =>
+      BoxPhotoReferences.drafts(
+        box,
+        where: (status) => status != DraftStatus.complete,
+      );
+
+  /// Los borradores de reportes ya enviados (`complete`).
+  factory BoxPhotoReferences.sentDrafts(Box<dynamic>? Function() box) =>
+      BoxPhotoReferences.drafts(
+        box,
+        where: (status) => status == DraftStatus.complete,
       );
 
   @override

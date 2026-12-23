@@ -276,6 +276,47 @@ void main() {
     });
   });
 
+  group('sin archivo ni tamaño de captura (mobile#152)', () {
+    Future<JobResult> send() => transport.send(
+      _job(payloadFor('report_photos/borrada.jpg', bytes: 0)),
+    );
+
+    test('si el servidor la tiene vinculada queda hecha, sin pedir la firma',
+        () async {
+      final result = await send();
+
+      expect((result as JobDone).result, {'estado': 'vinculada'});
+      expect(result.alreadyExisted, isTrue);
+      expect(api.calls, ['confirmar']);
+      expect(put.calls, 0);
+    });
+
+    test('si no la tiene queda inválida y visible', () async {
+      api.confirmReplies
+        ..clear()
+        ..add(const SignUploadException(status: 404, code: 'no_encontrada'));
+
+      final result = await send();
+
+      expect((result as JobInvalid).error.code, 'archivo_no_encontrado');
+      expect(api.calls, ['confirmar']);
+    });
+
+    test('sin red se reintenta', () async {
+      api.confirmReplies
+        ..clear()
+        ..add(
+          const SignUploadException(
+            status: SignUploadException.noResponseStatus,
+            code: 'sin_conexion',
+          ),
+        );
+
+      expect(await send(), isNot(isA<JobInvalid>()));
+      expect(await send(), isNot(isA<JobDone>()));
+    });
+  });
+
   group('D-14: el archivo se lee por partes, nunca entero', () {
     test('un archivo de 3 MiB llega en partes chicas y completo', () async {
       const length = 3 * 1024 * 1024;
