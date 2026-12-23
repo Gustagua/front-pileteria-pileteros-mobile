@@ -28,6 +28,10 @@ enum SyncActionOutcome {
   /// Se hizo.
   done,
 
+  /// Se descartó la foto sacada de nuevo, pero la original ya había llegado y
+  /// sigue en el reporte.
+  doneOriginalStays,
+
   /// No se hizo y hay que avisarlo.
   failed,
 
@@ -216,9 +220,15 @@ class SyncStatusController extends ChangeNotifier {
     await _actions.export(jobId);
   });
 
-  Future<SyncActionOutcome> discard(String jobId) => _onJob(jobId, () async {
-    await _actions.discard(jobId);
-  });
+  Future<SyncActionOutcome> discard(String jobId) async {
+    var originalStays = false;
+    final outcome = await _onJob(jobId, () async {
+      originalStays = (await _actions.discard(jobId)).originalStays;
+    });
+    return outcome == SyncActionOutcome.done && originalStays
+        ? SyncActionOutcome.doneOriginalStays
+        : outcome;
+  }
 
   Future<SyncActionOutcome> retakePhoto(String jobId) {
     return _onJob(jobId, () async {

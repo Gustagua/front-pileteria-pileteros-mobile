@@ -22,6 +22,7 @@ import 'package:gpg/infra/sync/adapters/sign_upload_client.dart';
 import 'package:gpg/infra/sync/photo_cleanup/photo_file_sweeper.dart';
 import 'package:gpg/infra/sync/photo_cleanup/photo_reference_source.dart';
 import 'package:gpg/infra/sync/runtime/engine_sync_actions.dart';
+import 'package:gpg/presentation/features/sync/sync_texts.dart';
 import 'package:gpg/infra/sync/store/hive_job_store.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:sync_engine/sync_engine.dart';
@@ -573,8 +574,9 @@ void main() {
       final fresh = await phone.retake(_old);
       await phone.invalidate(fresh.id);
 
-      await phone.actions.discard(fresh.id);
+      final result = await phone.actions.discard(fresh.id);
 
+      expect(result.originalStays, isTrue);
       expect(server.discarded, isEmpty);
       expect(await phone.store.get(fresh.id), isNull);
       expect(phone.draftPhotos, [_oldPath]);
@@ -767,33 +769,39 @@ void main() {
     expect(after.draftPhotos, ['report_photos/nueva2.jpg']);
   });
 
-  test(
-    'QA #147: tras un «Descartar» sin respuesta, seguir el aviso («Sacala de '
-    'nuevo») saca a la foto del error',
-    () async {
-      await phone.seed();
-      server.loseDiscardReply = true;
-      await expectLater(
-        phone.actions.discard(_old),
-        throwsA(isA<SignUploadException>()),
-      );
-      // La vieja sigue en la pantalla: el piletero la saca de nuevo.
-      final first = await phone.retake(_old);
-      await phone.sync();
-      var job = (await phone.store.get(first.id))!;
-      if (job.state == JobState.invalid) {
-        // Y hace lo que dice el aviso.
-        final second = await phone.retake(first.id);
-        await phone.sync();
-        job = (await phone.store.get(second.id))!;
-      }
+  test('QA #147: tras un «Descartar» sin respuesta, sacarla de nuevo queda '
+      'en «ya quedó sin esta foto» y «Descartar» la saca sin volver a avisar al '
+      'servidor', () async {
+    await phone.seed();
+    server.loseDiscardReply = true;
+    await expectLater(
+      phone.actions.discard(_old),
+      throwsA(isA<SignUploadException>()),
+    );
+    // La vieja sigue en la pantalla: el piletero la saca de nuevo.
+    final added = await phone.retake(_old);
+    await phone.sync();
+    final job = (await phone.store.get(added.id))!;
+    expect(job.state, JobState.invalid);
+    expect(job.lastError!.code, discardedPhotoCode);
+    expect(
+      syncErrorText(job.lastError!.code, isInvalid: true),
+      'El reporte ya quedó sin esta foto, porque antes se descartó. Si hace '
+      'falta, avisá a tu supervisor.',
+    );
+    final before = List.of(server.calls);
 
-      expect(job.state, isNot(JobState.invalid), reason: job.lastError?.code);
-    },
-    skip:
-        'QA #147: tras un «Descartar» sin respuesta, cada «Sacar de nuevo» '
-        'queda en foto_descartada y el aviso pide sacarla de nuevo',
-  );
+    // Sin señal también sale: no hay nada que avisar.
+    server.offline = true;
+    final result = await phone.actions.discard(added.id);
+
+    expect(result.removed, [added.id]);
+    expect(result.originalStays, isFalse);
+    expect(server.calls, before);
+    expect(server.discarded, {_old}, reason: 'una sola constancia');
+    expect(server.expected, isEmpty);
+    expect(await phone.store.get(added.id), isNull);
+  });
 
   test(
     'QA #147: «Descartar» una foto sacada de nuevo, ya confirmado el '

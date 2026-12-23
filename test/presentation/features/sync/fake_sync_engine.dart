@@ -27,6 +27,9 @@ class FakeSyncActions implements SyncActions {
   /// Lo que devuelve `retakePhoto`.
   bool retakeResult = true;
 
+  /// Lo que dice `discard` sobre la foto original.
+  bool originalStays = false;
+
   Future<void> _enter(String call) async {
     calls.add(call);
     final held = gate;
@@ -51,9 +54,12 @@ class FakeSyncActions implements SyncActions {
   }
 
   @override
-  Future<List<String>> discard(String jobId) async {
+  Future<DiscardReport> discard(String jobId) async {
     await _enter('discard:$jobId');
-    return _rig.store.discard(jobId);
+    return DiscardReport(
+      await _rig.store.discard(jobId),
+      originalStays: originalStays,
+    );
   }
 
   @override
